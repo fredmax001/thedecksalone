@@ -35,6 +35,8 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "deactivateSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateNowPlaying", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearNowPlaying", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getSystemVolume", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setSystemVolume", returnType: CAPPluginReturnPromise),
     ]
 
     private var remoteTargetsRegistered = false
@@ -42,6 +44,10 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
     private var currentArtworkUrl: String?
     private var artworkTask: URLSessionDataTask?
     private var latestNowPlayingInfo: [String: Any] = [:]
+    private var hiddenVolumeView: MPVolumeView?
+    private var volumeObservation: NSKeyValueObservation?
+    private var lastJsVolumeSetAt: TimeInterval = 0
+    private var lastJsVolumeValue: Float = -1
 
     override public func load() {
         super.load()
@@ -49,13 +55,21 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         observeAudioSessionNotifications()
         DispatchQueue.main.async { [weak self] in
             self?.registerRemoteCommands()
+            self?.setupHiddenVolumeControl()
+            self?.observeSystemVolume()
         }
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        volumeObservation?.invalidate()
+        volumeObservation = nil
         artworkTask?.cancel()
         unregisterRemoteCommands()
+        let vv = hiddenVolumeView
+        DispatchQueue.main.async {
+            vv?.removeFromSuperview()
+        }
     }
 
     // MARK: - Plugin Methods
@@ -143,6 +157,81 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
             center.nowPlayingInfo = nil
             center.playbackState = .stopped
             call.resolve(["cleared": true])
+        }
+    }
+
+    @objc func getSystemVolume(_ call: CAPPluginCall) {
+        _ = configureAudioSession(active: true)
+        let current = Double(AVAudioSession.sharedInstance().outputVolume)
+        call.resolve(["volume": current])
+    }
+
+    @objc func setSystemVolume(_ call: CAPPluginCall) {
+        let requested = call.getDouble("volume") ?? Double(AVAudioSession.sharedInstance().outputVolume)
+        let clamped = Float(max(0.0, min(1.0, requested)))
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else {
+                call.resolve(["volume": Double(clamped), "applied": false])
+                return
+            }
+            self.setupHiddenVolumeControl()
+            guard let slider = self.findVolumeSlider() else {
+                call.resolve(["volume": Double(clamped), "applied": false])
+                return
+            }
+            self.lastJsVolumeSetAt = Date().timeIntervalSince1970
+            self.lastJsVolumeValue = clamped
+            slider.setValue(clamped, animated: false)
+            slider.sendActions(for: .valueChanged)
+            slider.sendActions(for: .touchUpInside)
+            call.resolve(["volume": Double(clamped), "applied": true])
+        }
+    }
+
+    // MARK: - Native System Volume Control (MPVolumeView + KVO)
+
+    private func setupHiddenVolumeControl() {
+        guard let hostView = bridge?.viewController?.view else { return }
+        if let existing = hiddenVolumeView {
+            if existing.superview == nil {
+                hostView.addSubview(existing)
+            }
+            return
+        }
+        // Must remain attached to the view hierarchy with non-zero alpha (never isHidden = true)
+        // so iOS honors programmatic slider updates cleanly without popping up an intrusive HUD.
+        let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 120, height: 40))
+        volumeView.alpha = 0.01
+        volumeView.isUserInteractionEnabled = false
+        volumeView.clipsToBounds = true
+        hostView.addSubview(volumeView)
+        hiddenVolumeView = volumeView
+    }
+
+    private func findVolumeSlider() -> UISlider? {
+        guard let volumeView = hiddenVolumeView else { return nil }
+        for subview in volumeView.subviews {
+            if let slider = subview as? UISlider {
+                return slider
+            }
+        }
+        return nil
+    }
+
+    private func observeSystemVolume() {
+        volumeObservation?.invalidate()
+        let session = AVAudioSession.sharedInstance()
+        volumeObservation = session.observe(\.outputVolume, options: [.new, .initial]) { [weak self] _, change in
+            guard let self = self, let newVol = change.newValue else { return }
+            let now = Date().timeIntervalSince1970
+            // Avoid echoing back our own JS-initiated slider write immediately
+            if now - self.lastJsVolumeSetAt < 0.2 && abs(newVol - self.lastJsVolumeValue) < 0.03 {
+                return
+            }
+            self.notifyListeners("volumeChange", data: [
+                "volume": Double(newVol)
+            ])
         }
     }
 

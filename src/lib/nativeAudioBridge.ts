@@ -28,11 +28,17 @@ export interface NativeAudioRouteChangeEvent {
   shouldPause: boolean;
 }
 
+export interface NativeVolumeChangeEvent {
+  volume: number;
+}
+
 interface DeckAudioSessionPlugin {
   activateSession(): Promise<{ active: boolean; error?: string }>;
   deactivateSession(): Promise<{ active: boolean; error?: string }>;
   updateNowPlaying(payload: NowPlayingPayload): Promise<{ updated: boolean }>;
   clearNowPlaying(): Promise<{ cleared: boolean }>;
+  getSystemVolume(): Promise<{ volume: number }>;
+  setSystemVolume(payload: { volume: number }): Promise<{ volume: number; applied: boolean }>;
   addListener(
     eventName: 'remoteCommand',
     listenerFunc: (event: NativeRemoteCommandEvent) => void
@@ -44,6 +50,10 @@ interface DeckAudioSessionPlugin {
   addListener(
     eventName: 'audioRouteChange',
     listenerFunc: (event: NativeAudioRouteChangeEvent) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'volumeChange',
+    listenerFunc: (event: NativeVolumeChangeEvent) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -94,10 +104,50 @@ export async function clearNativeNowPlaying(): Promise<void> {
   }
 }
 
+export async function getNativeSystemVolume(): Promise<number | null> {
+  if (!isNativeIosAudioSupported()) return null;
+  try {
+    const res = await DeckAudioSession.getSystemVolume();
+    if (typeof res?.volume === 'number' && Number.isFinite(res.volume)) {
+      return Math.max(0, Math.min(1, res.volume));
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setNativeSystemVolume(volume: number): Promise<boolean> {
+  if (!isNativeIosAudioSupported()) return false;
+  const clamped = Math.max(0, Math.min(1, volume));
+  try {
+    const res = await DeckAudioSession.setSystemVolume({ volume: clamped });
+    return Boolean(res?.applied);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detects iOS Safari / iOS Home-Screen PWA (non-native browser WebKit),
+ * where Apple locks HTMLAudioElement.volume read-only to 1.0.
+ */
+export function isIosWebBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    if (Capacitor.isNativePlatform()) return false;
+  } catch {}
+  const ua = navigator.userAgent || '';
+  const isIosUa = /iPad|iPhone|iPod/.test(ua);
+  const isIpadOs = navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
+  return isIosUa || isIpadOs;
+}
+
 export interface NativeAudioEventCallbacks {
   onRemoteCommand: (event: NativeRemoteCommandEvent) => void;
   onInterruption: (event: NativeAudioInterruptionEvent) => void;
   onRouteChange: (event: NativeAudioRouteChangeEvent) => void;
+  onVolumeChange?: (event: NativeVolumeChangeEvent) => void;
 }
 
 export function subscribeNativeAudioEvents(callbacks: NativeAudioEventCallbacks): () => void {
@@ -130,6 +180,15 @@ export function subscribeNativeAudioEvents(callbacks: NativeAudioEventCallbacks)
         return;
       }
       handles.push(h3);
+
+      if (callbacks.onVolumeChange) {
+        const h4 = await DeckAudioSession.addListener('volumeChange', callbacks.onVolumeChange);
+        if (disposed) {
+          h4.remove();
+          return;
+        }
+        handles.push(h4);
+      }
     } catch {
       // Plugin not available in this build/runtime
     }

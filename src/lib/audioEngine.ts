@@ -14,6 +14,9 @@ import {
 import {
   activateNativeAudioSession,
   clearNativeNowPlaying,
+  getNativeSystemVolume,
+  isNativeIosAudioSupported,
+  setNativeSystemVolume,
   subscribeNativeAudioEvents,
   updateNativeNowPlaying,
 } from '@/lib/nativeAudioBridge';
@@ -117,6 +120,9 @@ class DeckAudioEngine {
   private lastNowPlayingSyncMs = 0;
   private lastSavedPositionSec = -1;
   private hydratingQueueForId: string | null = null;
+  private pendingNativeVolume: number | null = null;
+  private nativeVolumeFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastPreMuteVolume = 0.8;
 
   public init(): void {
     if (this.initialized || typeof window === 'undefined') return;
@@ -141,6 +147,17 @@ class DeckAudioEngine {
     this.setupLifecycleListeners();
     this.setupNativeAudioListeners();
     this.setupMediaSessionHandlers();
+    this.syncInitialNativeVolume();
+  }
+
+  private syncInitialNativeVolume(): void {
+    if (!isNativeIosAudioSupported()) return;
+    void getNativeSystemVolume().then((vol) => {
+      if (vol !== null) {
+        if (vol > 0.02) this.lastPreMuteVolume = vol;
+        usePlayerStore.getState()._syncVolumeFromSystem(vol);
+      }
+    });
   }
 
   private ensureAudioElement(): HTMLAudioElement {
@@ -334,11 +351,37 @@ class DeckAudioEngine {
   }
 
   public applyVolume(volume: number, isMuted: boolean): void {
-    if (!this.audio) return;
-    this.audio.muted = isMuted || volume === 0;
-    try {
-      this.audio.volume = isMuted ? 0 : Math.max(0, Math.min(1, volume));
-    } catch {}
+    const safeVol = Math.max(0, Math.min(1, volume));
+    if (!isMuted && safeVol > 0.02) {
+      this.lastPreMuteVolume = safeVol;
+    }
+
+    if (this.audio) {
+      this.audio.muted = isMuted || safeVol === 0;
+      try {
+        this.audio.volume = isMuted ? 0 : safeVol;
+      } catch {}
+    }
+
+    // On native iOS Capacitor, HTMLAudioElement.volume is locked read-only at 1.0 by Apple.
+    // Bridge slider adjustments directly to native MPVolumeView system volume.
+    if (isNativeIosAudioSupported()) {
+      const targetNativeVol = isMuted ? 0 : (safeVol > 0 ? safeVol : this.lastPreMuteVolume);
+      this.scheduleNativeVolumeWrite(isMuted ? 0 : safeVol === 0 ? 0 : targetNativeVol);
+    }
+  }
+
+  private scheduleNativeVolumeWrite(volume: number): void {
+    this.pendingNativeVolume = Math.max(0, Math.min(1, volume));
+    if (this.nativeVolumeFlushTimer) return;
+    this.nativeVolumeFlushTimer = setTimeout(() => {
+      this.nativeVolumeFlushTimer = null;
+      const nextVol = this.pendingNativeVolume;
+      this.pendingNativeVolume = null;
+      if (nextVol !== null) {
+        void setNativeSystemVolume(nextVol);
+      }
+    }, 32);
   }
 
   public applyPlaybackRate(rate: number): void {
@@ -684,6 +727,7 @@ class DeckAudioEngine {
       duration,
       progress,
     });
+    this.syncInitialNativeVolume();
     this.syncSystemMediaControls(true);
   };
 
@@ -775,6 +819,17 @@ class DeckAudioEngine {
       onRouteChange: (event) => {
         if (event.shouldPause) {
           this.pause();
+        }
+      },
+      onVolumeChange: (event) => {
+        if (typeof event.volume === 'number' && Number.isFinite(event.volume)) {
+          if (event.volume > 0.02) {
+            this.lastPreMuteVolume = event.volume;
+          }
+          if (this.audio) {
+            this.audio.muted = event.volume <= 0.005;
+          }
+          usePlayerStore.getState()._syncVolumeFromSystem(event.volume);
         }
       },
     });

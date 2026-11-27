@@ -45,6 +45,7 @@ import {
   type MixTrack,
 } from '@/stores/playerStore';
 import { audioEngine } from '@/lib/audioEngine';
+import { isIosWebBrowser } from '@/lib/nativeAudioBridge';
 import { getMixShareUrl, getMixUrl } from '@/lib/slug';
 import { triggerHaptic } from '@/lib/haptics';
 import AddToPlaylistModal from '@/components/AddToPlaylistModal';
@@ -378,6 +379,7 @@ export default function MixPlayer() {
   const embed = currentTrack ? isEmbedSource(currentTrack.audioSource, currentTrack.audioUrl) : false;
   const effectiveDuration = duration > 0 ? duration : (currentTrack?.duration || 0);
   const isBusyLoading = playbackStatus === 'loading' || playbackStatus === 'buffering';
+  const iosBrowserVolumeLocked = useMemo(() => isIosWebBrowser(), []);
 
   const canNext = useMemo(
     () => computeCanGoNext({ currentTrack, queue, currentIndex, shuffle, repeatMode }),
@@ -1050,80 +1052,118 @@ export default function MixPlayer() {
                     </button>
                   </div>
 
-                  {/* VOLUME SLIDER ROW */}
-                  <div className="flex items-center gap-3 px-1 mt-0.5">
-                    <button
-                      onClick={toggleMute}
-                      className="text-white/50 hover:text-white transition-colors"
-                      aria-label={isMuted ? 'Unmute' : 'Mute'}
-                    >
-                      <Volume1 size={17} />
-                    </button>
+                  {/* VOLUME SLIDER ROW (Real system volume on Native iOS + Desktop/Android; honest mute control on iOS Safari/PWA where Apple locks audio.volume read-only) */}
+                  {iosBrowserVolumeLocked ? (
+                    <div className="flex items-center justify-between gap-3 px-2 py-1.5 mt-0.5 rounded-xl bg-white/[0.04] border border-white/[0.08]">
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        className={cn(
+                          'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors active:scale-95',
+                          isMuted
+                            ? 'bg-[#f4e059]/15 text-[#f4e059]'
+                            : 'bg-white/[0.06] text-white/85 hover:bg-white/10'
+                        )}
+                        aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+                      >
+                        {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                        <span>{isMuted ? 'Muted' : 'Sound On'}</span>
+                      </button>
+                      <span className="text-[0.6875rem] text-white/50 truncate">
+                        Use iPhone side buttons for volume
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-3 px-1 mt-0.5">
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        className="p-1 text-white/60 hover:text-white transition-colors"
+                        aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                      >
+                        {isMuted || volume === 0 ? <VolumeX size={17} /> : <Volume1 size={17} />}
+                      </button>
 
-                    <div
-                      className="relative flex-1 h-8 flex items-center cursor-pointer select-none touch-none"
-                      onMouseDown={(e) => {
-                        const target = e.currentTarget;
-                        const update = (moveEvent: MouseEvent) => {
-                          const rect = target.getBoundingClientRect();
-                          const pct = Math.max(0, Math.min(1, (moveEvent.clientX - rect.left) / rect.width));
-                          setVolume(pct);
-                          if (isMuted) setMuted(false);
-                        };
-                        update(e.nativeEvent);
-                        const handleUp = () => {
-                          window.removeEventListener('mousemove', update);
-                          window.removeEventListener('mouseup', handleUp);
-                        };
-                        window.addEventListener('mousemove', update);
-                        window.addEventListener('mouseup', handleUp);
-                      }}
-                      onTouchStart={(e) => {
-                        const target = e.currentTarget;
-                        const touch = e.touches[0];
-                        if (touch) {
-                          const rect = target.getBoundingClientRect();
-                          const pct = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
-                          setVolume(pct);
-                          if (isMuted) setMuted(false);
-                        }
-                      }}
-                      onTouchMove={(e) => {
-                        const target = e.currentTarget;
-                        const touch = e.touches[0];
-                        if (touch) {
-                          const rect = target.getBoundingClientRect();
-                          const pct = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
-                          setVolume(pct);
-                          if (isMuted) setMuted(false);
-                        }
-                      }}
-                    >
-                      {/* Background Track */}
-                      <div className="w-full h-1 bg-white/20 rounded-full relative overflow-hidden">
+                      <div
+                        className="relative flex-1 h-9 flex items-center cursor-pointer select-none touch-none"
+                        role="slider"
+                        aria-label="Volume"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round((isMuted ? 0 : volume) * 100)}
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                          const target = e.currentTarget;
+                          const update = (moveEvent: MouseEvent) => {
+                            const rect = target.getBoundingClientRect();
+                            if (rect.width <= 0) return;
+                            const pct = Math.max(0, Math.min(1, (moveEvent.clientX - rect.left) / rect.width));
+                            setVolume(pct);
+                            if (isMuted && pct > 0) setMuted(false);
+                          };
+                          update(e.nativeEvent);
+                          const handleUp = () => {
+                            window.removeEventListener('mousemove', update);
+                            window.removeEventListener('mouseup', handleUp);
+                          };
+                          window.addEventListener('mousemove', update);
+                          window.addEventListener('mouseup', handleUp);
+                        }}
+                        onTouchStart={(e) => {
+                          e.stopPropagation();
+                          const target = e.currentTarget;
+                          const touch = e.touches[0];
+                          if (touch) {
+                            const rect = target.getBoundingClientRect();
+                            if (rect.width <= 0) return;
+                            const pct = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
+                            setVolume(pct);
+                            if (isMuted && pct > 0) setMuted(false);
+                          }
+                        }}
+                        onTouchMove={(e) => {
+                          e.stopPropagation();
+                          const target = e.currentTarget;
+                          const touch = e.touches[0];
+                          if (touch) {
+                            const rect = target.getBoundingClientRect();
+                            if (rect.width <= 0) return;
+                            const pct = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
+                            setVolume(pct);
+                            if (isMuted && pct > 0) setMuted(false);
+                          }
+                        }}
+                      >
+                        {/* Background Track */}
+                        <div className="w-full h-1.5 bg-white/20 rounded-full relative overflow-hidden">
+                          <div
+                            className="h-full bg-[#f4e059] rounded-full transition-[width] duration-75"
+                            style={{ width: `${(isMuted ? 0 : volume) * 100}%` }}
+                          />
+                        </div>
+                        {/* Drag Thumb Handle */}
                         <div
-                          className="h-full bg-[#f4e059] rounded-full transition-all duration-75"
-                          style={{ width: `${isMuted ? 0 : volume * 100}%` }}
+                          className="absolute top-1/2 w-4 h-4 bg-white rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.6)] pointer-events-none transition-[left] duration-75 border border-black/15"
+                          style={{
+                            left: `${(isMuted ? 0 : volume) * 100}%`,
+                            transform: 'translate(-50%, -50%)',
+                          }}
                         />
                       </div>
-                      {/* Drag Thumb Handle */}
-                      <div
-                        className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.6)] pointer-events-none transition-all duration-75 border border-black/10"
-                        style={{
-                          left: `${(isMuted ? 0 : volume) * 100}%`,
-                          transform: 'translate(-50%, -50%)',
-                        }}
-                      />
-                    </div>
 
-                    <button
-                      onClick={() => setVolume(1.0)}
-                      className="text-white/50 hover:text-white transition-colors"
-                      aria-label="Max volume"
-                    >
-                      <Volume2 size={17} />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(ImpactStyle.Light);
+                          setVolume(1.0);
+                        }}
+                        className="p-1 text-white/60 hover:text-white transition-colors"
+                        aria-label="Max volume"
+                      >
+                        <Volume2 size={17} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

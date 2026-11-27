@@ -223,4 +223,14 @@ describe('Player store queue, Next/Prev, shuffle, repeat, and authoritative stat
     expect(usePlayerStore.getState().playbackStatus).toBe('error');
     expect(usePlayerStore.getState().errorMessage).toBe('Stream connection lost');
   });
+
+  test('syncs hardware volume changes from native iOS without breaking mute boundaries', () => {
+    usePlayerStore.getState()._syncVolumeFromSystem(0.45);
+    expect(usePlayerStore.getState().volume).toBeCloseTo(0.45);
+    expect(usePlayerStore.getState().isMuted).toBe(false);
+
+    usePlayerStore.getState()._syncVolumeFromSystem(0);
+    expect(usePlayerStore.getState().volume).toBe(0);
+    expect(usePlayerStore.getState().isMuted).toBe(true);
+  });
 });

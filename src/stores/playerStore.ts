@@ -163,6 +163,7 @@ interface PlayerState {
     duration?: number;
     progress?: number;
   }) => void;
+  _syncVolumeFromSystem: (volume: number) => void;
 
   // Actions
   setCurrentUserId: (userId: string | null) => void;
@@ -220,6 +221,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       ...state,
       ...patch,
     }));
+  },
+
+  _syncVolumeFromSystem: (volume) => {
+    const safeVol = Math.max(0, Math.min(1, volume));
+    set({
+      volume: safeVol,
+      isMuted: safeVol <= 0.005,
+    });
   },
 
   setCurrentUserId: (newUserId: string | null) => {
