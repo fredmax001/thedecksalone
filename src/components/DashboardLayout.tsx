@@ -300,8 +300,8 @@ export default function DashboardLayout() {
           collapsed ? 'md:ml-[72px]' : 'md:ml-[260px]'
         )}
       >
-        {/* Top Bar */}
-        <header ref={headerRef} data-app-header className="sticky top-0 z-30 bg-black/90 backdrop-blur-xl border-b border-dark-gray pt-[env(safe-area-inset-top,0px)]">
+        {/* Top Bar (scrolls naturally up on mobile; sticky on desktop) */}
+        <header ref={headerRef} data-app-header className="relative md:sticky md:top-0 z-30 bg-black/90 backdrop-blur-xl border-b border-dark-gray pt-[env(safe-area-inset-top,0px)]">
           <div className="flex items-center justify-between h-14 sm:h-16 px-3 sm:px-4 lg:px-6">
             {/* Left: Sidebar toggle + Breadcrumb */}
             <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm">

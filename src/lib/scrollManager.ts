@@ -71,6 +71,12 @@ export function useSyncAppHeaderHeight(headerRef: React.RefObject<HTMLElement | 
     const update = () => {
       const el = headerRef.current;
       if (!el) return;
+      // On mobile (< 768px) the top header scrolls naturally out of view, so sticky
+      // sub-headers should align to the safe-area top instead of leaving a dead gap.
+      if (window.innerWidth < 768) {
+        root.style.setProperty('--app-header-height', '0px');
+        return;
+      }
       const h = Math.ceil(el.getBoundingClientRect().height);
       if (h > 0) {
         root.style.setProperty('--app-header-height', `${h}px`);

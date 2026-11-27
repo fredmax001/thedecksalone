@@ -931,14 +931,18 @@ html[data-low-power="true"] .particle-field {
   max-height: 100dvh;
 }
 
-/* Sticky sub-headers aligned cleanly below the active top navbar + iOS/Android safe-area */
+/* Sticky sub-headers sit flush at top safe-area on mobile (since main header scrolls away)
+   and directly below the sticky desktop navbar on md+ viewports */
 .sticky-below-header {
-  top: var(--app-header-height, calc(3.5rem + env(safe-area-inset-top, 0px)));
+  top: env(safe-area-inset-top, 0px);
 }
 
 @media (min-width: 768px) {
   :root {
     --app-header-height: 4rem;
+  }
+  .sticky-below-header {
+    top: var(--app-header-height, 4rem);
   }
 }
 

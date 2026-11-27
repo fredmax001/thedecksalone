@@ -503,13 +503,49 @@ router.get('/genres', asyncHandler(async (req, res) => {
   return ok(res, genres);
 }));
 
-// GET /api/djs/me - Get current user's DJ profile
+// GET /api/djs/me - Get current user's DJ profile with live counts, streams & highlighted mixes
 router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
   const dj = await prisma.djProfile.findUnique({
     where: { userId: req.user.id },
     include: {
-      user: { select: { id: true, username: true } },
+      user: {
+        select: {
+          id: true,
+          username: true,
+          _count: { select: { follows: true } },
+        },
+      },
       streamingPlatforms: true,
+      _count: {
+        select: {
+          mixes: true,
+          sets: true,
+          followers: true,
+        },
+      },
+      highlights: {
+        orderBy: { sortOrder: 'asc' },
+        take: 10,
+        include: {
+          mix: {
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              coverImage: true,
+              genre: true,
+              audioUrl: true,
+              audioSource: true,
+              originalUrl: true,
+              duration: true,
+              plays: true,
+              likes: true,
+              downloads: true,
+              createdAt: true,
+            },
+          },
+        },
+      },
     },
   });
 
@@ -517,7 +553,80 @@ router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
     return fail(res, 404, 'DJ profile not found');
   }
 
-  return ok(res, { ...dj, username: dj.user.username, userId: dj.user.id });
+  const now = Date.now();
+  const thirtyDaysAgo = new Date(now - 30 * 24 * 60 * 60 * 1000);
+  const sixtyDaysAgo = new Date(now - 60 * 24 * 60 * 60 * 1000);
+
+  const [current30dPlays, prev30dPlays, topMixes, mixPlaySum] = await Promise.all([
+    prisma.mixPlay.count({ where: { djId: dj.id, createdAt: { gte: thirtyDaysAgo } } }),
+    prisma.mixPlay.count({ where: { djId: dj.id, createdAt: { gte: sixtyDaysAgo, lt: thirtyDaysAgo } } }),
+    prisma.mix.findMany({
+      where: { djId: dj.id },
+      orderBy: [{ plays: 'desc' }, { createdAt: 'desc' }],
+      take: 10,
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        coverImage: true,
+        genre: true,
+        audioUrl: true,
+        audioSource: true,
+        originalUrl: true,
+        duration: true,
+        plays: true,
+        likes: true,
+        downloads: true,
+        createdAt: true,
+      },
+    }),
+    prisma.mix.aggregate({
+      where: { djId: dj.id },
+      _sum: { plays: true },
+    }),
+  ]);
+
+  const mixesCount = Math.max(dj._count.mixes, dj.totalMixes || 0);
+  const setsCount = dj._count.sets > 0 ? dj._count.sets : mixesCount;
+  const followerCount = Math.max(dj._count.followers, dj.totalFollowers || 0);
+  const followingCount = dj.user._count.follows || 0;
+  const aggregatedStreams = Math.max(dj.totalStreams || 0, mixPlaySum._sum.plays || 0, current30dPlays);
+  const monthlyStreams =
+    current30dPlays > 0
+      ? current30dPlays
+      : dj.monthlyListeners > 0
+      ? dj.monthlyListeners
+      : aggregatedStreams;
+
+  let streamGrowthPercent = 0;
+  if (prev30dPlays > 0) {
+    streamGrowthPercent = Math.round(((current30dPlays - prev30dPlays) / prev30dPlays) * 100);
+  } else if (current30dPlays > 0) {
+    streamGrowthPercent = 100;
+  }
+
+  const explicitHighlights = (dj.highlights || [])
+    .map((h) => h.mix)
+    .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  const highlightedMixes = explicitHighlights.length > 0 ? explicitHighlights : topMixes;
+
+  return ok(res, {
+    ...dj,
+    username: dj.user.username,
+    userId: dj.user.id,
+    mixesCount,
+    setsCount,
+    followerCount,
+    followingCount,
+    totalStreams: aggregatedStreams,
+    monthlyStreams,
+    streamGrowthPercent,
+    highlightedMixes,
+    _count: {
+      ...dj._count,
+      following: followingCount,
+    },
+  });
 }));
 
 // POST /api/djs/verification-request - Submit passport/ID verification

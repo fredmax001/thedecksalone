@@ -264,7 +264,7 @@ export default function Layout() {
       </aside>
 
       <div className="flex flex-col min-h-[100dvh] min-w-0 overflow-x-clip md:ml-[260px] lg:ml-[300px]">
-        <header ref={headerRef} data-app-header className="sticky top-0 z-30 liquid-glass-header pt-[env(safe-area-inset-top,0px)]">
+        <header ref={headerRef} data-app-header className="relative md:sticky md:top-0 z-30 liquid-glass-header pt-[env(safe-area-inset-top,0px)]">
           <div className="flex items-center justify-between h-14 sm:h-16 px-3 sm:px-6 lg:px-10">
             <Link to="/" className="flex shrink-0 items-center md:hidden">
               <picture>

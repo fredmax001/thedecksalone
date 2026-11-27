@@ -23,11 +23,19 @@ import {
   Calendar,
   CalendarCheck,
   LayoutDashboard,
+  Zap,
+  TrendingUp,
+  Settings,
+  MoreVertical,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
+import { usePlayerStore, type MixTrack } from '@/stores/playerStore';
 import api, { getMediaUrl } from '@/lib/api';
 import { getDjShareUrl } from '@/lib/publicUrl';
+import { getMixUrl } from '@/lib/slug';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -102,12 +110,18 @@ type SectionId = 'about' | 'photos' | 'genres' | 'pricing' | 'marketplace' | 'so
 
 export default function Profile() {
   const { user } = useAuthStore();
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const playTrack = usePlayerStore((s) => s.play);
+  const pauseTrack = usePlayerStore((s) => s.pause);
+  const setQueue = usePlayerStore((s) => s.setQueue);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasChanges, setHasChanges] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>(null);
+  const [bioExpanded, setBioExpanded] = useState(false);
 
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
@@ -1437,35 +1451,262 @@ export default function Profile() {
             </button>
           </div>
 
-          {/* 3-Column Stats Row: Sets, Followers, Following */}
-          <div className="mt-5 rounded-2xl bg-[#121212] border border-[#222222] p-4 grid grid-cols-3 divide-x divide-[#222222] text-center max-w-md mx-auto">
-            <div>
+          {/* 3-Column Clickable Stats Row: Sets, Followers, Following */}
+          <div className="mt-5 rounded-2xl bg-[#121212] border border-[#222222] p-3 grid grid-cols-3 divide-x divide-[#222222] text-center max-w-md mx-auto">
+            <Link
+              to="/dashboard/mixes"
+              className="py-1 px-1 rounded-lg hover:bg-white/[0.04] active:scale-95 transition-all"
+            >
               <div className="text-xl font-black text-white">
-                {djData?.mixesCount ?? djData?._count?.mixes ?? 0}
+                {Number(
+                  djData?.setsCount ??
+                    djData?.mixesCount ??
+                    djData?._count?.mixes ??
+                    djData?.totalMixes ??
+                    0
+                ).toLocaleString()}
               </div>
               <div className="text-[0.6875rem] text-neutral-400 font-semibold uppercase tracking-wider mt-0.5">
                 Sets
               </div>
-            </div>
-            <div>
+            </Link>
+            <Link
+              to="/dashboard/followers"
+              className="py-1 px-1 rounded-lg hover:bg-white/[0.04] active:scale-95 transition-all"
+            >
               <div className="text-xl font-black text-white">
-                {djData?.followerCount ?? djData?._count?.followers ?? 0}
+                {Number(
+                  djData?.followerCount ??
+                    djData?._count?.followers ??
+                    djData?.totalFollowers ??
+                    0
+                ).toLocaleString()}
               </div>
               <div className="text-[0.6875rem] text-neutral-400 font-semibold uppercase tracking-wider mt-0.5">
                 Followers
               </div>
-            </div>
-            <div>
+            </Link>
+            <Link
+              to="/user/following"
+              className="py-1 px-1 rounded-lg hover:bg-white/[0.04] active:scale-95 transition-all"
+            >
               <div className="text-xl font-black text-white">
-                {djData?._count?.following ?? 0}
+                {Number(
+                  djData?.followingCount ?? djData?._count?.following ?? 0
+                ).toLocaleString()}
               </div>
               <div className="text-[0.6875rem] text-neutral-400 font-semibold uppercase tracking-wider mt-0.5">
                 Following
               </div>
+            </Link>
+          </div>
+
+          {/* Monthly Streams & Boost Card */}
+          <Link
+            to="/dashboard/campaigns"
+            className="mt-4 flex items-center gap-3.5 rounded-2xl bg-[#141416] border border-white/[0.08] hover:border-[#FFF559]/40 px-4 py-3.5 transition-all active:scale-[0.99] max-w-md mx-auto"
+          >
+            <div className="w-11 h-11 rounded-full border-2 border-[#FFF559]/70 bg-[#FFF559]/10 flex items-center justify-center text-[#FFF559] shrink-0">
+              <Zap className="w-5 h-5" />
             </div>
+            <div className="min-w-0 flex-1 text-left">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-sm font-black text-white">
+                  {Number(djData?.monthlyStreams ?? djData?.totalStreams ?? 0).toLocaleString()}
+                </span>
+                <span className="text-xs font-medium text-neutral-300">
+                  monthly streams
+                </span>
+                {typeof djData?.streamGrowthPercent === 'number' && djData.streamGrowthPercent > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-xs font-bold text-emerald-400">
+                    <TrendingUp className="w-3.5 h-3.5" />
+                    {djData.streamGrowthPercent}%
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-neutral-400 mt-0.5 truncate">
+                Reach more fans with a boost.{' '}
+                <span className="font-bold text-[#FFF559]">Keep it going!</span>
+              </p>
+            </div>
+          </Link>
+
+          {/* Bio Preview */}
+          <div className="mt-4 max-w-md mx-auto text-left">
+            {form.bio ? (
+              <div>
+                <p
+                  className={`text-sm text-neutral-300 leading-relaxed ${
+                    bioExpanded ? '' : 'line-clamp-2'
+                  }`}
+                >
+                  {form.bio}
+                </p>
+                {form.bio.length > 105 && (
+                  <button
+                    type="button"
+                    onClick={() => setBioExpanded((prev) => !prev)}
+                    className="mt-1 text-xs font-semibold text-[#FFF559] hover:underline"
+                  >
+                    {bioExpanded ? 'Show less' : 'Read more'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveSection('about')}
+                className="text-xs text-neutral-400 hover:text-[#FFF559] transition-colors"
+              >
+                + Add a bio so listeners know your story and sound
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {/* ═══════════ Highlighted Mixes Shelf ═══════════ */}
+      {(() => {
+        const highlightedList: any[] = Array.isArray(djData?.highlightedMixes)
+          ? djData.highlightedMixes
+          : [];
+        const stageLabel = form.stageName || djData?.stageName || user?.name || 'Deck Salone';
+        const djUsername = user?.username || djData?.username || djId || '';
+
+        const toMixTrack = (mix: any): MixTrack => ({
+          id: mix.id,
+          title: mix.title,
+          dj: stageLabel,
+          duration: mix.duration || 0,
+          cover: mix.coverImage || '/mix-placeholder.jpg',
+          genre: mix.genre || 'Salone Mix',
+          plays: mix.plays,
+          downloads: mix.downloads,
+          likes: mix.likes,
+          audioUrl: mix.audioUrl,
+          audioSource: mix.audioSource,
+          originalUrl: mix.originalUrl,
+          djId: djId || undefined,
+          djAvatar: djData?.avatar || user?.avatar || undefined,
+          djUsername: djUsername || undefined,
+          slug: mix.slug,
+        });
+
+        const handlePlayHighlighted = (mix: any) => {
+          if (!mix?.audioUrl) return;
+          if (currentTrack?.id === mix.id && isPlaying) {
+            pauseTrack();
+            return;
+          }
+          const queueTracks = highlightedList.filter((m) => m.audioUrl).map(toMixTrack);
+          if (queueTracks.length > 0) {
+            setQueue(queueTracks);
+          }
+          playTrack(toMixTrack(mix), 0);
+        };
+
+        return (
+          <section className="space-y-3 pt-1">
+            <div className="flex items-center justify-between px-1">
+              <h3 className="font-display text-base font-black text-white uppercase tracking-wide">
+                Highlighted
+              </h3>
+              <Link
+                to="/dashboard/mixes"
+                aria-label="Manage highlighted mixes"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:text-[#FFF559] hover:bg-white/[0.06] transition-colors"
+              >
+                <Settings className="w-5 h-5" />
+              </Link>
+            </div>
+
+            {highlightedList.length > 0 ? (
+              <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x scrollbar-none -mx-1 px-1">
+                {highlightedList.map((mix) => {
+                  const isActiveMix = currentTrack?.id === mix.id;
+                  const mixLink = getMixUrl({
+                    id: mix.id,
+                    slug: mix.slug,
+                    title: mix.title,
+                    djUsername,
+                    djName: stageLabel,
+                  });
+                  return (
+                    <div
+                      key={mix.id}
+                      className="w-[152px] sm:w-[168px] shrink-0 snap-start group"
+                    >
+                      <div
+                        onClick={() => handlePlayHighlighted(mix)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handlePlayHighlighted(mix);
+                          }
+                        }}
+                        className="relative aspect-square rounded-xl overflow-hidden bg-[#141416] border border-white/10 cursor-pointer shadow-lg"
+                      >
+                        <img
+                          src={getMediaUrl(mix.coverImage, 400) || '/mix-placeholder.jpg'}
+                          alt={mix.title}
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = '/mix-placeholder.jpg';
+                          }}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <Link
+                          to={mixLink}
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={`Open ${mix.title}`}
+                          className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center text-[#FFF559] hover:bg-black/80 transition-colors"
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </Link>
+                        <div className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-[#FFF559] text-black flex items-center justify-center shadow-lg opacity-95 group-hover:scale-105 active:scale-95 transition-transform">
+                          {isActiveMix && isPlaying ? (
+                            <Pause className="w-4 h-4 fill-black" />
+                          ) : (
+                            <Play className="w-4 h-4 fill-black ml-0.5" />
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-2 text-center px-1">
+                        <p className="text-xs font-bold text-white truncate">
+                          {stageLabel}
+                        </p>
+                        <Link
+                          to={mixLink}
+                          className="text-xs text-neutral-400 hover:text-[#FFF559] truncate block mt-0.5 transition-colors"
+                        >
+                          {mix.title}
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <Link
+                to="/dashboard/mixes"
+                className="flex items-center justify-between p-4 rounded-2xl bg-[#121212] border border-dashed border-[#2c2c2c] hover:border-[#FFF559]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#FFF559]/10 text-[#FFF559] flex items-center justify-center">
+                    <Upload className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-white">Highlight your best mixes</p>
+                    <p className="text-xs text-neutral-400">Upload a mix or set to feature it here</p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-neutral-500" />
+              </Link>
+            )}
+          </section>
+        );
+      })()}
 
       {/* ═══════════ Creator Management Links ═══════════ */}
       <div className="space-y-2.5">
