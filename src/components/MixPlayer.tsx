@@ -832,58 +832,84 @@ export default function MixPlayer() {
                 src={getMediaUrl(currentTrack.cover, 200) || getMediaUrl('/mix-placeholder.jpg')}
                 alt=""
                 onError={mixImageFallback}
-                className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[140%] h-[75%] object-cover blur-[100px] opacity-25 scale-125"
+                className="absolute top-0 left-1/2 -translate-x-1/2 w-[150%] h-[75%] object-cover blur-[90px] opacity-30 scale-125"
               />
-              <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/85 to-[#0A0A0A]" />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-[#0A0A0A]/80 to-[#0A0A0A]" />
             </div>
 
-            {/* Inner Content Container */}
-            <div className="min-h-full flex flex-col justify-between pt-[max(env(safe-area-inset-top,16px),16px)] pb-[max(env(safe-area-inset-bottom,20px),20px)] px-5 sm:px-7 max-w-md mx-auto w-full">
-              
-              {/* TOP NAVIGATION BAR */}
-              <div className="flex items-center justify-between w-full py-1">
-                {/* Collapse / Down Button */}
-                <button
-                  onClick={() => setIsExpanded(false)}
-                  aria-label="Collapse Player"
-                  className="w-10 h-10 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 hover:text-white active:scale-90 transition-all shadow-md"
-                >
-                  <ChevronDown size={22} />
-                </button>
+            {/* Inner Content Container (Full-bleed artwork hero at top, controls below) */}
+            <div className="min-h-full flex flex-col justify-between pb-[max(env(safe-area-inset-bottom,20px),20px)] max-w-md mx-auto w-full">
+              {/* FULL-BLEED EDGE-TO-EDGE COVER ARTWORK HERO */}
+              <div className="relative w-full h-[44dvh] min-h-[285px] max-h-[420px] sm:h-[46dvh] shrink-0 overflow-hidden bg-[#141416]">
+                <img
+                  src={getMediaUrl(currentTrack.cover, 800) || getMediaUrl('/mix-placeholder.jpg')}
+                  alt={currentTrack.title}
+                  onError={mixImageFallback}
+                  className="w-full h-full object-cover object-center select-none scale-[1.01]"
+                />
 
-                {/* Right Quick Controls: Cast & More */}
-                <div className="flex items-center gap-2.5">
+                {/* Top dark vignette so status bar & floating buttons stay crisp even over bright/white covers */}
+                <div
+                  className="pointer-events-none absolute inset-x-0 top-0 h-28"
+                  style={{
+                    background:
+                      'linear-gradient(to bottom, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.32) 55%, rgba(0,0,0,0) 100%)',
+                  }}
+                />
+
+                {/* Bottom seamless bleed gradient melting artwork organically into #0A0A0A */}
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%]"
+                  style={{
+                    background:
+                      'linear-gradient(to bottom, rgba(10,10,10,0) 0%, rgba(10,10,10,0.38) 38%, rgba(10,10,10,0.82) 74%, #0A0A0A 100%)',
+                  }}
+                />
+
+                {/* Soft side edge fade on wider screens */}
+                <div
+                  className="pointer-events-none absolute inset-0 hidden sm:block"
+                  style={{
+                    background:
+                      'linear-gradient(to right, rgba(10,10,10,0.55) 0%, rgba(10,10,10,0) 10%, rgba(10,10,10,0) 90%, rgba(10,10,10,0.55) 100%)',
+                  }}
+                />
+
+                {/* FLOATING TOP NAVIGATION BAR OVER FULL-BLEED ART */}
+                <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between w-full pt-[max(env(safe-area-inset-top,14px),14px)] px-5 sm:px-6">
+                  {/* Collapse / Down Button */}
                   <button
-                    onClick={handleCast}
-                    aria-label="Cast Audio"
-                    className="w-10 h-10 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/10 flex items-center justify-center text-white/80 hover:text-white active:scale-90 transition-all shadow-md"
+                    onClick={() => setIsExpanded(false)}
+                    aria-label="Collapse Player"
+                    className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md border border-white/15 flex items-center justify-center text-white hover:bg-black/60 active:scale-90 transition-all shadow-lg"
                   >
-                    <Cast size={18} />
+                    <ChevronDown size={22} />
                   </button>
-                  <button
-                    onClick={() => setShowMoreMenu(true)}
-                    aria-label="More Options"
-                    className="w-10 h-10 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/10 flex items-center justify-center text-white/80 hover:text-white active:scale-90 transition-all shadow-md"
-                  >
-                    <MoreVertical size={18} />
-                  </button>
+
+                  {/* Right Quick Controls: Cast & More */}
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      onClick={handleCast}
+                      aria-label="Cast Audio"
+                      className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md border border-white/15 flex items-center justify-center text-white/90 hover:text-white hover:bg-black/60 active:scale-90 transition-all shadow-lg"
+                    >
+                      <Cast size={18} />
+                    </button>
+                    <button
+                      onClick={() => setShowMoreMenu(true)}
+                      aria-label="More Options"
+                      className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md border border-white/15 flex items-center justify-center text-white/90 hover:text-white hover:bg-black/60 active:scale-90 transition-all shadow-lg"
+                    >
+                      <MoreVertical size={18} />
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              {/* CENTERPIECE ARTWORK CARD */}
-              <div className="flex items-center justify-center my-auto py-2 sm:py-3 px-1">
-                <div className="relative w-full aspect-square max-w-[270px] sm:max-w-[330px] max-h-[36dvh] rounded-[26px] sm:rounded-[32px] overflow-hidden shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9),0_0_35px_rgba(255,245,89,0.12)] border border-white/[0.14] bg-[#141416]">
-                  <img
-                    src={getMediaUrl(currentTrack.cover, 600) || getMediaUrl('/mix-placeholder.jpg')}
-                    alt={currentTrack.title}
-                    onError={mixImageFallback}
-                    className="w-full h-full object-cover select-none"
-                  />
-                </div>
-              </div>
-
+              {/* LOWER PLAYER CONTROLS SURFACE (Blends seamlessly out of the bleeding artwork) */}
+              <div className="relative z-10 flex-1 flex flex-col justify-between px-5 sm:px-7 -mt-9">
               {/* TRACK INFO & RIGHT QUICK ACTIONS ROW (Like & Share only — Download lives exclusively in bottom bar) */}
-              <div className="flex items-start justify-between gap-3 px-0.5 mt-1.5">
+              <div className="flex items-start justify-between gap-3 px-0.5">
                 {/* Left: Title, DJ Name, Genre Pill */}
                 <div className="min-w-0 flex-1">
                   <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight leading-snug truncate">
@@ -1281,6 +1307,7 @@ export default function MixPlayer() {
                     {playbackRate === 1 ? 'Speed' : `${playbackRate}x`}
                   </span>
                 </button>
+              </div>
               </div>
 
             </div>

@@ -71,6 +71,22 @@ function resolveAbsoluteArtworkUrl(cover?: string): string {
   return buildPublicUrl(media);
 }
 
+function resolvePlayableAudioUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
+    return trimmed;
+  }
+  // Resolve relative backend paths (/api/mixes/:id/audio, /uploads/...) against
+  // https://decksalone.com so Capacitor iOS/Android never tries capacitor://localhost/api/...
+  const absoluteUrl =
+    trimmed.startsWith('http://') || trimmed.startsWith('https://')
+      ? trimmed
+      : getMediaUrl(trimmed);
+  return withAuthToken(absoluteUrl);
+}
+
 function normalizeMixCandidate(raw: any): MixTrack | null {
   if (!raw || !raw.id) return null;
   const audioUrl = raw.audioUrl || raw.streamUrl || '';
@@ -163,22 +179,26 @@ class DeckAudioEngine {
   private ensureAudioElement(): HTMLAudioElement {
     if (this.audio) return this.audio;
 
-    const audio = new Audio();
+    const audio = document.createElement('audio');
     audio.preload = 'metadata';
+    audio.style.display = 'none';
+    audio.setAttribute('aria-hidden', 'true');
     // Critical for iOS inline & background playback without full-screen takeover
     audio.setAttribute('playsinline', 'true');
     audio.setAttribute('webkit-playsinline', 'true');
-    // Do NOT force crossOrigin='anonymous' unless needed — direct CoreAudio/AVPlayer
-    // streaming on iOS is far more resilient across third-party CDN redirects without
-    // Web Audio API createMediaElementSource!
+    if (document.body && !audio.parentNode) {
+      document.body.appendChild(audio);
+    }
 
     const state = usePlayerStore.getState();
     audio.playbackRate = state.playbackRate || 1;
-    audio.muted = state.isMuted || state.volume === 0;
+    // On native iOS, hardware volume controls loudness via MPVolumeView — only mute
+    // when explicitly muted so a 0-init or transition never silences playback unexpectedly.
+    audio.muted = isNativeIosAudioSupported() ? state.isMuted : (state.isMuted || state.volume === 0);
     try {
-      audio.volume = state.isMuted ? 0 : state.volume;
+      audio.volume = isNativeIosAudioSupported() ? 1 : (state.isMuted ? 0 : state.volume);
     } catch {
-      // iOS ignores programmatic volume; hardware buttons control output
+      // iOS ignores programmatic HTMLAudioElement.volume
     }
 
     audio.addEventListener('play', this.handlePlay);
@@ -216,7 +236,7 @@ class DeckAudioEngine {
     }
 
     const audio = this.ensureAudioElement();
-    const resolvedUrl = withAuthToken(track.audioUrl);
+    const resolvedUrl = resolvePlayableAudioUrl(track.audioUrl);
 
     const isSameLoadedSource =
       this.currentTrackId === track.id &&
@@ -231,15 +251,20 @@ class DeckAudioEngine {
 
     const state = usePlayerStore.getState();
     audio.playbackRate = state.playbackRate || 1;
-    audio.muted = state.isMuted || state.volume === 0;
+    audio.muted = isNativeIosAudioSupported() ? state.isMuted : (state.isMuted || state.volume === 0);
     try {
-      audio.volume = state.isMuted ? 0 : state.volume;
+      audio.volume = isNativeIosAudioSupported() ? 1 : (state.isMuted ? 0 : state.volume);
     } catch {}
 
     if (!isSameLoadedSource) {
       this.pendingSeekTime = startTime > 0 ? startTime : null;
       audio.src = resolvedUrl;
-      audio.load();
+      // Do NOT call audio.load() immediately before audio.play() — on iOS WKWebView
+      // setting audio.src then calling audio.play() directly preserves the user-gesture
+      // chain and avoids aborting the initial stream request.
+      if (!autoPlay) {
+        audio.load();
+      }
     } else if (startTime >= 0 && Math.abs(audio.currentTime - startTime) > 1.5) {
       try {
         audio.currentTime = startTime;
@@ -248,10 +273,10 @@ class DeckAudioEngine {
       }
     }
 
-    this.syncSystemMediaControls(true);
-
     if (autoPlay) {
       void this.play();
+    } else {
+      this.syncSystemMediaControls(true);
     }
   }
 
@@ -263,14 +288,13 @@ class DeckAudioEngine {
     }
 
     const audio = this.ensureAudioElement();
-    const resolvedUrl = withAuthToken(track.audioUrl);
+    const resolvedUrl = resolvePlayableAudioUrl(track.audioUrl);
 
     if (this.currentTrackId !== track.id || !audio.src) {
       this.loadTrack(track, state.currentTime || 0, true);
       return;
     }
 
-    // Activate native iOS AVAudioSession (.playback) before invoking audio.play()
     void activateNativeAudioSession();
 
     state._syncEngineState({
@@ -280,8 +304,6 @@ class DeckAudioEngine {
 
     try {
       await audio.play();
-      // Authoritative 'play'/'playing' listeners update isPlaying & playbackStatus.
-      // Double-check in case element was already playing without re-firing 'play'.
       if (!audio.paused && !audio.ended) {
         usePlayerStore.getState()._syncEngineState({
           isPlaying: true,
@@ -291,8 +313,8 @@ class DeckAudioEngine {
         this.syncSystemMediaControls(true);
       }
     } catch (err: any) {
+      console.error('[DeckAudioEngine] play() failed:', err?.name, err?.message, resolvedUrl);
       if (err?.name === 'AbortError') {
-        // Superseded by a newer track load/seek — leave authoritative state to new call
         return;
       }
       if (err?.name === 'NotAllowedError') {
@@ -304,7 +326,6 @@ class DeckAudioEngine {
         this.syncSystemMediaControls(true);
         return;
       }
-      // Attempt bounded recovery for transient media/network failure
       if (!this.attemptStreamRecovery(resolvedUrl)) {
         usePlayerStore.getState()._syncEngineState({
           isPlaying: false,
@@ -592,7 +613,9 @@ class DeckAudioEngine {
     // Ignore spurious error triggered when src is intentionally cleared on stop()
     if (!audio.getAttribute('src')) return;
 
-    const currentSrc = this.currentSourceUrl || withAuthToken(track.audioUrl || '');
+    console.error('[DeckAudioEngine] HTMLAudioElement error:', audio.error?.code, audio.error?.message, this.currentSourceUrl);
+
+    const currentSrc = this.currentSourceUrl || resolvePlayableAudioUrl(track.audioUrl || '');
     if (this.attemptStreamRecovery(currentSrc)) {
       return;
     }
@@ -614,7 +637,7 @@ class DeckAudioEngine {
       const audio = this.audio;
       const track = usePlayerStore.getState().currentTrack;
       if (!audio || !track || audio.paused || audio.readyState >= 3) return;
-      const src = this.currentSourceUrl || withAuthToken(track.audioUrl || '');
+      const src = this.currentSourceUrl || resolvePlayableAudioUrl(track.audioUrl || '');
       this.attemptStreamRecovery(src);
     }, STALL_RECOVERY_MS);
   }
@@ -631,17 +654,19 @@ class DeckAudioEngine {
         ? audio.currentTime
         : usePlayerStore.getState().currentTime || 0;
 
-    // On retry #2, try direct originalUrl if available and distinct
+    // On retry #2, only try originalUrl if it is a direct audio stream URL (never an HTML page)
     let nextUrl = sourceUrl;
+    const looksLikeDirectAudio = (u?: string) =>
+      Boolean(u && /(\.mp3|\.m4a|\.aac|\.ogg|\.wav|\/audio|\/stream|\/uploads\/)/i.test(u));
     if (
       !this.usedFallbackSource &&
       this.retryCount >= 1 &&
-      track.originalUrl &&
+      looksLikeDirectAudio(track.originalUrl) &&
       track.originalUrl !== track.audioUrl &&
       !isEmbedAudioSource(track.audioSource, track.originalUrl)
     ) {
       this.usedFallbackSource = true;
-      nextUrl = withAuthToken(track.originalUrl);
+      nextUrl = resolvePlayableAudioUrl(track.originalUrl!);
     }
 
     const delay = RETRY_DELAYS_MS[this.retryCount] ?? 5000;
@@ -750,7 +775,7 @@ class DeckAudioEngine {
         this.audio
       ) {
         this.retryCount = 0;
-        const src = this.currentSourceUrl || withAuthToken(state.currentTrack.audioUrl || '');
+        const src = this.currentSourceUrl || resolvePlayableAudioUrl(state.currentTrack.audioUrl || '');
         this.attemptStreamRecovery(src);
       }
     });

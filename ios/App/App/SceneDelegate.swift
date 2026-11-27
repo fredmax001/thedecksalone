@@ -24,7 +24,20 @@ class DeckBridgeViewController: CAPBridgeViewController {
     }
 }
 
-// MARK: - Native iOS Audio Session & Lock-Screen Media Control Plugin
+// MARK: - Native iOS Audio Session & Hardware Volume Bridge Plugin
+//
+// Important iOS WKWebView architecture note:
+// WKWebView executes HTML5 <audio> in WebKit's out-of-process GPU/Media process,
+// which natively integrates navigator.mediaSession with MPNowPlayingInfoCenter &
+// MPRemoteCommandCenter. If the main app process ALSO writes MPNowPlayingInfoCenter
+// or claims MPRemoteCommandCenter / AVAudioSession.setActive(true), iOS mediaserverd
+// interrupts WKWebView's AVPlayer and blocks audio playback.
+//
+// Therefore this plugin:
+// 1. Ensures AVAudioSession category is `.playback` (enabling background & lock-screen audio).
+// 2. Bridges real hardware volume control via Apple's MPVolumeView + outputVolume KVO.
+// 3. Passively observes AVAudioSession interruptions & route changes (headphone unplug)
+//    so the JS UI stays 100% synchronized with real audio state.
 
 @objc(DeckAudioSessionPlugin)
 public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -39,11 +52,6 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setSystemVolume", returnType: CAPPluginReturnPromise),
     ]
 
-    private var remoteTargetsRegistered = false
-    private var artworkCache: [String: UIImage] = [:]
-    private var currentArtworkUrl: String?
-    private var artworkTask: URLSessionDataTask?
-    private var latestNowPlayingInfo: [String: Any] = [:]
     private var hiddenVolumeView: MPVolumeView?
     private var volumeObservation: NSKeyValueObservation?
     private var lastJsVolumeSetAt: TimeInterval = 0
@@ -51,10 +59,9 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
 
     override public func load() {
         super.load()
-        configureAudioSession(active: true)
+        ensurePlaybackCategory()
         observeAudioSessionNotifications()
         DispatchQueue.main.async { [weak self] in
-            self?.registerRemoteCommands()
             self?.setupHiddenVolumeControl()
             self?.observeSystemVolume()
         }
@@ -64,8 +71,6 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         NotificationCenter.default.removeObserver(self)
         volumeObservation?.invalidate()
         volumeObservation = nil
-        artworkTask?.cancel()
-        unregisterRemoteCommands()
         let vv = hiddenVolumeView
         DispatchQueue.main.async {
             vv?.removeFromSuperview()
@@ -75,93 +80,27 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
     // MARK: - Plugin Methods
 
     @objc func activateSession(_ call: CAPPluginCall) {
-        let ok = configureAudioSession(active: true)
+        let ok = ensurePlaybackCategory()
         call.resolve(["active": ok])
     }
 
     @objc func deactivateSession(_ call: CAPPluginCall) {
-        do {
-            try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-            call.resolve(["active": false])
-        } catch {
-            call.resolve(["active": false, "error": error.localizedDescription])
-        }
+        // Do not forcibly deactivate the shared session while WKWebView owns media playback.
+        call.resolve(["active": false])
     }
 
     @objc func updateNowPlaying(_ call: CAPPluginCall) {
-        let title = call.getString("title") ?? "Deck Salone"
-        let artist = call.getString("artist") ?? "Deck Salone"
-        let album = call.getString("album") ?? "Deck Salone"
-        let artworkUrl = call.getString("artworkUrl")
-        let duration = call.getDouble("duration") ?? 0
-        let currentTime = call.getDouble("currentTime") ?? 0
-        let playbackRate = call.getDouble("playbackRate") ?? 1.0
-        let isPlaying = call.getBool("isPlaying") ?? false
-        let canNext = call.getBool("canNext") ?? false
-        let canPrev = call.getBool("canPrev") ?? false
-
-        if isPlaying {
-            _ = configureAudioSession(active: true)
-        }
-
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-
-            let commandCenter = MPRemoteCommandCenter.shared()
-            commandCenter.nextTrackCommand.isEnabled = canNext
-            commandCenter.previousTrackCommand.isEnabled = canPrev
-            commandCenter.changePlaybackPositionCommand.isEnabled = duration > 0
-
-            var info = self.latestNowPlayingInfo
-            info[MPMediaItemPropertyTitle] = title
-            info[MPMediaItemPropertyArtist] = artist
-            info[MPMediaItemPropertyAlbumTitle] = album
-            if duration > 0 && duration.isFinite {
-                info[MPMediaItemPropertyPlaybackDuration] = duration
-            }
-            if currentTime >= 0 && currentTime.isFinite {
-                info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
-            }
-            info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
-            info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? playbackRate : 0.0
-
-            if let urlStr = artworkUrl, !urlStr.isEmpty {
-                if let cached = self.artworkCache[urlStr] {
-                    info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cached.size) { _ in cached }
-                } else if self.currentArtworkUrl != urlStr {
-                    info.removeValue(forKey: MPMediaItemPropertyArtwork)
-                    self.fetchArtwork(urlString: urlStr)
-                }
-                self.currentArtworkUrl = urlStr
-            } else {
-                self.currentArtworkUrl = nil
-                info.removeValue(forKey: MPMediaItemPropertyArtwork)
-            }
-
-            self.latestNowPlayingInfo = info
-            let center = MPNowPlayingInfoCenter.default()
-            center.nowPlayingInfo = info
-            center.playbackState = isPlaying ? .playing : .paused
-
-            call.resolve(["updated": true])
-        }
+        // Let WKWebView's native MediaSession bridge own MPNowPlayingInfoCenter &
+        // MPRemoteCommandCenter so main process never interrupts WebKit's AVPlayer.
+        _ = ensurePlaybackCategory()
+        call.resolve(["updated": true])
     }
 
     @objc func clearNowPlaying(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            self.artworkTask?.cancel()
-            self.currentArtworkUrl = nil
-            self.latestNowPlayingInfo = [:]
-            let center = MPNowPlayingInfoCenter.default()
-            center.nowPlayingInfo = nil
-            center.playbackState = .stopped
-            call.resolve(["cleared": true])
-        }
+        call.resolve(["cleared": true])
     }
 
     @objc func getSystemVolume(_ call: CAPPluginCall) {
-        _ = configureAudioSession(active: true)
         let current = Double(AVAudioSession.sharedInstance().outputVolume)
         call.resolve(["volume": current])
     }
@@ -189,65 +128,19 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    // MARK: - Native System Volume Control (MPVolumeView + KVO)
-
-    private func setupHiddenVolumeControl() {
-        guard let hostView = bridge?.viewController?.view else { return }
-        if let existing = hiddenVolumeView {
-            if existing.superview == nil {
-                hostView.addSubview(existing)
-            }
-            return
-        }
-        // Must remain attached to the view hierarchy with non-zero alpha (never isHidden = true)
-        // so iOS honors programmatic slider updates cleanly without popping up an intrusive HUD.
-        let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 120, height: 40))
-        volumeView.alpha = 0.01
-        volumeView.isUserInteractionEnabled = false
-        volumeView.clipsToBounds = true
-        hostView.addSubview(volumeView)
-        hiddenVolumeView = volumeView
-    }
-
-    private func findVolumeSlider() -> UISlider? {
-        guard let volumeView = hiddenVolumeView else { return nil }
-        for subview in volumeView.subviews {
-            if let slider = subview as? UISlider {
-                return slider
-            }
-        }
-        return nil
-    }
-
-    private func observeSystemVolume() {
-        volumeObservation?.invalidate()
-        let session = AVAudioSession.sharedInstance()
-        volumeObservation = session.observe(\.outputVolume, options: [.new, .initial]) { [weak self] _, change in
-            guard let self = self, let newVol = change.newValue else { return }
-            let now = Date().timeIntervalSince1970
-            // Avoid echoing back our own JS-initiated slider write immediately
-            if now - self.lastJsVolumeSetAt < 0.2 && abs(newVol - self.lastJsVolumeValue) < 0.03 {
-                return
-            }
-            self.notifyListeners("volumeChange", data: [
-                "volume": Double(newVol)
-            ])
-        }
-    }
-
-    // MARK: - AVAudioSession Configuration & Interruptions
+    // MARK: - AVAudioSession Category & Passive Observers
 
     @discardableResult
-    private func configureAudioSession(active: Bool) -> Bool {
+    private func ensurePlaybackCategory() -> Bool {
         let session = AVAudioSession.sharedInstance()
+        if session.category == .playback {
+            return true
+        }
         do {
             try session.setCategory(.playback, mode: .default, options: [])
-            if active {
-                try session.setActive(true)
-            }
             return true
         } catch {
-            CAPLog.print("DeckAudioSession: AVAudioSession error: \(error.localizedDescription)")
+            CAPLog.print("DeckAudioSession: AVAudioSession category error: \(error.localizedDescription)")
             return false
         }
     }
@@ -287,9 +180,6 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
                 let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
                 shouldResume = options.contains(.shouldResume)
             }
-            if shouldResume {
-                _ = configureAudioSession(active: true)
-            }
             notifyListeners("audioInterruption", data: [
                 "type": "ended",
                 "shouldResume": shouldResume,
@@ -306,7 +196,6 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
-        // Standard iOS audio UX: pause when wired headphones or Bluetooth output disconnects.
         if reason == .oldDeviceUnavailable {
             notifyListeners("audioRouteChange", data: [
                 "reason": "oldDeviceUnavailable",
@@ -315,102 +204,49 @@ public class DeckAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    // MARK: - MPRemoteCommandCenter
+    // MARK: - Native System Volume Control (MPVolumeView + KVO)
 
-    private func registerRemoteCommands() {
-        guard !remoteTargetsRegistered else { return }
-        remoteTargetsRegistered = true
-
-        UIApplication.shared.beginReceivingRemoteControlEvents()
-        let commandCenter = MPRemoteCommandCenter.shared()
-
-        commandCenter.playCommand.isEnabled = true
-        commandCenter.playCommand.addTarget { [weak self] _ in
-            self?.configureAudioSession(active: true)
-            self?.notifyListeners("remoteCommand", data: ["command": "play"])
-            return .success
-        }
-
-        commandCenter.pauseCommand.isEnabled = true
-        commandCenter.pauseCommand.addTarget { [weak self] _ in
-            self?.notifyListeners("remoteCommand", data: ["command": "pause"])
-            return .success
-        }
-
-        commandCenter.togglePlayPauseCommand.isEnabled = true
-        commandCenter.togglePlayPauseCommand.addTarget { [weak self] _ in
-            self?.notifyListeners("remoteCommand", data: ["command": "togglePlayPause"])
-            return .success
-        }
-
-        commandCenter.nextTrackCommand.isEnabled = false
-        commandCenter.nextTrackCommand.addTarget { [weak self] _ in
-            self?.notifyListeners("remoteCommand", data: ["command": "next"])
-            return .success
-        }
-
-        commandCenter.previousTrackCommand.isEnabled = false
-        commandCenter.previousTrackCommand.addTarget { [weak self] _ in
-            self?.notifyListeners("remoteCommand", data: ["command": "previous"])
-            return .success
-        }
-
-        commandCenter.changePlaybackPositionCommand.isEnabled = true
-        commandCenter.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let positionEvent = event as? MPChangePlaybackPositionCommandEvent else {
-                return .commandFailed
+    private func setupHiddenVolumeControl() {
+        guard let hostView = bridge?.viewController?.view else { return }
+        if let existing = hiddenVolumeView {
+            if existing.superview == nil {
+                hostView.addSubview(existing)
             }
-            self?.notifyListeners("remoteCommand", data: [
-                "command": "seek",
-                "positionTime": positionEvent.positionTime,
-            ])
-            return .success
+            return
         }
+        // Keep attached to the view hierarchy with non-zero alpha (never isHidden = true)
+        // so iOS honors programmatic slider updates cleanly without popping up an intrusive HUD.
+        let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 120, height: 40))
+        volumeView.alpha = 0.01
+        volumeView.isUserInteractionEnabled = false
+        volumeView.clipsToBounds = true
+        hostView.addSubview(volumeView)
+        hiddenVolumeView = volumeView
     }
 
-    private func unregisterRemoteCommands() {
-        guard remoteTargetsRegistered else { return }
-        remoteTargetsRegistered = false
-        let commandCenter = MPRemoteCommandCenter.shared()
-        commandCenter.playCommand.removeTarget(nil)
-        commandCenter.pauseCommand.removeTarget(nil)
-        commandCenter.togglePlayPauseCommand.removeTarget(nil)
-        commandCenter.nextTrackCommand.removeTarget(nil)
-        commandCenter.previousTrackCommand.removeTarget(nil)
-        commandCenter.changePlaybackPositionCommand.removeTarget(nil)
+    private func findVolumeSlider() -> UISlider? {
+        guard let volumeView = hiddenVolumeView else { return nil }
+        for subview in volumeView.subviews {
+            if let slider = subview as? UISlider {
+                return slider
+            }
+        }
+        return nil
     }
 
-    // MARK: - Artwork Loader
-
-    private func fetchArtwork(urlString: String) {
-        artworkTask?.cancel()
-        guard let url = URL(string: urlString) else { return }
-
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.cachePolicy = .returnCacheDataElseLoad
-
-        artworkTask = URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
-            guard let self = self,
-                  let data = data,
-                  let image = UIImage(data: data) else {
+    private func observeSystemVolume() {
+        volumeObservation?.invalidate()
+        let session = AVAudioSession.sharedInstance()
+        volumeObservation = session.observe(\.outputVolume, options: [.new, .initial]) { [weak self] _, change in
+            guard let self = self, let newVol = change.newValue else { return }
+            let now = Date().timeIntervalSince1970
+            if now - self.lastJsVolumeSetAt < 0.2 && abs(newVol - self.lastJsVolumeValue) < 0.03 {
                 return
             }
-
-            DispatchQueue.main.async {
-                // Keep cache bounded to avoid unbounded memory growth
-                if self.artworkCache.count >= 24 {
-                    self.artworkCache.removeAll()
-                }
-                self.artworkCache[urlString] = image
-
-                guard self.currentArtworkUrl == urlString else { return }
-                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                self.latestNowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = self.latestNowPlayingInfo
-            }
+            self.notifyListeners("volumeChange", data: [
+                "volume": Double(newVol)
+            ])
         }
-        artworkTask?.resume()
     }
 }
 

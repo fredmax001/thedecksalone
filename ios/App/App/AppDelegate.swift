@@ -8,11 +8,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Configure native iOS playback audio session immediately at launch so
-        // background audio, lock-screen playback, Bluetooth/AirPlay routing,
-        // and mute-switch playback work reliably across app transitions.
+        // Configure native iOS playback audio session category once at launch so
+        // WKWebView's media engine plays in background, on lock screen, and through
+        // the silent switch without the main process stealing AVAudioSession focus.
         configurePlaybackAudioSession()
-        application.beginReceivingRemoteControlEvents()
         return true
     }
 
@@ -20,9 +19,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default, options: [])
-            try session.setActive(true)
         } catch {
-            CAPLog.print("DeckAudioSession: Failed to configure AVAudioSession at launch: \(error.localizedDescription)")
+            CAPLog.print("DeckAudioSession: Failed to configure AVAudioSession category: \(error.localizedDescription)")
         }
     }
 
