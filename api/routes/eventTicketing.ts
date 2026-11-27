@@ -71,8 +71,30 @@ async function notifyUser(
 ) {
   try {
     await prisma.notification.create({
-      data: { userId, type, title, body, actionUrl: actionUrl || null, entityId: entityId || null, entityType: 'EventTicket' },
+      data: { userId, type: type as any, title, body, actionUrl: actionUrl || null, entityId: entityId || null, entityType: 'EventTicket' },
     });
+    const { emitRealtimeNotificationEvent } = require('../services/realtimeNotificationService');
+    const { emitBadgesUpdate, TYPE_TO_CATEGORY, TYPE_TO_PRIORITY } = require('../utils/notifications');
+    emitRealtimeNotificationEvent({
+      userId,
+      event: 'notification:new',
+      payload: {
+        notification: {
+          userId,
+          type,
+          title,
+          body,
+          actionUrl: actionUrl || null,
+          entityId: entityId || null,
+          entityType: 'EventTicket',
+          read: false,
+          category: TYPE_TO_CATEGORY[type] || 'EVENT',
+          priority: TYPE_TO_PRIORITY[type] || 'HIGH',
+          createdAt: new Date().toISOString(),
+        },
+      },
+    });
+    emitBadgesUpdate(userId).catch(() => {});
   } catch {}
 }
 
@@ -901,7 +923,7 @@ router.post('/tickets/:ticketId/approve', authMiddleware, requireProOrAdmin, asy
     await notifyUser(
       ticket.userId,
       'TICKET_APPROVED',
-      '🎟️ Ticket Approved',
+      'Ticket Approved',
       `Your ${ticket.ticketType?.name || 'ticket'} for "${event.title}" has been approved.`,
       `/user/tickets/${ticket.id}`,
       ticket.id
@@ -954,7 +976,7 @@ router.post('/tickets/approve-all', authMiddleware, requireProOrAdmin, async (re
       await notifyUser(
         ticket.userId,
         'TICKET_APPROVED',
-        '🎟️ Ticket Approved',
+        'Ticket Approved',
         `Your ${ticket.ticketType?.name || 'ticket'} for "${event.title}" has been approved.`,
         `/user/tickets/${ticket.id}`,
         ticket.id
@@ -1067,7 +1089,18 @@ router.post('/tickets/:ticketId/reissue-qr', authMiddleware, requireProOrAdmin, 
     if (!['approved', 'checked_in'].includes(ticket.status)) return fail(res, 400, 'Ticket must be approved to reissue QR');
 
     const { payload } = reissueQrPayload(ticket.id, event.id, ticket.userId, ticket.ticketTypeId);
-    const updated = await prisma.eventTicket.update({ where: { id: ticket.id }, data: { qrPayload: payload, status: 'approved', scannedAt: null, checkedInBy: null } });
+    const newTicketNumber = generateFriendlyTicketNumber();
+    const updated = await prisma.eventTicket.update({
+      where: { id: ticket.id },
+      data: {
+        ticketNumber: newTicketNumber,
+        qrCode: buildLegacyTicketQr(ticket.id, newTicketNumber),
+        qrPayload: payload,
+        status: 'approved',
+        scannedAt: null,
+        checkedInBy: null,
+      },
+    });
     return ok(res, updated);
   } catch (error: any) {
     console.error('[eventTicketing.ts] Unhandled error:', error);
@@ -1271,6 +1304,12 @@ router.post('/scan', authOrOnsiteMiddleware, onsiteAuthMiddleware, async (req: a
         where: { id: decrypted.ticketId },
         include: { user: { select: { id: true, name: true, username: true, avatar: true, email: true } }, ticketType: { select: { name: true } } },
       });
+      if (ticket && ticket.qrPayload && !ticket.qrPayload.startsWith('DS-TICKET:') && ticket.qrPayload !== String(qrPayload).trim()) {
+        await prisma.eventScanLog.create({
+          data: { ticketId: ticket.id, eventId: event.id, scannedBy: req.user.id, scannerRole: req.user.role, status: 'invalid', metadata: { reason: 'reissued_qr_revoked' } },
+        });
+        return fail(res, 400, 'INVALID_TICKET', { message: 'This QR code has been reissued and is no longer valid.' });
+      }
     }
 
     // Fallback: match by DS-TICKET:..., plain ticket ID, ticket number (DS-...), qrCode, qrPayload, or URL
@@ -1284,7 +1323,12 @@ router.post('/scan', authOrOnsiteMiddleware, onsiteAuthMiddleware, async (req: a
         { qrCode: clean },
         { qrPayload: clean },
       ];
-      if (possibleId) {
+      if (possibleId && possibleNumber) {
+        orConditions.push({
+          id: possibleId,
+          ticketNumber: { equals: possibleNumber, mode: 'insensitive' },
+        });
+      } else if (possibleId) {
         orConditions.push({ id: possibleId });
       }
       if (possibleNumber) {
@@ -1373,7 +1417,7 @@ router.post('/scan', authOrOnsiteMiddleware, onsiteAuthMiddleware, async (req: a
     await notifyUser(
       ticket.userId,
       'TICKET_APPROVED',
-      '✅ Checked In',
+      'Checked In',
       `You have been checked in to "${event.title}".`,
       `/user/tickets/${ticket.id}`,
       ticket.id
@@ -1506,9 +1550,10 @@ router.post('/onsite/auth', softAuthMiddleware, async (req: any, res: any) => {
     const staffUsername = parsed.data.username || event.onsiteUsername || 'staff';
     const token = signToken({
       role: 'onsite_staff',
+      purpose: 'onsite_staff',
       eventId: event.id,
       staffUsername,
-      userId: req.user?.id || `staff_${event.id}`,
+      userId: `staff_${event.id}`,
     });
 
     return ok(res, {

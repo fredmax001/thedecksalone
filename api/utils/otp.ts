@@ -24,9 +24,9 @@ function getOtpKey(phone: string): string {
 }
 
 /**
- * Send OTP to a phone number via Sent.dm SMS.
+ * Send OTP to a phone number via Sent.dm (WhatsApp / SMS).
  */
-async function sendOtp(phone: string) {
+async function sendOtp(phone: string, options?: { channel?: 'whatsapp' | 'sms' | 'sent' }) {
   const normalizedPhone = formatPhoneNumber(phone) || phone.trim().replace(/\s/g, '');
   const code = generateOtp();
   const expiry = Date.now() + OTP_EXPIRY_MS;
@@ -46,9 +46,17 @@ async function sendOtp(phone: string) {
     console.log(`[OTP] Generated code ${code} for ${normalizedPhone}`);
   }
 
-  // Dispatch SMS via Sent.dm API template
+  const channelList =
+    options?.channel === 'sms'
+      ? ['sms']
+      : options?.channel === 'sent'
+      ? ['sent']
+      : ['whatsapp'];
+
+  // Dispatch OTP via Sent.dm API template
   const smsResult = await sendSentDmSms({
     to: normalizedPhone,
+    channel: channelList,
     parameters: {
       var_1: code,
     },
@@ -70,7 +78,8 @@ async function sendOtp(phone: string) {
  * Verify OTP and return a result object.
  */
 async function verifyOtp(phone: string, code: string) {
-  const key = getOtpKey(phone);
+  const normalizedPhone = formatPhoneNumber(phone) || phone.trim().replace(/\s/g, '');
+  const key = getOtpKey(normalizedPhone);
   let record: { code: string; expiry: number; attempts: number } | null = null;
 
   if (redisClient && redisClient.status === 'ready') {

@@ -13,7 +13,7 @@ export default function ProtectedRoute({ allowedRoles, excludeRoles, fallback = 
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-black">
+      <div className="min-h-dvh flex items-center justify-center bg-black">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-yellow-500" />
       </div>
     );

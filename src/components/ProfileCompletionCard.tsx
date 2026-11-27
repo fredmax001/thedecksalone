@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Circle, ArrowRight, Sparkles, User, FileText, Music, ShieldCheck, Share2 } from 'lucide-react';
+import { CheckCircle2, Circle, ArrowRight, User, FileText, Music, ShieldCheck, Share2 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 
 export function ProfileCompletionCard() {
@@ -21,13 +21,13 @@ export function ProfileCompletionCard() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5 border-b border-white/10 pb-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 border border-amber-500/40 text-amber-400">
-              <Sparkles className="w-3.5 h-3.5" /> Action Checklist
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 border border-amber-500/40 text-amber-400">
+              Action Checklist
             </span>
             <span className="text-xs text-text-muted">{completion.completedCount} of {completion.totalSteps} Completed</span>
           </div>
           <h2 className="text-lg md:text-xl font-bold text-text-primary">
-            Welcome to Deck Salone! 👋
+            Welcome to Deck Salone!
           </h2>
           <p className="text-xs md:text-sm text-text-secondary mt-0.5 max-w-2xl">
             Complete these 5 simple steps to activate your profile and help fans, promoters, and event organizers discover you.
@@ -37,7 +37,7 @@ export function ProfileCompletionCard() {
         {/* Progress Circle / Badge */}
         <div className="flex items-center gap-3 bg-black-elevated/80 border border-amber-500/20 px-4 py-2.5 rounded-xl self-start md:self-auto">
           <div className="text-right">
-            <p className="text-[10px] uppercase tracking-wider font-semibold text-text-muted">Profile Strength</p>
+            <p className="text-[0.625rem] uppercase tracking-wider font-semibold text-text-muted">Profile Strength</p>
             <p className="text-lg font-black text-amber-400">{completion.percentage}%</p>
           </div>
           <div className="w-10 h-10 rounded-full border-2 border-amber-500/30 flex items-center justify-center bg-amber-500/10">
@@ -82,20 +82,20 @@ export function ProfileCompletionCard() {
                 <h3 className={`text-xs font-bold ${step.completed ? 'text-emerald-300' : 'text-text-primary'}`}>
                   {step.title}
                 </h3>
-                <p className="text-[11px] text-text-muted mt-1 leading-snug line-clamp-2">
+                <p className="text-[0.6875rem] text-text-muted mt-1 leading-snug line-clamp-2">
                   {step.description}
                 </p>
               </div>
 
               <div className="mt-3">
                 {step.completed ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
-                    Done ✓
+                  <span className="inline-flex items-center gap-1 text-[0.6875rem] font-semibold text-emerald-400">
+                    Done
                   </span>
                 ) : (
                   <Link
                     to={step.actionUrl}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400 hover:text-amber-300 hover:underline"
+                    className="inline-flex items-center gap-1 text-[0.6875rem] font-bold text-amber-400 hover:text-amber-300 hover:underline"
                   >
                     {step.actionLabel} <ArrowRight className="w-3 h-3" />
                   </Link>

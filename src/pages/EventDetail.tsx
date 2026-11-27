@@ -18,6 +18,7 @@ import PayPalButton from '@/components/PayPalButton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import SEOHead from '@/components/SEOHead';
+import { getEventOnsiteUrl, getEventShareUrl } from '@/lib/publicUrl';
 
 // ─── Countdown Component ───────────────────────────────────────────────────────
 function useCountdown(targetDate: Date) {
@@ -54,7 +55,7 @@ function CountdownBlock({ value, label }: { value: number; label: string }) {
           {String(value).padStart(2, '0')}
         </span>
       </div>
-      <span className="text-[10px] text-text-muted uppercase tracking-wider mt-1">{label}</span>
+      <span className="text-[0.625rem] text-text-muted uppercase tracking-wider mt-1">{label}</span>
     </div>
   );
 }
@@ -124,37 +125,75 @@ function BuyTicketModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm px-4 pb-4 sm:pb-0">
+    <div className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-0">
       <motion.div
         initial={{ y: 60, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 60, opacity: 0 }}
-        className="w-full max-w-md bg-black-surface rounded-2xl border border-gold/20 p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-md bg-black-surface rounded-2xl border border-gold/20 p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto overscroll-contain"
       >
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-display font-bold text-text-primary text-lg">Get Ticket</h3>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-display font-bold text-white text-lg">Get Tickets</h3>
           <button onClick={onClose} className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center">
-            <X className="w-4 h-4 text-text-muted" />
+            <X className="w-4 h-4 text-[#999999]" />
           </button>
         </div>
 
-        {/* Ticket type selector */}
-        <div className="space-y-2 mb-5">
-          {ticketTypes.map((type: any) => (
-            <button
-              key={type.id}
-              onClick={() => setSelectedType(type)}
-              className={`w-full flex items-center justify-between p-3 rounded-xl border transition-colors ${
-                selectedType?.id === type.id ? 'border-gold bg-gold/10' : 'border-dark-gray hover:border-gold/30'
-              }`}
-            >
-              <div className="text-left">
-                <p className="text-sm font-semibold text-text-primary">{type.name}</p>
-                <p className="text-xs text-text-muted">{type.description || ''}</p>
-              </div>
-              <p className="text-sm font-bold text-gold">{formatCurrency(type.price, type.currency)}</p>
-            </button>
-          ))}
+        {/* Event summary header matching Get Tickets mockup */}
+        <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#111111] border border-white/10 mb-5">
+          <img
+            src={event.image || '/placeholder.jpg'}
+            alt={event.title}
+            className="w-14 h-14 rounded-xl object-cover flex-shrink-0 bg-[#1B1B1B]"
+          />
+          <div className="min-w-0 flex-1">
+            <h4 className="font-display text-sm font-bold text-white truncate">{event.title}</h4>
+            <p className="text-xs text-[#999999] flex items-center gap-1 mt-0.5 truncate">
+              <Calendar className="w-3 h-3 text-[#FFF559] shrink-0" />
+              {new Date(event.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+            </p>
+            <p className="text-xs text-[#999999] flex items-center gap-1 mt-0.5 truncate">
+              <MapPin className="w-3 h-3 text-[#FFF559] shrink-0" />
+              {event.venue || event.location}{event.city ? `, ${event.city}` : ''}
+            </p>
+          </div>
+        </div>
+
+        {/* Ticket type radio selector matching Screen 11 */}
+        <div className="space-y-2.5 mb-5">
+          {ticketTypes.map((type: any) => {
+            const isSelected = selectedType?.id === type.id;
+            return (
+              <button
+                key={type.id}
+                onClick={() => setSelectedType(type)}
+                className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
+                  isSelected
+                    ? 'border-[#FFF559] bg-[#FFF559]/10 shadow-[0_0_16px_rgba(255,245,89,0.12)]'
+                    : 'border-white/10 bg-[#111111] hover:border-[#FFF559]/40'
+                }`}
+              >
+                <div className="flex items-center gap-3 text-left min-w-0">
+                  <div
+                    className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
+                      isSelected ? 'border-[#FFF559]' : 'border-[#999999]'
+                    }`}
+                  >
+                    {isSelected && <div className="w-2.5 h-2.5 rounded-full bg-[#FFF559]" />}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white truncate">{type.name}</p>
+                    {type.description && (
+                      <p className="text-xs text-[#999999] truncate">{type.description}</p>
+                    )}
+                  </div>
+                </div>
+                <p className="text-sm font-extrabold text-[#FFF559] ml-3 shrink-0">
+                  {formatCurrency(type.price, type.currency)}
+                </p>
+              </button>
+            );
+          })}
         </div>
 
         {/* Quantity */}
@@ -207,14 +246,14 @@ function BuyTicketModal({
 
         {/* Payment Instructions (paid only) */}
         {!isFree && event.mobileMoneyNumber && (
-          <div className="rounded-xl bg-orange/10 border border-orange/20 p-4 mb-5">
-            <p className="text-sm font-semibold text-text-primary mb-2 flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-orange" />
+          <div className="rounded-xl bg-[#FFF559]/10 border border-[#FFF559]/30 p-4 mb-5">
+            <p className="text-sm font-semibold text-white mb-2 flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-[#FFF559]" />
               {event.mobileMoneyProvider || 'Mobile Money'} Payment
             </p>
-            <p className="text-xs text-text-muted mb-1">Send payment to:</p>
-            <p className="font-mono text-xl text-text-primary font-bold">{event.mobileMoneyNumber}</p>
-            <p className="text-xs text-text-muted mt-2">After paying, take a screenshot of the confirmation and upload it below.</p>
+            <p className="text-xs text-[#999999] mb-1">Send payment to:</p>
+            <p className="font-mono text-xl text-[#FFF559] font-bold">{event.mobileMoneyNumber}</p>
+            <p className="text-xs text-[#999999] mt-2">After paying, take a screenshot of the confirmation and upload it below.</p>
           </div>
         )}
 
@@ -223,12 +262,12 @@ function BuyTicketModal({
           <>
             <div className="flex items-center gap-3 my-4">
               <div className="flex-1 h-px bg-white/10" />
-              <span className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">or pay instantly</span>
+              <span className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">or pay instantly</span>
               <div className="flex-1 h-px bg-white/10" />
             </div>
             <PayPalButton
               label={`Pay ${formatCurrency(total, selectedType.currency)} with PayPal`}
-              successMessage="🎟️ Payment confirmed! Your tickets are approved."
+              successMessage="Payment confirmed! Your tickets are approved."
               className="mb-4"
               createOrder={async () => {
                 const res = await api.post('/payments/paypal/ticket-order', {
@@ -251,7 +290,7 @@ function BuyTicketModal({
             <label className="block cursor-pointer mb-4">
             <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && setFile(e.target.files[0])} />
             <div className={`border-2 border-dashed rounded-xl p-4 text-center transition-colors ${file ? 'border-gold/40 bg-gold/5' : 'border-white/10 hover:border-gold/20'}`}>
-              {file ? <p className="text-sm text-gold font-semibold">✓ {file.name}</p> : <><Upload className="w-6 h-6 text-text-muted mx-auto mb-2" /><p className="text-sm text-text-muted">Upload payment screenshot</p></>}
+              {file ? <p className="text-sm text-gold font-semibold">{file.name}</p> : <><Upload className="w-6 h-6 text-text-muted mx-auto mb-2" /><p className="text-sm text-text-muted">Upload payment screenshot</p></>}
             </div>
           </label>
           </>
@@ -286,6 +325,8 @@ export default function EventDetail() {
   const [localRsvp, setLocalRsvp] = useState<boolean | null>(null);
   const [localRsvpCount, setLocalRsvpCount] = useState<number | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [staffCopied, setStaffCopied] = useState(false);
 
   const date = event ? new Date(event.date) : new Date();
   const countdown = useCountdown(date);
@@ -308,7 +349,7 @@ export default function EventDetail() {
       const res = await api.post(`/events/${id}/rsvp`);
       const rsvped = res.data.data.rsvped;
       setLocalRsvp(rsvped);
-      toast.success(rsvped ? '✅ RSVP confirmed!' : 'RSVP cancelled');
+      toast.success(rsvped ? 'RSVP confirmed!' : 'RSVP cancelled');
       refetch?.();
     } catch (e: any) {
       // Restore previous state on failure
@@ -358,15 +399,12 @@ export default function EventDetail() {
       ['ADMIN', 'SUPER_ADMIN', 'MODERATOR'].includes(user.role))
   );
 
-  const [staffModalOpen, setStaffModalOpen] = useState(false);
-  const [staffCopied, setStaffCopied] = useState(false);
-
   const handleCopyStaffInvite = () => {
-    const link = `${window.location.origin}/events/${event.id}/onsite`;
+    const link = getEventOnsiteUrl(event.id);
     const username = event.onsiteUsername || 'staff';
     // ETK-1: the API never returns the staff password — only whether one is set.
     const password = event.onsitePasswordSet ? '(Set — see Event Dashboard)' : '(Not set yet)';
-    const text = `Sound It Salone On-Site Staff Access:\nEvent: ${event.title}\nEvent Code: ${event.eventCode || event.id}\nEvent Link: ${link}\nUsername: ${username}\nPassword: ${password}`;
+    const text = `Deck Salone On-Site Staff Access:\nEvent: ${event.title}\nEvent Code: ${event.eventCode || event.id}\nEvent Link: ${link}\nUsername: ${username}\nPassword: ${password}`;
     navigator.clipboard.writeText(text);
     setStaffCopied(true);
     setTimeout(() => setStaffCopied(false), 2000);
@@ -386,7 +424,7 @@ export default function EventDetail() {
           <ArrowLeft size={16} /> Back to Events
         </button>
         <ShareButton
-          url={window.location.href}
+          url={getEventShareUrl(event.id)}
           title={event.title}
           description={event.description}
           preview={{
@@ -446,8 +484,8 @@ export default function EventDetail() {
 
       {/* On-Site Staff Modal */}
       {staffModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-black-surface border border-gold/30 rounded-2xl p-6 max-w-md w-full space-y-4">
+        <div className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-black-surface border border-gold/30 rounded-2xl p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-text-primary text-base uppercase flex items-center gap-2">
                 <Lock size={16} className="text-gold" /> On-Site Door Staff Access
@@ -463,16 +501,16 @@ export default function EventDetail() {
 
             <div className="space-y-2.5 bg-black-elevated p-3.5 rounded-xl border border-white/10 text-xs">
               <div>
-                <p className="text-text-muted mb-1 text-[11px] uppercase tracking-wider font-semibold">Event Link:</p>
-                <p className="text-gold font-mono break-all">{window.location.origin}/events/{event.id}/onsite</p>
+                <p className="text-text-muted mb-1 text-[0.6875rem] uppercase tracking-wider font-semibold">Event Link:</p>
+                <p className="text-gold font-mono break-all">{getEventOnsiteUrl(event.id)}</p>
               </div>
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-white/5">
                 <div>
-                  <p className="text-text-muted mb-1 text-[11px] uppercase tracking-wider font-semibold">Username:</p>
+                  <p className="text-text-muted mb-1 text-[0.6875rem] uppercase tracking-wider font-semibold">Username:</p>
                   <p className="text-white font-mono font-bold">{event.onsiteUsername || 'staff'}</p>
                 </div>
                 <div>
-                  <p className="text-text-muted mb-1 text-[11px] uppercase tracking-wider font-semibold">Password:</p>
+                  <p className="text-text-muted mb-1 text-[0.6875rem] uppercase tracking-wider font-semibold">Password:</p>
                   <p className="text-white font-mono font-bold">{event.onsitePasswordSet ? '••••••••' : '(Not set yet)'}</p>
                 </div>
               </div>
@@ -506,10 +544,10 @@ export default function EventDetail() {
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
           <div className="absolute bottom-0 left-0 right-0 p-6 lg:p-8">
             <div className="flex items-center gap-2 mb-3 flex-wrap">
-              <span className="inline-block px-3 py-1 bg-gold text-black text-[10px] font-bold uppercase rounded-full">{event.type}</span>
-              {isTicketedEvent && <span className="inline-block px-3 py-1 bg-white/10 backdrop-blur border border-white/20 text-white text-[10px] font-bold uppercase rounded-full flex items-center gap-1"><Ticket size={10} /> Ticketed</span>}
-              {isPastEvent && <span className="inline-block px-3 py-1 bg-white/10 backdrop-blur border border-white/20 text-white/70 text-[10px] font-bold uppercase rounded-full">Past Event</span>}
-              {event.publishStatus !== 'published' && <span className="inline-block px-3 py-1 bg-text-muted/20 backdrop-blur border border-white/20 text-white text-[10px] font-bold uppercase rounded-full">{event.publishStatus}</span>}
+              <span className="inline-block px-3 py-1 bg-gold text-black text-[0.625rem] font-bold uppercase rounded-full">{event.type}</span>
+              {isTicketedEvent && <span className="inline-block px-3 py-1 bg-white/10 backdrop-blur border border-white/20 text-white text-[0.625rem] font-bold uppercase rounded-full flex items-center gap-1"><Ticket size={10} /> Ticketed</span>}
+              {isPastEvent && <span className="inline-block px-3 py-1 bg-white/10 backdrop-blur border border-white/20 text-white/70 text-[0.625rem] font-bold uppercase rounded-full">Past Event</span>}
+              {event.publishStatus !== 'published' && <span className="inline-block px-3 py-1 bg-text-muted/20 backdrop-blur border border-white/20 text-white text-[0.625rem] font-bold uppercase rounded-full">{event.publishStatus}</span>}
             </div>
             <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-text-primary uppercase tracking-tight">{event.title}</h1>
           </div>
@@ -574,7 +612,7 @@ export default function EventDetail() {
                   {gallery.map((photo: any) => (
                     <button key={photo.id} onClick={() => setSelectedPhoto(photo.url)} className="relative aspect-square rounded-lg overflow-hidden group">
                       <img src={photo.url} alt={photo.caption || 'Event photo'} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                      {photo.caption && <div className="absolute bottom-0 left-0 right-0 p-2 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"><p className="text-white text-[10px] truncate">{photo.caption}</p></div>}
+                      {photo.caption && <div className="absolute bottom-0 left-0 right-0 p-2 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"><p className="text-white text-[0.625rem] truncate">{photo.caption}</p></div>}
                     </button>
                   ))}
                 </div>
@@ -603,8 +641,8 @@ export default function EventDetail() {
 
             {/* USER'S PENDING TICKET */}
             {primaryTicket && primaryTicket.status === 'pending' && (
-              <div className="bg-black-elevated rounded-xl p-5 border border-orange/20">
-                <p className="text-sm font-bold text-orange flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Ticket Pending</p>
+              <div className="bg-black-elevated rounded-xl p-5 border border-[#FFF559]/30">
+                <p className="text-sm font-bold text-[#FFF559] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Ticket Pending</p>
                 <p className="text-xs text-text-muted mt-2">Your payment is being reviewed. You'll receive a notification when it's approved.</p>
               </div>
             )}
@@ -612,7 +650,7 @@ export default function EventDetail() {
             {/* BUY TICKET */}
             {isTicketedEvent && isUpcoming && ticketTypes.length > 0 && !primaryTicket && (
               <div className="bg-black-elevated rounded-xl p-5 border border-white/5">
-                <h3 className="font-display text-sm font-semibold text-text-primary uppercase mb-4 flex items-center gap-2"><Ticket size={14} className="text-gold" /> Get Your Ticket</h3>
+                <h3 className="font-display text-sm font-semibold text-text-primary uppercase mb-4 flex items-center gap-2"><Ticket size={14} className="text-gold" /> Get Tickets</h3>
                 <div className="space-y-2 mb-4">
                   {ticketTypes.slice(0, 3).map((type: any) => (
                     <div key={type.id} className="flex items-center justify-between text-sm">
@@ -620,22 +658,22 @@ export default function EventDetail() {
                       <div className="text-right">
                         <span className="font-bold text-text-primary">{formatCurrency(type.price, type.currency)}</span>
                         {event.showRemainingTickets && type.available !== null && type.available !== undefined && (
-                          <p className="text-[10px] text-text-muted">{type.available} remaining</p>
+                          <p className="text-[0.625rem] text-text-muted">{type.available} remaining</p>
                         )}
                       </div>
                     </div>
                   ))}
                 </div>
                 {event.ticketSalesClosed ? (
-                  <div className="w-full py-3 bg-white/5 border border-white/10 text-text-muted text-sm font-bold uppercase rounded-xl text-center flex items-center justify-center gap-2">
+                  <div className="w-full py-3 bg-white/5 border border-white/10 text-text-muted text-sm font-bold uppercase rounded-full text-center flex items-center justify-center gap-2">
                     <Ticket size={16} /> Ticket Sales Closed
                   </div>
                 ) : user ? (
-                  <button onClick={() => setShowBuyModal(true)} className="w-full py-3 bg-gold-gradient text-black text-sm font-bold uppercase rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center gap-2">
-                    <Ticket size={16} /> Buy Ticket
+                  <button onClick={() => setShowBuyModal(true)} className="w-full py-3.5 bg-[#FFF559] text-black text-sm font-bold rounded-full hover:bg-[#E6DC45] transition-colors flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(255,245,89,0.2)]">
+                    <Ticket size={16} /> Get Tickets
                   </button>
                 ) : (
-                  <Link to="/login" className="block w-full py-3 bg-gold-gradient text-black text-sm font-bold uppercase rounded-xl text-center">Log in to Buy</Link>
+                  <Link to="/login" className="block w-full py-3.5 bg-[#FFF559] text-black text-sm font-bold rounded-full text-center">Get Tickets</Link>
                 )}
               </div>
             )}
@@ -647,7 +685,7 @@ export default function EventDetail() {
                 <p className="text-xs text-text-muted mb-4">{rsvpCount > 0 ? `${rsvpCount} people are going. ` : ''}Let the organizer know you're attending.</p>
                 {user ? (
                   <button onClick={handleRsvp} disabled={rsvpLoading} className={`w-full py-3 text-sm font-bold uppercase rounded-xl flex items-center justify-center gap-2 transition-all ${rsvpLoading ? 'opacity-70' : ''} ${userRsvped ? 'bg-green/15 border border-green/30 text-green hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30' : 'bg-gold-gradient text-black hover:opacity-90'}`}>
-                    {userRsvped ? '✓ You\'re Going (click to cancel)' : 'RSVP – I\'m Going!'}
+                    {userRsvped ? "You're Going (click to cancel)" : "RSVP – I'm Going!"}
                   </button>
                 ) : (
                   <Link to="/login" className="block w-full py-3 bg-gold-gradient text-black text-sm font-bold uppercase rounded-xl text-center">Log in to RSVP</Link>
@@ -676,9 +714,9 @@ export default function EventDetail() {
       {/* Photo Lightbox */}
       <AnimatePresence>
         {selectedPhoto && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSelectedPhoto(null)} className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSelectedPhoto(null)} className="fixed inset-0 z-[150] bg-black/95 flex items-center justify-center p-4">
             <button className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 flex items-center justify-center"><X className="w-5 h-5 text-white" /></button>
-            <img src={selectedPhoto} alt="" className="max-w-full max-h-[85vh] rounded-xl object-contain" />
+            <img src={selectedPhoto} alt="" className="max-w-full max-h-[85dvh] rounded-xl object-contain" />
           </motion.div>
         )}
       </AnimatePresence>

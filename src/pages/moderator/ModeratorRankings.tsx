@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   Trophy,
   Award,
-  Sparkles,
   Loader2,
   Edit3,
   Search,
@@ -68,7 +67,7 @@ export function ModeratorRankings() {
       const res = await api.post('/moderator/rankings/recalculate');
       if (res.data.success) {
         setDjs(res.data.data);
-        toast.success(res.data.message || 'Rankings recalculated and synced! 🏆');
+        toast.success(res.data.message || 'Rankings recalculated and synced!');
       }
     } catch (err: any) {
       toast.error(getApiErrorMessage(err, 'Failed to recalculate rankings'));
@@ -127,13 +126,13 @@ export function ModeratorRankings() {
         );
         if (isRising) {
           if (nextState) {
-            toast.success(`🚀 Marked ${dj.stageName} as Rising DJ`);
+            toast.success(`Marked ${dj.stageName} as Rising DJ`);
           } else {
             toast.success(`Removed Rising DJ badge from ${dj.stageName}`);
           }
         } else {
           if (nextState) {
-            toast.success(`⭐ Marked ${dj.stageName} as Moderator Choice`);
+            toast.success(`Marked ${dj.stageName} as Moderator Choice`);
           } else {
             toast.success(`Removed Moderator Choice from ${dj.stageName}`);
           }
@@ -164,7 +163,7 @@ export function ModeratorRankings() {
           <div className="flex items-center gap-2">
             <Trophy className="w-5 h-5 text-gold" />
             <h2 className="text-base font-bold text-white">DJ Ranking & Leaderboard Curation</h2>
-            <Badge className="bg-gold/20 text-gold border-gold/40 text-[10px]">Audit Logged</Badge>
+            <Badge className="bg-gold/20 text-gold border-gold/40 text-[0.625rem]">Audit Logged</Badge>
           </div>
           <p className="text-xs text-text-secondary mt-1">
             Review automatically calculated platform rankings, flag suspicious play spikes, feature top performers, and log adjustments.
@@ -226,13 +225,13 @@ export function ModeratorRankings() {
                     <h3 className="text-sm font-bold text-white truncate">{dj.stageName}</h3>
                     <VerifiedBadge dj={dj} size={14} />
                     {dj.isModeratorFeatured && (
-                      <Badge className="bg-gold/20 text-gold border-gold/40 text-[9px]">
-                        ⭐ Moderator Choice
+                      <Badge className="bg-gold/20 text-gold border-gold/40 text-[0.5625rem]">
+                        Moderator Choice
                       </Badge>
                     )}
                     {dj.isRisingDj && (
-                      <Badge className="bg-purple-500/20 text-purple-300 border-purple-500/40 text-[9px]">
-                        🚀 Rising DJ
+                      <Badge className="bg-purple-500/20 text-purple-300 border-purple-500/40 text-[0.5625rem]">
+                        Rising DJ
                       </Badge>
                     )}
                   </div>
@@ -241,7 +240,7 @@ export function ModeratorRankings() {
                     {dj.city || 'Sierra Leone'} • {dj.totalMixUploads || 0} Mixes • {dj.monthlyListeners || 0} Listeners
                   </p>
 
-                  <div className="flex items-center gap-3 text-[11px] text-text-muted">
+                  <div className="flex items-center gap-3 text-[0.6875rem] text-text-muted">
                     <span>Ranking Score: <strong className="text-gold">{Math.round(dj.rankingScore || 0)} pts</strong></span>
                     <span>Community: {Math.round(dj.communityScore || 0)}</span>
                   </div>
@@ -261,12 +260,10 @@ export function ModeratorRankings() {
                       : 'text-text-secondary hover:text-white'
                   }`}
                 >
-                  {togglingId === `${dj.id}-MODERATOR_FEATURE` ? (
+                  {togglingId === `${dj.id}-MODERATOR_FEATURE` && (
                     <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-3.5 h-3.5 mr-1" />
                   )}
-                  {dj.isModeratorFeatured ? 'Featured ⭐' : 'Feature DJ'}
+                  {dj.isModeratorFeatured ? 'Featured' : 'Feature DJ'}
                 </Button>
 
                 <Button
@@ -285,7 +282,7 @@ export function ModeratorRankings() {
                   ) : (
                     <Award className="w-3.5 h-3.5 mr-1" />
                   )}
-                  {dj.isRisingDj ? 'Rising DJ 🚀' : 'Set Rising'}
+                  {dj.isRisingDj ? 'Rising DJ' : 'Set Rising'}
                 </Button>
 
                 <Button

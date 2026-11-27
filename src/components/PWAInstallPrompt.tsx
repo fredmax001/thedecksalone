@@ -1,16 +1,52 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Smartphone, Share, MoreVertical, Plus, Download, ChevronRight } from 'lucide-react';
+import { X, Smartphone, Share, MoreVertical, Plus, Download, ChevronRight, Compass, Globe } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { isCapacitorNative } from '@/lib/api';
+
+// ─── Native App & Environment Detection ─────────────────────────────────────
+function checkIsNativeApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isCapacitorNative()) return true;
+  try {
+    if (Capacitor.isNativePlatform()) return true;
+    if (typeof Capacitor.getPlatform === 'function' && Capacitor.getPlatform() !== 'web') return true;
+  } catch {}
+  const win = window as any;
+  if (win.androidBridge || win.webkit?.messageHandlers?.bridge) return true;
+  if (win.Capacitor && typeof win.Capacitor.isNativePlatform === 'function') {
+    try {
+      if (win.Capacitor.isNativePlatform()) return true;
+    } catch {}
+  }
+  const proto = win.location?.protocol || '';
+  if (proto === 'capacitor:' || proto === 'ionic:' || !proto.startsWith('http')) return true;
+  const host = win.location?.hostname || '';
+  if ((host === 'localhost' || host === '127.0.0.1') && !import.meta.env.DEV) return true;
+  const ua = navigator.userAgent || '';
+  if (/Capacitor|MobileApp|wv|Android.*Version\/[0-9.]+\s+Chrome\/[0-9.]+\s+Mobile/i.test(ua)) {
+    // Android WebView or Capacitor native user agent
+    return true;
+  }
+  return false;
+}
+
+function isMobileLayout(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth < 768 || window.matchMedia('(max-width: 767px)').matches;
+}
 
 // ─── Detect platform ──────────────────────────────────────────────────────────
 function getOS(): 'ios' | 'android' | 'other' {
-  const ua = navigator.userAgent;
+  if (typeof window === 'undefined') return 'other';
+  const ua = navigator.userAgent || '';
   if (/iPad|iPhone|iPod/.test(ua)) return 'ios';
   if (/Android/.test(ua)) return 'android';
   return 'other';
 }
 
 function isInStandaloneMode(): boolean {
+  if (typeof window === 'undefined') return false;
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
     ('standalone' in window.navigator && (window.navigator as { standalone?: boolean }).standalone === true)
@@ -35,7 +71,7 @@ const androidSteps: Step[] = [
 const iosSteps: Step[] = [
   { icon: <Share className="w-4 h-4 text-gold shrink-0" />, text: <><strong>Tap the Share button</strong> (square with ↑ arrow) in Safari</> },
   { icon: <Plus className="w-4 h-4 text-gold shrink-0" />, text: <><strong>Scroll down</strong> and tap "Add to Home Screen"</> },
-  { icon: <ChevronRight className="w-4 h-4 text-gold shrink-0" />, text: <><strong>Tap Add</strong> in the top-right — done! 🎉</> },
+  { icon: <ChevronRight className="w-4 h-4 text-gold shrink-0" />, text: <><strong>Tap Add</strong> in the top-right to finish.</> },
 ];
 
 // ─── Main component ───────────────────────────────────────────────────────────
@@ -44,13 +80,12 @@ export default function PWAInstallPrompt() {
   const [tab, setTab] = useState<'android' | 'ios'>('android');
   const os = getOS();
 
-  // Never show PWA prompt on native Capacitor app
-  const isNativeApp = typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
-  if (isNativeApp) return null;
+  // Strict blocker: Never render or mount for native iOS or Android applications
+  if (checkIsNativeApp()) return null;
 
   useEffect(() => {
-    // Don't show if already installed, on native app, or not on mobile
-    if (isInStandaloneMode() || isNativeApp) return;
+    // Only show for PWA on mobile layout; strictly block on native apps, standalone mode, or desktop
+    if (checkIsNativeApp() || isInStandaloneMode() || !isMobileLayout()) return;
     if (os === 'other') return;
 
     // Don't show if dismissed recently
@@ -61,9 +96,29 @@ export default function PWAInstallPrompt() {
     setTab(os === 'ios' ? 'ios' : 'android');
 
     // Show after a short delay so the page loads first
-    const t = setTimeout(() => setVisible(true), 2500);
+    const t = setTimeout(() => {
+      // Re-verify conditions right before presenting popup
+      if (checkIsNativeApp() || isInStandaloneMode() || !isMobileLayout()) return;
+      setVisible(true);
+    }, 2500);
+
     return () => clearTimeout(t);
   }, [os]);
+
+  // If window resizes to desktop layout, hide immediately
+  useEffect(() => {
+    if (!visible) return;
+    const handleResize = () => {
+      if (!isMobileLayout()) {
+        setVisible(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [visible]);
+
+  // Double-check guard before rendering
+  if (checkIsNativeApp() || !isMobileLayout() || isInStandaloneMode()) return null;
 
   const dismiss = () => {
     setVisible(false);
@@ -78,7 +133,7 @@ export default function PWAInstallPrompt() {
         <>
           {/* Backdrop */}
           <motion.div
-            className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-[145] bg-black/60 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -87,7 +142,7 @@ export default function PWAInstallPrompt() {
 
           {/* Bottom sheet */}
           <motion.div
-            className="fixed bottom-0 left-0 right-0 z-[61] max-w-lg mx-auto"
+            className="fixed bottom-0 left-0 right-0 z-[146] max-w-lg mx-auto"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
@@ -109,7 +164,7 @@ export default function PWAInstallPrompt() {
                     <p className="font-display text-base font-bold text-text-primary uppercase tracking-tight">
                       Install Deck Salone
                     </p>
-                    <p className="text-[11px] text-text-muted mt-0.5">
+                    <p className="text-[0.6875rem] text-text-muted mt-0.5">
                       Get the full app experience — fast &amp; offline-ready
                     </p>
                   </div>
@@ -142,8 +197,8 @@ export default function PWAInstallPrompt() {
 
               {/* Browser note */}
               <div className="mx-5 mb-3 px-3 py-2 rounded-xl bg-[rgba(244,224,89,0.08)] border border-gold/20 flex items-center gap-2">
-                <span className="text-gold text-base">{tab === 'ios' ? '🧭' : '🌐'}</span>
-                <p className="text-[11px] text-text-muted leading-tight">
+                <span className="text-gold shrink-0">{tab === 'ios' ? <Compass className="w-4 h-4" /> : <Globe className="w-4 h-4" />}</span>
+                <p className="text-[0.6875rem] text-text-muted leading-tight">
                   {tab === 'ios'
                     ? 'Use Safari — Chrome & Firefox don\'t support Add to Home Screen on iOS'
                     : 'Use Chrome browser for the best install experience on Android'}
@@ -160,10 +215,10 @@ export default function PWAInstallPrompt() {
                     transition={{ delay: i * 0.07 }}
                     className="flex items-start gap-3 bg-[#161616] rounded-xl px-3.5 py-3 border border-[rgba(255,255,255,0.04)]"
                   >
-                    <span className="w-5 h-5 rounded-full bg-gold/10 flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-bold text-gold">
+                    <span className="w-5 h-5 rounded-full bg-gold/10 flex items-center justify-center shrink-0 mt-0.5 text-[0.625rem] font-bold text-gold">
                       {i + 1}
                     </span>
-                    <span className="text-[12px] text-text-secondary leading-relaxed">{step.text}</span>
+                    <span className="text-[0.75rem] text-text-secondary leading-relaxed">{step.text}</span>
                     <div className="ml-auto shrink-0 mt-0.5">{step.icon}</div>
                   </motion.div>
                 ))}
@@ -172,7 +227,7 @@ export default function PWAInstallPrompt() {
               {/* Dismiss strip */}
               <button
                 onClick={dismiss}
-                className="w-full py-4 text-[11px] text-text-muted hover:text-text-primary transition-colors border-t border-[rgba(255,255,255,0.05)] bg-[#0a0a0a]"
+                className="w-full py-4 text-[0.6875rem] text-text-muted hover:text-text-primary transition-colors border-t border-[rgba(255,255,255,0.05)] bg-[#0a0a0a]"
               >
                 Maybe later
               </button>

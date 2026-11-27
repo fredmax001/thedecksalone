@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   ListMusic,
   ArrowRight,
-  Sparkles,
 } from 'lucide-react';
 
 import api, { getMediaUrl } from '@/lib/api';
@@ -61,7 +60,7 @@ export function ModeratorOverview() {
       <div className="rounded-2xl overflow-hidden relative bg-[#101010] border border-white/5 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#f4e059]/50 to-transparent"></div>
         <div>
-          <span className="text-[#f4e059] text-[10px] uppercase font-bold tracking-widest mb-2 block">
+          <span className="text-[#f4e059] text-[0.625rem] uppercase font-bold tracking-widest mb-2 block">
             MODERATOR OVERVIEW
           </span>
           <div className="flex items-center gap-2 mb-1">
@@ -72,8 +71,7 @@ export function ModeratorOverview() {
           </p>
         </div>
         <Link to="/moderator/playlists">
-          <Button size="sm" className="bg-[#f4e059] text-black hover:bg-[#f4e059]/90 font-bold px-5 py-2 h-auto rounded-lg gap-2 hidden sm:flex transition-colors">
-            <Sparkles className="w-4 h-4" />
+          <Button size="sm" className="bg-[#f4e059] text-black hover:bg-[#f4e059]/90 font-bold px-5 py-2 h-auto rounded-lg hidden sm:flex transition-colors">
             Create Playlist
           </Button>
         </Link>
@@ -86,7 +84,7 @@ export function ModeratorOverview() {
           return (
             <div key={i} className="rounded-2xl p-5 border border-white/5 bg-[#101010] hover:border-white/20 transition-all flex flex-col">
               <div className="flex items-center justify-between mb-3">
-                <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">{stat.label}</p>
+                <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">{stat.label}</p>
                 <div className={`w-9 h-9 rounded-xl ${stat.bg} flex items-center justify-center`}>
                   <Icon className={`w-4 h-4 ${stat.color}`} />
                 </div>
@@ -128,7 +126,7 @@ export function ModeratorOverview() {
                         <p className="text-sm font-semibold text-white">{dj.stageName}</p>
                         <VerifiedBadge dj={dj} size={14} />
                       </div>
-                      <p className="text-[11px] text-text-muted">Rank Position #{dj.rankingPosition || index + 1}</p>
+                      <p className="text-[0.6875rem] text-text-muted">Rank Position #{dj.rankingPosition || index + 1}</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-[#f4e059] bg-[#f4e059]/10 px-2.5 py-1 rounded-lg border border-[#f4e059]/20 font-mono">
@@ -167,7 +165,7 @@ export function ModeratorOverview() {
                       <p className="text-sm font-semibold text-white truncate max-w-[180px] sm:max-w-[240px]">
                         {mix.title}
                       </p>
-                      <p className="text-[11px] text-text-muted truncate mt-0.5">
+                      <p className="text-[0.6875rem] text-text-muted truncate mt-0.5">
                         by <span className="text-text-primary font-medium">{mix.dj?.stageName || 'DJ'}</span> • <span className="text-[#f4e059]">{mix.genre}</span>
                       </p>
                     </div>

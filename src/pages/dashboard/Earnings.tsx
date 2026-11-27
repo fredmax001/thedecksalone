@@ -277,7 +277,7 @@ export default function Earnings() {
                 </p>
                 <div className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-xl bg-black-elevated border border-white/10">
                   <div>
-                    <p className="text-[11px] text-text-muted uppercase">Ready for Withdrawal</p>
+                    <p className="text-[0.6875rem] text-text-muted uppercase">Ready for Withdrawal</p>
                     <p className="text-xl font-bold text-emerald-400 font-display">{formatCurrency(availableBalance)}</p>
                   </div>
                   <Button
@@ -319,13 +319,13 @@ export default function Earnings() {
                         <p className="font-semibold text-white">
                           Withdrawal: {formatCurrency(req.amount)}
                         </p>
-                        <p className="text-[11px] text-text-muted mt-0.5">
+                        <p className="text-[0.6875rem] text-text-muted mt-0.5">
                           {formatDate(req.createdAt)} • {req.payoutMethod?.type || 'Payout'} ({req.payoutMethod?.accountNumber || '--'})
                         </p>
                       </div>
                       <div className="text-right">
                         <Badge
-                          className={`text-[10px] uppercase font-semibold ${
+                          className={`text-[0.625rem] uppercase font-semibold ${
                             req.status === 'PROCESSED'
                               ? 'bg-green/20 text-green border-green/30'
                               : req.status === 'PENDING'
@@ -396,7 +396,7 @@ export default function Earnings() {
                       <div>
                         <p className="font-semibold text-text-primary text-sm">
                           {payment.type === 'ticket_sale'
-                            ? `🎟️ Ticket: ${payment.ticket?.eventTitle || 'Event'} (${payment.ticket?.ticketTypeName || 'Pass'})`
+                            ? `Ticket: ${payment.ticket?.eventTitle || 'Event'} (${payment.ticket?.ticketTypeName || 'Pass'})`
                             : payment.type === 'booking' || (payment.type === 'BOOKING' && payment.booking)
                             ? `Booking: ${payment.booking?.eventType || 'Gig'}`
                             : 'Payout / VIP Fan Pass'}
@@ -413,7 +413,7 @@ export default function Earnings() {
                         </p>
                         <Badge
                           variant="outline"
-                          className={`text-[10px] mt-1 ${
+                          className={`text-[0.625rem] mt-1 ${
                             payment.status === 'COMPLETED'
                               ? 'text-green border-green/30'
                               : 'text-yellow-500 border-yellow-500/30'

@@ -1,27 +1,54 @@
-import { useEffect, useCallback, useRef, useState, memo } from 'react';
+import React, { useEffect, useCallback, useRef, useState, useMemo, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Play,
   Pause,
   SkipBack,
   SkipForward,
+  Volume1,
   Volume2,
   VolumeX,
   Heart,
   X,
   Maximize2,
   Repeat,
+  Repeat1,
   Shuffle,
   ChevronDown,
   ListPlus,
+  MessageSquare,
+  Cast,
+  MoreVertical,
+  Share2,
+  Download,
+  ListMusic,
+  Info,
+  Clock,
+  Gauge,
+  Loader2,
+  RotateCcw,
+  Check,
+  User,
+  Trash2,
+  ExternalLink,
 } from 'lucide-react';
-import api, { getMediaUrl, withAuthToken } from '@/lib/api';
-import { cn } from '@/lib/utils';
-import { usePlayerStore, type MixTrack } from '@/stores/playerStore';
-import ShareButton from '@/components/ShareButton';
-import { getMixShareUrl } from '@/lib/slug';
+import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { ImpactStyle } from '@capacitor/haptics';
+import api, { downloadMixFile, getMediaUrl } from '@/lib/api';
+import { cn, mixImageFallback } from '@/lib/utils';
+import { useAuthStore } from '@/stores/authStore';
+import {
+  usePlayerStore,
+  computeCanGoNext,
+  computeCanGoPrev,
+  type MixTrack,
+} from '@/stores/playerStore';
+import { audioEngine } from '@/lib/audioEngine';
+import { getMixShareUrl, getMixUrl } from '@/lib/slug';
 import { triggerHaptic } from '@/lib/haptics';
 import AddToPlaylistModal from '@/components/AddToPlaylistModal';
+import { useLikeMix, useMixLike } from '@/hooks/useMixes';
 
 function isEmbedSource(source?: string, audioUrl?: string): boolean {
   const sourceLower = (source || '').toLowerCase();
@@ -60,8 +87,19 @@ function getNormalizedEmbedUrl(audioUrl?: string): string {
   return url;
 }
 
+function formatTime(seconds: number): string {
+  if (!seconds || isNaN(seconds) || seconds < 0) return '00:00';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  if (h > 0) {
+    return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  }
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+}
+
 /* ------------------------------------------------------------------ */
-/*  Modern Progress Bar with Waveform Preview (Desktop)               */
+/*  Modern Progress Bar with Waveform Preview (Desktop Mini Player)   */
 /* ------------------------------------------------------------------ */
 const ModernProgressBar = memo(function ModernProgressBar({
   progress,
@@ -100,15 +138,9 @@ const ModernProgressBar = memo(function ModernProgressBar({
     onSeek(pct);
   };
 
-  const formatTime = (s: number) => {
-    const m = Math.floor(s / 60);
-    const sec = Math.floor(s % 60);
-    return `${m}:${sec.toString().padStart(2, '0')}`;
-  };
-
   return (
     <div className="w-full flex items-center gap-3">
-      <span className="text-[10px] font-mono text-text-muted/60 w-10 text-right tabular-nums">
+      <span className="text-[0.625rem] font-mono text-text-muted/70 w-10 text-right tabular-nums">
         {formatTime(currentTime)}
       </span>
       <div
@@ -146,27 +178,24 @@ const ModernProgressBar = memo(function ModernProgressBar({
         <div className="absolute inset-0 flex items-center pointer-events-none">
           <div className="h-[2px] bg-gold/30 rounded-full relative w-full">
             <div
-              className="h-full bg-gold rounded-full transition-all duration-100"
+              className="h-full bg-gold rounded-full relative"
               style={{ width: `${progress * 100}%` }}
-            />
-            {/* Thumb */}
-            <div
-              className="absolute top-1/2 -translate-y-1/2 w-3 h-3 bg-gold rounded-full shadow-[0_0_8px_rgba(244,224,89,0.6)] transition-all duration-100 group-hover:scale-125"
-              style={{ left: `${progress * 100}%`, transform: `translate(-50%, -50%)` }}
-            />
+            >
+              <div className="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.8)] opacity-0 group-hover:opacity-100 transition-opacity" />
+            </div>
           </div>
         </div>
         {/* Hover tooltip */}
         {hovered && (
           <div
-            className="absolute -top-6 bg-black/90 border border-white/10 px-2 py-0.5 rounded text-[10px] font-mono text-white/80 pointer-events-none transform -translate-x-1/2"
+            className="absolute -top-6 bg-black/90 border border-white/10 px-2 py-0.5 rounded text-[0.625rem] font-mono text-white/80 pointer-events-none transform -translate-x-1/2"
             style={{ left: `${hoverPct * 100}%` }}
           >
             {formatTime(hoverPct * duration)}
           </div>
         )}
       </div>
-      <span className="text-[10px] font-mono text-text-muted/60 w-10 tabular-nums">
+      <span className="text-[0.625rem] font-mono text-text-muted/70 w-10 tabular-nums">
         {formatTime(duration)}
       </span>
     </div>
@@ -174,7 +203,7 @@ const ModernProgressBar = memo(function ModernProgressBar({
 });
 
 /* ------------------------------------------------------------------ */
-/*  Expanded Waveform                                                  */
+/*  Upgraded Expanded Waveform Visualizer & Seekbar                   */
 /* ------------------------------------------------------------------ */
 const ExpandedWaveform = memo(function ExpandedWaveform({
   isPlaying,
@@ -185,144 +214,196 @@ const ExpandedWaveform = memo(function ExpandedWaveform({
   progress: number;
   onSeek: (pct: number) => void;
 }) {
-  const barCount = 60;
-  // Stable base heights per instance
-  const baseRef = useRef<number[]>([]);
-  if (baseRef.current.length === 0) {
-    baseRef.current = Array.from({ length: barCount }, () =>
-      Math.floor(Math.random() * 40 + 10)
-    );
-  }
-  // Animated heights – start equal to base
-  const [heights, setHeights] = useState<number[]>(() => [...baseRef.current]);
+  const barCount = 58;
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Frequency silhouette: realistic DJ set audio waveform curve
+  const baseHeights = useMemo(() => {
+    return Array.from({ length: barCount }, (_, i) => {
+      const x = i / barCount;
+      // Multi-layer waveform simulation
+      const wave =
+        Math.sin(x * Math.PI * 4) * 0.32 +
+        Math.sin(x * Math.PI * 8) * 0.22 +
+        Math.cos(x * Math.PI * 2.2) * 0.25 +
+        0.58;
+      const noise = ((i * 17 + 5) % 23) / 52;
+      const normalized = Math.max(0.18, Math.min(1, wave * 0.72 + noise * 0.35));
+      return Math.round(normalized * 36) + 8; // 8px to 44px
+    });
+  }, [barCount]);
+
+  const [dynamicHeights, setDynamicHeights] = useState<number[]>(baseHeights);
 
   useEffect(() => {
     if (!isPlaying) {
-      setHeights([...baseRef.current]);
+      setDynamicHeights(baseHeights);
       return;
     }
     const interval = setInterval(() => {
-      setHeights((prev) =>
+      setDynamicHeights((prev) =>
         prev.map((_h, i) => {
-          const variation = (Math.random() - 0.5) * 10;
-          return Math.max(6, Math.min(50, baseRef.current[i] + variation));
+          const barPct = i / barCount;
+          const distToPlayhead = Math.abs(barPct - progress);
+          if (distToPlayhead < 0.16) {
+            const jitter = (Math.random() - 0.5) * 8;
+            return Math.max(8, Math.min(46, baseHeights[i] + jitter));
+          }
+          return baseHeights[i];
         })
       );
-    }, 80);
+    }, 90);
     return () => clearInterval(interval);
-  }, [isPlaying]);
+  }, [isPlaying, progress, baseHeights, barCount]);
 
-  const handleInteraction = (clientX: number, rect: DOMRect) => {
-    const x = clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, x / rect.width));
+  const updateSeek = (clientX: number) => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     onSeek(pct);
   };
 
-  const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    handleInteraction(e.clientX, e.currentTarget.getBoundingClientRect());
+  const handleMouseDown = (e: React.MouseEvent) => {
+    updateSeek(e.clientX);
+    const onMove = (me: MouseEvent) => updateSeek(me.clientX);
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   };
 
-  const handleTouch = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 0) return;
-    handleInteraction(e.touches[0].clientX, e.currentTarget.getBoundingClientRect());
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches[0]) updateSeek(e.touches[0].clientX);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches[0]) updateSeek(e.touches[0].clientX);
   };
 
   return (
     <div
-      className="flex items-end h-[50px] w-full cursor-pointer select-none gap-[2px] px-2"
-      onClick={handleClick}
-      onTouchStart={handleTouch}
+      ref={containerRef}
+      className="relative flex items-center h-[52px] w-full cursor-pointer select-none py-2 px-1 touch-none group"
+      onMouseDown={handleMouseDown}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
     >
-      {heights.map((h, i) => {
-        const barProgress = i / barCount;
-        const isPlayed = barProgress < progress;
-        return (
-          <div
-            key={i}
-            className="flex-1 rounded-full"
-            style={{
-              height: `${h}px`,
-              backgroundColor: isPlayed ? '#f4e059' : 'rgba(255,255,255,0.10)',
-              opacity: isPlayed ? 1 : 0.45,
-              transition: isPlaying ? 'height 80ms ease, background-color 75ms' : 'none',
-            }}
-          />
-        );
-      })}
+      <div className="flex items-center justify-between w-full h-full gap-[3px]">
+        {dynamicHeights.map((h, i) => {
+          const barProgress = i / barCount;
+          const isPlayed = barProgress <= progress;
+          return (
+            <div
+              key={i}
+              className="flex-1 rounded-full transition-colors duration-150"
+              style={{
+                height: `${h}px`,
+                backgroundColor: isPlayed ? '#f4e059' : 'rgba(255, 255, 255, 0.22)',
+                opacity: isPlayed ? 1 : 0.7,
+                boxShadow: isPlayed ? '0 0 6px rgba(244, 224, 89, 0.35)' : 'none',
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {/* Floating White Circular Playhead Thumb with Golden Rim */}
+      <div
+        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.95),0_0_18px_rgba(244,224,89,0.85)] border-2 border-[#f4e059] pointer-events-none transition-transform duration-75"
+        style={{ left: `${Math.max(1, Math.min(99, progress * 100))}%` }}
+      />
     </div>
   );
 });
 
-function formatTime(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
-  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-}
-
+/* ------------------------------------------------------------------ */
+/*  Main MixPlayer Component                                          */
+/* ------------------------------------------------------------------ */
 export default function MixPlayer() {
   const {
     currentTrack,
     isPlaying,
+    playbackStatus,
+    errorMessage,
     volume,
     isMuted,
+    playbackRate,
     progress,
     currentTime,
+    duration,
     queue,
+    currentIndex,
+    shuffle,
+    repeatMode,
+    playHistory,
     play,
     pause,
     togglePlay,
+    seekTo,
     next,
     prev,
+    toggleShuffle,
+    cycleRepeatMode,
+    setPlaybackRate,
     setVolume,
     setMuted,
-    setProgress,
-    setCurrentTime,
-    setDuration,
     setQueue,
     close,
   } = usePlayerStore();
 
+  const navigate = useNavigate();
+
+  // Full Player Modal & Feature Drawers
   const [isExpanded, setIsExpanded] = useState(false);
-  const [liked, setLiked] = useState(false);
-  const [isShuffled, setIsShuffled] = useState(false);
-  const [isRepeating, setIsRepeating] = useState(false);
-  const [audioError, setAudioError] = useState<string | null>(null);
   const [showPlaylistModal, setShowPlaylistModal] = useState(false);
+  const [showQueueModal, setShowQueueModal] = useState(false);
+  const [showInfoModal, setShowInfoModal] = useState(false);
+  const [showTimerModal, setShowTimerModal] = useState(false);
+  const [showCastModal, setShowCastModal] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const playTrackedRef = useRef(false);
-  const isRepeatingRef = useRef(isRepeating);
+  // Playback Features
+  const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number | 'end' | null>(null);
+  const [sleepTimerRemaining, setSleepTimerRemaining] = useState<number | null>(null);
+  const [downloading, setDownloading] = useState(false);
 
-  useEffect(() => {
-    isRepeatingRef.current = isRepeating;
-  }, [isRepeating]);
+  // Likes Integration
+  const [localLiked, setLocalLiked] = useState(false);
+  const { mutate: mutateLike, isPending: isLikePending } = useLikeMix();
+  const { data: likeState } = useMixLike(currentTrack?.id || '', currentTrack?.likes || 0);
+  const isLiked = likeState ? likeState.liked : localLiked;
 
   const embed = currentTrack ? isEmbedSource(currentTrack.audioSource, currentTrack.audioUrl) : false;
+  const effectiveDuration = duration > 0 ? duration : (currentTrack?.duration || 0);
+  const isBusyLoading = playbackStatus === 'loading' || playbackStatus === 'buffering';
+
+  const canNext = useMemo(
+    () => computeCanGoNext({ currentTrack, queue, currentIndex, shuffle, repeatMode }),
+    [currentTrack, queue, currentIndex, shuffle, repeatMode]
+  );
+  const canPrev = useMemo(
+    () => computeCanGoPrev({ currentTrack, queue, currentIndex, repeatMode, playHistory }),
+    [currentTrack, queue, currentIndex, repeatMode, playHistory]
+  );
 
   // Listen for the custom window event so we hook into existing play triggers
   useEffect(() => {
     const handlePlayMix = (e: Event) => {
       const detail = (e as CustomEvent).detail;
-      // Support both legacy { id, title, ... } and new { track, queue } payloads
       if (detail && typeof detail === 'object' && 'track' in detail) {
         const { track, queue: newQueue } = detail as { track: MixTrack; queue?: MixTrack[] };
         if (newQueue && newQueue.length > 1) {
-          // Load full queue, then play the selected track (setQueue resets index; play() will set track)
           setQueue(newQueue);
-          // Small tick so store updates before play resolves the index
-          setTimeout(() => play(track), 0);
-        } else {
-          play(track);
         }
+        play(track);
       } else {
         play(detail as MixTrack);
       }
     };
     window.addEventListener('play-mix', handlePlayMix);
     return () => window.removeEventListener('play-mix', handlePlayMix);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [play, setQueue]);
 
   // Handle document title updates
@@ -333,659 +414,652 @@ export default function MixPlayer() {
       document.title = 'Deck Salone';
     }
   }, [currentTrack, isPlaying]);
-  // Reset internal tracking on track change
+
+  // Reset local optimistic like state on track change
   useEffect(() => {
-    setLiked(false);
-    setAudioError(null);
-    playTrackedRef.current = false;
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-  }, [currentTrack?.id, embed]);
-
-  // Initialize audio element
-  useEffect(() => {
-    if (!currentTrack?.audioUrl || embed) return;
-    // UPL-1: local audio streams via the gated /api/mixes/:id/audio endpoint,
-    // which needs the JWT in the query string (<audio> cannot send headers).
-    const audio = new Audio(withAuthToken(currentTrack.audioUrl));
-    audioRef.current = audio;
-    audio.muted = isMuted || volume === 0;
-    try {
-      audio.volume = isMuted ? 0 : volume;
-    } catch (_) {}
-
-    const onTimeUpdate = () => {
-      setCurrentTime(audio.currentTime);
-      if (audio.duration && audio.duration > 0) {
-        setProgress(audio.currentTime / audio.duration);
-      }
-    };
-
-    const onEnded = () => {
-      if (isRepeatingRef.current) {
-        audio.currentTime = 0;
-        audio.play().catch((err) => {
-          console.error('Audio repeat failed:', err);
-          setAudioError('Unable to replay this track');
-          pause();
-        });
-      } else {
-        // Automatically play next in queue
-        next();
-      }
-    };
-
-    const onError = () => {
-      console.error('Audio failed to load:', currentTrack?.audioUrl);
-      setAudioError('Audio unavailable');
-      pause();
-    };
-
-    const onLoadedMetadata = () => {
-      if (audio.duration) {
-        setDuration(audio.duration);
-      }
-    };
-
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('error', onError);
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-
-    return () => {
-      audio.pause();
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audioRef.current = null;
-    };
-  }, [currentTrack?.id, currentTrack?.audioUrl, embed, pause, next, setCurrentTime, setProgress, setDuration]);
-
-  // Play / pause synchronization
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || embed) return;
-    if (isPlaying) {
-      if (audio.error || audio.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-        audio.load();
-      }
-      const playPromise = audio.paused || audio.ended ? audio.play() : Promise.resolve();
-      playPromise.catch((err) => {
-        console.error('Audio playback failed:', err);
-        setAudioError('Playback failed. Direct MP3 link might be blocked or expired.');
-        pause();
-      });
-    } else {
-      audio.pause();
-    }
-  }, [isPlaying, embed, pause]);
-
-  // Track play count on backend
-  useEffect(() => {
-    if (currentTrack && !playTrackedRef.current) {
-      playTrackedRef.current = true;
-      api.post(`/mixes/${currentTrack.id}/play`).catch(() => {});
-    }
+    setLocalLiked(false);
   }, [currentTrack?.id]);
 
-  // Periodically save playback position memory
-  const savePlaybackPosition = usePlayerStore((s) => s.savePlaybackPosition);
+  // Sleep Timer Countdown Loop
   useEffect(() => {
-    if (!currentTrack || !isPlaying || currentTime < 2) return;
-    savePlaybackPosition(currentTrack.id, currentTime, currentTrack.duration || 0);
-  }, [currentTrack, isPlaying, Math.floor(currentTime / 3), savePlaybackPosition]);
-
-  // Volume synchronization
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || embed) return;
-    try {
-      audio.muted = isMuted || volume === 0;
-      audio.volume = isMuted ? 0 : volume;
-    } catch (_) {}
-  }, [volume, isMuted, embed]);
-
-  // Fallback timer for mock audio streams (in case of embeds/no direct stream)
-  useEffect(() => {
-    if (currentTrack?.audioUrl || embed) return;
-    if (isPlaying && currentTrack) {
-      const interval = setInterval(() => {
-        setCurrentTime(currentTime + 1);
-        if (currentTime + 1 >= currentTrack.duration) {
-          next();
-        } else {
-          setProgress((currentTime + 1) / currentTrack.duration);
-        }
-      }, 1000);
-      return () => clearInterval(interval);
+    if (sleepTimerRemaining === null) return;
+    if (sleepTimerRemaining <= 0) {
+      pause();
+      setSleepTimerMinutes(null);
+      setSleepTimerRemaining(null);
+      toast.info('Sleep timer finished — playback paused.');
+      return;
     }
-  }, [isPlaying, currentTrack, currentTime, embed, next, setCurrentTime, setProgress]);
+    const timer = setInterval(() => {
+      setSleepTimerRemaining((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [sleepTimerRemaining, pause]);
+
+  // End of track timer mode
+  useEffect(() => {
+    if (sleepTimerMinutes === 'end' && progress >= 0.99) {
+      pause();
+      setSleepTimerMinutes(null);
+      toast.info('Track ended — playback paused.');
+    }
+  }, [sleepTimerMinutes, progress, pause]);
 
   const handleSeek = useCallback(
     (pct: number) => {
       if (!currentTrack || embed) return;
-      const newTime = pct * currentTrack.duration;
-      if (audioRef.current) {
-        audioRef.current.currentTime = newTime;
-      }
-      setCurrentTime(newTime);
-      setProgress(pct);
+      const clampedPct = Math.max(0, Math.min(1, pct));
+      const newTime = clampedPct * effectiveDuration;
+      seekTo(newTime);
     },
-    [currentTrack, embed, setCurrentTime, setProgress]
+    [currentTrack, embed, effectiveDuration, seekTo]
   );
 
   const togglePlayHandler = useCallback(() => {
-    triggerHaptic();
-    if (embed) {
-      setIsExpanded(true);
+    triggerHaptic(ImpactStyle.Light);
+    togglePlay();
+  }, [togglePlay]);
+
+  const handleNext = useCallback(() => {
+    if (!canNext) return;
+    triggerHaptic(ImpactStyle.Light);
+    next();
+  }, [canNext, next]);
+
+  const handlePrev = useCallback(() => {
+    if (!canPrev) return;
+    triggerHaptic(ImpactStyle.Light);
+    prev();
+  }, [canPrev, prev]);
+
+  const handleToggleShuffle = useCallback(() => {
+    triggerHaptic(ImpactStyle.Light);
+    toggleShuffle();
+  }, [toggleShuffle]);
+
+  const handleCycleRepeat = useCallback(() => {
+    triggerHaptic(ImpactStyle.Light);
+    cycleRepeatMode();
+  }, [cycleRepeatMode]);
+
+  const toggleMute = useCallback(() => {
+    triggerHaptic(ImpactStyle.Light);
+    setMuted(!isMuted);
+  }, [isMuted, setMuted]);
+
+  // Like Set Handler
+  const handleLike = useCallback(
+    (e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      triggerHaptic(ImpactStyle.Medium);
+      if (!useAuthStore.getState().isAuthenticated) {
+        toast.info('Sign in to like mixes');
+        return;
+      }
+      if (isLikePending) return;
+      if (currentTrack?.id) {
+        mutateLike(currentTrack.id);
+      }
+      setLocalLiked((prev) => !prev);
+    },
+    [currentTrack?.id, isLikePending, mutateLike]
+  );
+
+  // Share Set Handler
+  const handleShare = useCallback(
+    async (e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      triggerHaptic(ImpactStyle.Light);
+      if (!currentTrack) return;
+      const url = getMixShareUrl(currentTrack as any);
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: `${currentTrack.title} by ${currentTrack.dj} — Deck Salone`,
+            text: `Listen to ${currentTrack.title} on Deck Salone`,
+            url,
+          });
+          return;
+        } catch (_) {}
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success('Mix link copied to clipboard!');
+      } catch {
+        toast.info(url);
+      }
+    },
+    [currentTrack]
+  );
+
+  // Download Handler
+  const handleDownload = useCallback(
+    async (e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      triggerHaptic(ImpactStyle.Medium);
+      if (!currentTrack) return;
+      try {
+        setDownloading(true);
+        toast.info(`Preparing download for "${currentTrack.title}"...`);
+        const res = await api.post(`/mixes/${currentTrack.id}/download`).catch(() => null);
+        const downloadEndpoint = res?.data?.downloadUrl || `/api/mixes/${currentTrack.id}/download-file`;
+        await downloadMixFile(downloadEndpoint, currentTrack.audioUrl, `${currentTrack.title}.mp3`);
+        toast.success(`Download started for "${currentTrack.title}"`);
+      } catch {
+        if (currentTrack.audioUrl) {
+          const a = document.createElement('a');
+          a.href = currentTrack.audioUrl;
+          a.download = `${currentTrack.title}.mp3`;
+          a.target = '_blank';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          toast.success(`Downloading "${currentTrack.title}"`);
+        } else {
+          toast.error('Unable to download mix audio');
+        }
+      } finally {
+        setDownloading(false);
+      }
+    },
+    [currentTrack]
+  );
+
+  // Speed Cycle Handler
+  const cyclePlaybackSpeed = useCallback(() => {
+    triggerHaptic(ImpactStyle.Light);
+    const speeds = [1.0, 1.25, 1.5, 2.0, 0.8];
+    const currentIdx = speeds.indexOf(playbackRate);
+    const nextSpeed = speeds[(currentIdx === -1 ? 0 : currentIdx + 1) % speeds.length];
+    setPlaybackRate(nextSpeed);
+    toast.info(`Playback speed set to ${nextSpeed}x`);
+  }, [playbackRate, setPlaybackRate]);
+
+  // Cast / Airplay Handler
+  const handleCast = useCallback(() => {
+    triggerHaptic(ImpactStyle.Light);
+    const audio = audioEngine.getAudioElement() as any;
+    if (audio?.webkitShowPlaybackTargetPicker) {
+      audio.webkitShowPlaybackTargetPicker();
       return;
     }
-    setAudioError(null);
-    togglePlay();
-  }, [embed, togglePlay]);
-
-  // MediaSession API setup for Lock Screen, Control Center, Android Notifications & Media Cards
-  useEffect(() => {
-    if (!currentTrack || typeof window === 'undefined' || !('mediaSession' in navigator)) return;
-
-    const getAbsoluteCover = (src?: string) => {
-      if (!src) return `${window.location.origin}/logo-icon.png`;
-      if (src.startsWith('http://') || src.startsWith('https://')) return src;
-      return `${window.location.origin}${src.startsWith('/') ? '' : '/'}${src}`;
-    };
-
-    const coverUrl = getAbsoluteCover(currentTrack.cover);
-
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentTrack.title,
-        artist: currentTrack.dj || 'Deck Salone',
-        album: currentTrack.genre || 'Salone Mix',
-        artwork: [
-          { src: coverUrl, sizes: '96x96', type: 'image/jpeg' },
-          { src: coverUrl, sizes: '128x128', type: 'image/jpeg' },
-          { src: coverUrl, sizes: '192x192', type: 'image/png' },
-          { src: coverUrl, sizes: '256x256', type: 'image/png' },
-          { src: coverUrl, sizes: '384x384', type: 'image/png' },
-          { src: coverUrl, sizes: '512x512', type: 'image/png' },
-        ],
+    if (audio?.remote?.prompt) {
+      audio.remote.prompt().catch(() => {
+        setShowCastModal(true);
       });
-    } catch (err) {
-      console.warn('Failed to set mediaSession metadata:', err);
+      return;
     }
-  }, [currentTrack]);
+    setShowCastModal(true);
+  }, []);
 
-  // Sync playback state and action handlers with MediaSession
+  // Sleep Timer Selection Handler
+  const handleSelectTimer = useCallback((mins: number | 'end' | null) => {
+    triggerHaptic(ImpactStyle.Medium);
+    setSleepTimerMinutes(mins);
+    if (mins === null) {
+      setSleepTimerRemaining(null);
+      toast.info('Sleep timer cancelled');
+    } else if (mins === 'end') {
+      setSleepTimerRemaining(null);
+      toast.success('Sleep timer: Will pause at the end of this track');
+    } else {
+      setSleepTimerRemaining(mins * 60);
+      toast.success(`Sleep timer set for ${mins} minutes`);
+    }
+    setShowTimerModal(false);
+  }, []);
+
   useEffect(() => {
-    if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
-
-    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-
-    const actionHandlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
-      ['play', () => togglePlayHandler()],
-      ['pause', () => togglePlayHandler()],
-      ['previoustrack', queue.length > 1 ? () => prev() : null],
-      ['nexttrack', queue.length > 1 ? () => next() : null],
-      [
-        'seekto',
-        (details) => {
-          if (details.seekTime !== undefined && currentTrack?.duration) {
-            handleSeek(details.seekTime / currentTrack.duration);
-          }
-        },
-      ],
-    ];
-
-    for (const [action, handler] of actionHandlers) {
-      try {
-        navigator.mediaSession.setActionHandler(action, handler);
-      } catch (err) {}
-    }
-
-    return () => {
-      for (const [action] of actionHandlers) {
-        try {
-          navigator.mediaSession.setActionHandler(action, null);
-        } catch (err) {}
+    const root = document.documentElement;
+    const syncPlayerHeight = () => {
+      if (!currentTrack || isExpanded) {
+        root.style.setProperty('--mini-player-height', '0px');
+      } else {
+        root.style.setProperty('--mini-player-height', window.innerWidth >= 768 ? '80px' : '76px');
       }
     };
-  }, [isPlaying, queue.length, currentTrack?.duration, togglePlayHandler, prev, next, handleSeek]);
-
-  // Sync playback position state with MediaSession
-  useEffect(() => {
-    if (
-      typeof window === 'undefined' ||
-      !('mediaSession' in navigator) ||
-      !('setPositionState' in navigator.mediaSession) ||
-      !currentTrack?.duration ||
-      currentTrack.duration <= 0
-    ) {
-      return;
-    }
-    try {
-      navigator.mediaSession.setPositionState({
-        duration: currentTrack.duration,
-        playbackRate: 1.0,
-        position: Math.min(currentTime, currentTrack.duration),
-      });
-    } catch (err) {}
-  }, [currentTime, currentTrack?.duration]);
-
-  const toggleMute = useCallback(() => setMuted(!isMuted), [isMuted, setMuted]);
-  const toggleLike = useCallback(() => setLiked((l) => !l), []);
+    syncPlayerHeight();
+    window.addEventListener('resize', syncPlayerHeight);
+    return () => {
+      window.removeEventListener('resize', syncPlayerHeight);
+      root.style.setProperty('--mini-player-height', '0px');
+    };
+  }, [currentTrack, isExpanded]);
 
   if (!currentTrack) return null;
 
   return (
     <>
-      {/* Expanded view backdrop */}
+      {/* ─── MINI PLAYER (Docked Bottom Pill on Mobile / Full Bar on Desktop) ─── */}
+      {!isExpanded && (
+        <motion.div
+          initial={{ y: 80, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: 80, opacity: 0 }}
+          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+          className={cn(
+            'mini-player-container fixed left-0 right-0 z-[45] transition-all duration-300',
+            // Mobile: floating capsule above bottom navigation + any sticky CTA
+            // Desktop: sleek bar docked at viewport bottom
+            'bottom-[calc(var(--bottom-nav-height,0px)+var(--sticky-cta-height,0px)+env(safe-area-inset-bottom,0px)+8px)] h-[68px] mx-3 mb-1 rounded-2xl border border-[#f4e059]/30 bg-[#121214]/95 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.85)] md:bottom-0 md:h-[80px] md:mx-0 md:mb-0 md:rounded-none md:border-t md:border-x-0 md:border-b-0 md:border-[#f4e059]/20 md:bg-[#0c0c0e]/95'
+          )}
+        >
+          {/* Top thin progress line on mobile */}
+          <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-white/10 rounded-t-2xl md:hidden overflow-hidden">
+            <div
+              className="h-full bg-[#f4e059] shadow-[0_0_8px_rgba(244,224,89,0.8)] transition-all duration-100"
+              style={{ width: `${progress * 100}%` }}
+            />
+          </div>
+
+          <div className="relative flex items-center h-full px-3.5 md:px-6 max-w-7xl mx-auto">
+            {/* Left: Artwork + Title + Artist (Click to Expand) */}
+            <div
+              className="flex items-center gap-3 flex-1 md:flex-initial md:w-[30%] min-w-0 cursor-pointer"
+              onClick={() => setIsExpanded(true)}
+            >
+              <div className="relative flex-shrink-0 group">
+                <img
+                  src={getMediaUrl(currentTrack.cover, 200) || getMediaUrl('/mix-placeholder.jpg')}
+                  alt={currentTrack.title}
+                  onError={mixImageFallback}
+                  className="w-11 h-11 md:w-14 md:h-14 rounded-xl object-cover shadow-md border border-white/10"
+                />
+                {isPlaying && (
+                  <div className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-[#f4e059] rounded-full border-2 border-black" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs md:text-sm font-bold text-white truncate leading-tight hover:text-[#f4e059] transition-colors">
+                  {currentTrack.title}
+                </p>
+                <p className="text-[0.6875rem] md:text-xs text-[#f4e059] font-medium truncate mt-0.5">
+                  {currentTrack.dj}
+                </p>
+              </div>
+            </div>
+
+            {/* Center: Desktop Controls + Waveform */}
+            <div className="hidden md:flex flex-col items-center flex-1 px-6 min-w-0">
+              {embed ? (
+                <iframe
+                  src={getNormalizedEmbedUrl(currentTrack.audioUrl)}
+                  title={`${currentTrack.title} player`}
+                  width="100%"
+                  height="64"
+                  scrolling="no"
+                  frameBorder="0"
+                  allow="autoplay; clipboard-write; encrypted-media; fullscreen"
+                  className="rounded-xl max-w-md bg-black/40 border border-white/10"
+                />
+              ) : (
+                <div className="w-full max-w-lg flex flex-col items-center gap-1.5">
+                  <div className="flex items-center gap-5">
+                    <button
+                      onClick={handleToggleShuffle}
+                      className={`p-1 transition-colors ${shuffle ? 'text-[#f4e059]' : 'text-white/30 hover:text-white'}`}
+                      title={shuffle ? 'Shuffle On' : 'Shuffle'}
+                      aria-label="Shuffle"
+                    >
+                      <Shuffle size={15} />
+                    </button>
+                    <button
+                      onClick={handlePrev}
+                      disabled={!canPrev}
+                      className="p-1 text-white/75 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                      title="Previous"
+                      aria-label="Previous Track"
+                    >
+                      <SkipBack size={17} />
+                    </button>
+                    <button
+                      onClick={togglePlayHandler}
+                      aria-label={isPlaying ? 'Pause' : 'Play'}
+                      className="w-9 h-9 rounded-full bg-[#f4e059] flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shadow-[0_0_15px_rgba(244,224,89,0.4)] text-black"
+                    >
+                      {isBusyLoading ? (
+                        <Loader2 size={16} className="animate-spin text-black" />
+                      ) : isPlaying ? (
+                        <Pause size={16} className="fill-black" />
+                      ) : (
+                        <Play size={16} className="fill-black ml-0.5" />
+                      )}
+                    </button>
+                    <button
+                      onClick={handleNext}
+                      disabled={!canNext}
+                      className="p-1 text-white/75 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                      title="Next"
+                      aria-label="Next Track"
+                    >
+                      <SkipForward size={17} />
+                    </button>
+                    <button
+                      onClick={handleCycleRepeat}
+                      className={`p-1 transition-colors ${repeatMode !== 'off' ? 'text-[#f4e059]' : 'text-white/30 hover:text-white'}`}
+                      title={repeatMode === 'one' ? 'Repeat One' : repeatMode === 'all' ? 'Repeat All' : 'Repeat Off'}
+                      aria-label="Repeat"
+                    >
+                      {repeatMode === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
+                    </button>
+                  </div>
+
+                  <div className="w-full">
+                    <ModernProgressBar
+                      progress={progress}
+                      onSeek={handleSeek}
+                      currentTime={currentTime}
+                      duration={effectiveDuration}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right: Actions */}
+            <div className="flex items-center gap-1.5 md:gap-3 flex-shrink-0 justify-end md:w-[30%]">
+              {/* Mobile Play / Pause */}
+              <button
+                onClick={togglePlayHandler}
+                className="w-10 h-10 rounded-full bg-[#f4e059] flex md:hidden items-center justify-center active:scale-90 transition-transform text-black shadow-[0_0_15px_rgba(244,224,89,0.45)] mr-1"
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isBusyLoading ? (
+                  <Loader2 size={17} className="animate-spin text-black" />
+                ) : isPlaying ? (
+                  <Pause size={17} className="fill-black" />
+                ) : (
+                  <Play size={17} className="fill-black ml-0.5" />
+                )}
+              </button>
+
+              {/* Desktop Volume Slider */}
+              <div className="hidden sm:flex items-center gap-2 mr-2">
+                <button onClick={toggleMute} className="p-1.5 text-white/40 hover:text-white transition-colors">
+                  {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                </button>
+                <div className="relative w-16 h-1 bg-white/15 rounded-full overflow-hidden">
+                  <div className="h-full bg-[#f4e059] rounded-full transition-all" style={{ width: `${isMuted ? 0 : volume * 100}%` }} />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={isMuted ? 0 : volume}
+                    onChange={(e) => setVolume(parseFloat(e.target.value))}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Expand Full Player Button */}
+              <button
+                onClick={() => setIsExpanded(true)}
+                className="p-2 text-white/40 hover:text-white transition-colors rounded-full hover:bg-white/5"
+                title="Expand Full Player"
+              >
+                <Maximize2 size={16} />
+              </button>
+
+              {/* Close Button */}
+              <button
+                onClick={close}
+                className="p-2 text-white/30 hover:text-red-400 transition-colors rounded-full hover:bg-white/5"
+                title="Close Player"
+              >
+                <X size={17} />
+              </button>
+            </div>
+          </div>
+        </motion.div>
+      )}
+
+      {/* ─── UPGRADED FULL-SCREEN EXPANDED PLAYER (Matches Reference Design) ─── */}
       <AnimatePresence>
         {isExpanded && (
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/95 backdrop-blur-xl z-[90]"
-            onClick={() => setIsExpanded(false)}
-          />
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        <motion.div
-          initial={{ y: 100, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: 100, opacity: 0 }}
-          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          className={cn(
-            'fixed left-0 right-0 z-[100] transition-all duration-300',
-            isExpanded
-              ? 'bottom-0 h-[100dvh]'
-              // Mobile: floating pill above the mobile tab bar
-              // Desktop/Tablet (md+): full-width bar docked flush at the very bottom
-              : 'bottom-[calc(env(safe-area-inset-bottom,0px)+68px)] h-[68px] mx-3 mb-1 rounded-2xl border border-gold/30 liquid-glass-dock shadow-2xl md:bottom-0 md:h-[80px] md:mx-0 md:mb-0 md:rounded-none md:border-t md:border-x-0 md:border-b-0 md:border-gold/25'
-          )}
-        >
-          {/* Background and Blur */}
-          <div
-            className="absolute inset-0 transition-all duration-300 pointer-events-none"
-            style={{
-              borderRadius: isExpanded ? '0px' : 'inherit',
-              background: isExpanded
-                ? 'radial-gradient(ellipse at 50% 25%, rgba(244, 224, 89, 0.12) 0%, rgba(12, 12, 10, 0.96) 55%, rgba(0, 0, 0, 0.99) 100%)'
-                : undefined,
-              backdropFilter: isExpanded ? 'blur(36px) saturate(200%)' : undefined,
-              WebkitBackdropFilter: isExpanded ? 'blur(36px) saturate(200%)' : undefined,
-            }}
-          />
-
-          {/* Thin Progress bar at top of mini player for Mobile */}
-          {!isExpanded && (
-            <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-white/10 rounded-t-2xl md:hidden overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-amber-500 via-gold to-yellow-200 transition-all duration-100 shadow-[0_0_10px_rgba(244,224,89,0.9)]"
-                style={{ width: `${progress * 100}%` }}
+            initial={{ opacity: 0, y: 50 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 50 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-0 z-[120] bg-[#0A0A0A] overflow-y-auto overflow-x-hidden flex flex-col justify-between"
+          >
+            {/* Ambient Blurred Background Glow Layer from Artwork */}
+            <div className="fixed inset-0 pointer-events-none overflow-hidden -z-10">
+              <img
+                src={getMediaUrl(currentTrack.cover, 200) || getMediaUrl('/mix-placeholder.jpg')}
+                alt=""
+                onError={mixImageFallback}
+                className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[140%] h-[75%] object-cover blur-[100px] opacity-25 scale-125"
               />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/85 to-[#0A0A0A]" />
             </div>
-          )}
 
-          {/* Top highlight gradient on desktop */}
-          {!isExpanded && (
-            <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-gold/15 to-transparent hidden md:block" />
-          )}
-
-          {/* ─── Compact / Mini Player Layout ─── */}
-          {!isExpanded && (
-            <div className="relative flex items-center h-full px-4 md:px-6 max-w-container mx-auto">
-              {/* Left Column: Cover + Title */}
-              <div
-                className="flex items-center gap-3 flex-1 md:flex-initial md:w-[30%] min-w-0 cursor-pointer md:cursor-default"
-                onClick={() => {
-                  if (window.innerWidth < 768) setIsExpanded(true);
-                }}
-              >
-                <div className="relative group flex-shrink-0">
-                  <img
-                    src={currentTrack.cover || '/placeholder.jpg'}
-                    alt={currentTrack.title}
-                    className="w-10 h-10 md:w-14 md:h-14 rounded-lg md:rounded-xl object-cover shadow-md"
-                  />
-                  {isPlaying && (
-                    <div className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-green rounded-full border-2 border-black" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs md:text-sm font-semibold text-white truncate leading-tight">
-                    {currentTrack.title}
-                  </p>
-                  <p className="text-[10px] md:text-xs text-gold/80 truncate mt-0.5">{currentTrack.dj}</p>
-                </div>
+            {/* Inner Content Container */}
+            <div className="min-h-full flex flex-col justify-between pt-[max(env(safe-area-inset-top,16px),16px)] pb-[max(env(safe-area-inset-bottom,20px),20px)] px-5 sm:px-7 max-w-md mx-auto w-full">
+              
+              {/* TOP NAVIGATION BAR */}
+              <div className="flex items-center justify-between w-full py-1">
+                {/* Collapse / Down Button */}
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleLike();
-                  }}
-                  className="btn-press p-1.5 rounded-full hover:bg-white/5 transition-colors flex-shrink-0 ml-1 hidden md:block"
+                  onClick={() => setIsExpanded(false)}
+                  aria-label="Collapse Player"
+                  className="w-10 h-10 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 hover:text-white active:scale-90 transition-all shadow-md"
                 >
-                  <Heart
-                    size={14}
-                    className={liked ? 'text-red fill-red' : 'text-white/30 hover:text-white/60'}
-                  />
+                  <ChevronDown size={22} />
                 </button>
+
+                {/* Right Quick Controls: Cast & More */}
+                <div className="flex items-center gap-2.5">
+                  <button
+                    onClick={handleCast}
+                    aria-label="Cast Audio"
+                    className="w-10 h-10 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/10 flex items-center justify-center text-white/80 hover:text-white active:scale-90 transition-all shadow-md"
+                  >
+                    <Cast size={18} />
+                  </button>
+                  <button
+                    onClick={() => setShowMoreMenu(true)}
+                    aria-label="More Options"
+                    className="w-10 h-10 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/10 flex items-center justify-center text-white/80 hover:text-white active:scale-90 transition-all shadow-md"
+                  >
+                    <MoreVertical size={18} />
+                  </button>
+                </div>
               </div>
 
-              {/* Center Column: Playback Controls (Desktop only) */}
-              <div className="hidden md:flex flex-col items-center flex-1 px-6 min-w-0">
-                {embed ? (
-                  <iframe
-                    src={getNormalizedEmbedUrl(currentTrack.audioUrl)}
-                    title={`${currentTrack.title} player`}
-                    width="100%"
-                    height="68"
-                    scrolling="no"
-                    frameBorder="0"
-                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                    className="rounded-xl max-w-md bg-black/40 border border-white/10"
+              {/* CENTERPIECE ARTWORK CARD */}
+              <div className="flex items-center justify-center my-auto py-2 sm:py-3 px-1">
+                <div className="relative w-full aspect-square max-w-[270px] sm:max-w-[330px] max-h-[36dvh] rounded-[26px] sm:rounded-[32px] overflow-hidden shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9),0_0_35px_rgba(255,245,89,0.12)] border border-white/[0.14] bg-[#141416]">
+                  <img
+                    src={getMediaUrl(currentTrack.cover, 600) || getMediaUrl('/mix-placeholder.jpg')}
+                    alt={currentTrack.title}
+                    onError={mixImageFallback}
+                    className="w-full h-full object-cover select-none"
                   />
-                ) : (
-                  <div className="w-full max-w-lg flex flex-col items-center gap-1.5">
-                    <div className="flex items-center gap-5">
-                      <button
-                        onClick={() => setIsShuffled(!isShuffled)}
-                        className={`btn-press p-1 transition-colors ${isShuffled ? 'text-gold' : 'text-white/25 hover:text-white/50'}`}
-                        title="Shuffle"
-                      >
-                        <Shuffle size={14} />
-                      </button>
-                      <button
-                        onClick={prev}
-                        disabled={queue.length <= 1}
-                        className="btn-press p-1 text-white/40 hover:text-white/80 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-                        title="Previous"
-                      >
-                        <SkipBack size={16} />
-                      </button>
+                </div>
+              </div>
+
+              {/* TRACK INFO & RIGHT QUICK ACTIONS ROW (Like & Share only — Download lives exclusively in bottom bar) */}
+              <div className="flex items-start justify-between gap-3 px-0.5 mt-1.5">
+                {/* Left: Title, DJ Name, Genre Pill */}
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight leading-snug truncate">
+                    {currentTrack.title}
+                  </h1>
+                  <Link
+                    to={currentTrack.djUsername || currentTrack.djId ? `/dj/${currentTrack.djUsername || currentTrack.djId}` : '#'}
+                    onClick={() => setIsExpanded(false)}
+                    className="text-base font-semibold text-[#f4e059] block truncate hover:underline mt-0.5"
+                  >
+                    {currentTrack.dj}
+                  </Link>
+                  <div className="mt-2.5 flex items-center gap-2 flex-wrap">
+                    <span className="inline-block px-3.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-[0.625rem] font-bold tracking-widest text-white/85 uppercase">
+                      {currentTrack.genre || 'Salone Mix'}
+                    </span>
+                    {playbackStatus === 'error' && errorMessage && (
                       <button
                         type="button"
-                        id="player-play-pause-btn"
-                        data-testid="player-play-pause-btn"
-                        aria-label={isPlaying ? 'Pause' : 'Play'}
-                        onClick={togglePlayHandler}
-                        className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-gold flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shadow-[0_0_12px_rgba(244,224,89,0.3)]"
+                        onClick={() => play()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/15 border border-red-400/30 text-[0.6875rem] font-medium text-red-200 hover:bg-red-500/25 active:scale-95 transition-all"
                       >
-                        {isPlaying ? (
-                          <Pause size={14} className="text-black" />
-                        ) : (
-                          <Play size={14} className="text-black ml-0.5" />
-                        )}
+                        <RotateCcw size={11} />
+                        <span>Retry stream</span>
                       </button>
-                      <button
-                        onClick={next}
-                        disabled={queue.length <= 1}
-                        className="btn-press p-1 text-white/40 hover:text-white/80 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-                        title="Next"
-                      >
-                        <SkipForward size={16} />
-                      </button>
-                      <button
-                        onClick={() => setIsRepeating(!isRepeating)}
-                        className={`btn-press p-1 transition-colors ${isRepeating ? 'text-gold' : 'text-white/25 hover:text-white/50'}`}
-                        title="Repeat"
-                      >
-                        <Repeat size={14} />
-                      </button>
-                    </div>
-
-                    <div className="w-full">
-                      <ModernProgressBar
-                        progress={progress}
-                        onSeek={handleSeek}
-                        currentTime={currentTime}
-                        duration={currentTrack.duration}
-                      />
-                    </div>
-                    {audioError && (
-                      <p className="text-[10px] text-red/80 leading-none">{audioError}</p>
                     )}
                   </div>
-                )}
+                </div>
+
+                {/* Right: 2 Clean Circular Actions (Like & Share) */}
+                <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+                  {/* Like Button */}
+                  <button
+                    onClick={handleLike}
+                    aria-label={isLiked ? 'Unlike' : 'Like'}
+                    className={cn(
+                      'w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-90',
+                      isLiked
+                        ? 'bg-[#f4e059]/15 border-[#f4e059]/40 shadow-[0_0_16px_rgba(244,224,89,0.45)]'
+                        : 'bg-white/[0.06] border-white/10 hover:bg-white/10 text-white/75'
+                    )}
+                  >
+                    <Heart
+                      size={19}
+                      className={isLiked ? 'text-[#f4e059] fill-[#f4e059]' : 'text-white/75'}
+                    />
+                  </button>
+
+                  {/* Share Button */}
+                  <button
+                    onClick={handleShare}
+                    aria-label="Share Mix"
+                    className="w-10 h-10 rounded-full bg-white/[0.06] border border-white/10 hover:bg-white/10 flex items-center justify-center text-white/75 hover:text-white transition-all active:scale-90"
+                  >
+                    <Share2 size={18} />
+                  </button>
+                </div>
               </div>
 
-              {/* Right Column: Audio Actions */}
-              <div className="flex items-center gap-1 md:gap-3 flex-shrink-0 justify-end md:w-[30%]">
-                {/* Mobile-only Play/Pause button */}
-                <button
-                  onClick={togglePlayHandler}
-                  className="w-9 h-9 rounded-full bg-gold flex md:hidden items-center justify-center active:scale-90 transition-transform mr-1"
-                >
-                  {isPlaying ? (
-                    <Pause size={14} className="text-black" />
-                  ) : (
-                    <Play size={14} className="text-black ml-0.5" />
-                  )}
-                </button>
-
-                {/* Volume slider */}
-                <div className="hidden sm:flex items-center gap-2 group mr-2">
-                  <button
-                    onClick={toggleMute}
-                    className="btn-press p-1.5 text-white/30 hover:text-white/60 transition-colors"
-                  >
-                    {isMuted || volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                  </button>
-                  <div className="relative w-16 h-1 bg-white/10 rounded-full overflow-hidden group-hover:bg-white/15 transition-colors">
-                    <div
-                      className="absolute top-0 left-0 h-full bg-gold rounded-full transition-all"
-                      style={{ width: `${isMuted ? 0 : volume * 100}%` }}
-                    />
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={isMuted ? 0 : volume}
-                      onChange={(e) => setVolume(parseFloat(e.target.value))}
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                {currentTrack && (
-                  <ShareButton
-                    url={getMixShareUrl(currentTrack as any)}
-                    title={`${currentTrack.title} by ${currentTrack.dj} — Deck Salone`}
-                    description={`Listen to ${currentTrack.title} on Deck Salone.`}
-                    size="sm"
-                    menuPosition="top"
-                    preview={{
-                      type: 'mix',
-                      coverImage: currentTrack.cover ? getMediaUrl(currentTrack.cover) : undefined,
-                      title: currentTrack.title,
-                      djName: currentTrack.dj,
-                      djAvatar: currentTrack.djAvatar ? getMediaUrl(currentTrack.djAvatar) : undefined,
-                      artist: currentTrack.dj,
-                      genre: currentTrack.genre,
-                      plays: currentTrack.plays,
-                      duration: currentTrack.duration,
-                    }}
-                  />
-                )}
-                <button
-                  onClick={() => setIsExpanded(true)}
-                  className="btn-press p-1.5 text-white/30 hover:text-white/60 transition-colors hidden md:block"
-                  title="Expand"
-                >
-                  <Maximize2 size={15} />
-                </button>
-                <button
-                  onClick={close}
-                  className="btn-press p-1.5 text-white/30 hover:text-red transition-colors"
-                  title="Close"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ─── Expanded Mode Overlay (Web & Mobile) ─── */}
-          <AnimatePresence>
-            {isExpanded && (
-              <motion.div
-                initial={{ opacity: 0, y: 30 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 30 }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                className="h-full flex flex-col justify-between pt-[calc(env(safe-area-inset-top,0px)+1.75rem)] pb-6 px-6 md:p-12 relative max-w-xl md:max-w-2xl mx-auto z-[110]"
-              >
-                {/* Ambient liquid glow layer */}
-                <div className="absolute inset-0 pointer-events-none overflow-hidden -z-10">
-                  <div
-                    className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] rounded-full blur-[90px] opacity-25"
-                    style={{ background: 'radial-gradient(circle, #f4e059 0%, #ceb100 45%, transparent 75%)' }}
-                  />
-                </div>
-
-                {/* Header Row — Clearance for phone status bar */}
-                <div className="flex items-center justify-between pt-1">
-                  <button
-                    onClick={() => setIsExpanded(false)}
-                    aria-label="Minimize Player"
-                    className="p-2.5 text-white/70 hover:text-white liquid-glass rounded-full transition-all active:scale-95 shadow-md"
-                  >
-                    <ChevronDown size={22} />
-                  </button>
-                  <p className="text-[10px] font-extrabold text-gold uppercase tracking-[0.35em] liquid-glass-pill px-4 py-1.5 rounded-full">
-                    Now Playing
-                  </p>
-                  <button
-                    onClick={close}
-                    aria-label="Close Player"
-                    className="p-2.5 text-white/70 hover:text-red hover:border-red-500/30 liquid-glass rounded-full transition-all active:scale-95 shadow-md"
-                  >
-                    <X size={20} />
-                  </button>
-                </div>
-
-                {/* Track Album Art / CD Spinner with Liquid Glass Rim */}
-                <div className="flex flex-col items-center justify-center my-6">
-                  <motion.div
-                    className="w-56 h-56 sm:w-72 sm:h-72 rounded-full overflow-hidden shadow-[0_0_70px_rgba(244,224,89,0.22),inset_0_2px_3px_rgba(255,255,255,0.45)] border-4 border-gold/35 relative"
-                    animate={isPlaying ? { rotate: 360 } : {}}
-                    transition={isPlaying ? { duration: 18, repeat: Infinity, ease: 'linear' } : {}}
-                  >
-                    <img
-                      src={currentTrack.cover || '/placeholder.jpg'}
-                      alt={currentTrack.title}
-                      className="w-full h-full object-cover select-none"
-                    />
-                    {/* Vinyl Center Hole */}
-                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black border border-white/20 shadow-inner" />
-                  </motion.div>
-                </div>
-
-                {/* Track Details */}
-                <div className="text-center">
-                  <h3 className="font-display text-2xl md:text-3xl font-bold text-white uppercase tracking-tight line-clamp-1">
-                    {currentTrack.title}
-                  </h3>
-                  <p className="text-gold font-semibold text-sm md:text-base mt-1.5">{currentTrack.dj}</p>
-                  <span className="inline-block mt-3 px-3 py-1 rounded-full border border-white/10 bg-white/[0.03] text-[10px] text-text-secondary uppercase tracking-widest">
-                    {currentTrack.genre || 'Salone Mix'}
-                  </span>
-                </div>
-
-                {/* Embedded Players fallback */}
-                {embed ? (
+              {/* EMBEDDED IFRAME OR WAVEFORM & CONTROLS */}
+              {embed ? (
+                <div className="mt-4">
                   <iframe
                     src={getNormalizedEmbedUrl(currentTrack.audioUrl)}
                     title={`${currentTrack.title} player`}
                     width="100%"
-                    height="200"
+                    height="180"
                     scrolling="no"
                     frameBorder="0"
-                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                    className="w-full mt-6 rounded-2xl border border-white/10 bg-black/40 shadow-2xl"
+                    allow="autoplay; clipboard-write; encrypted-media; fullscreen"
+                    className="w-full rounded-2xl border border-white/10 bg-black/40 shadow-2xl"
                   />
-                ) : (
-                  <div className="flex flex-col gap-4 mt-6">
-                    {/* Audio Waveform */}
-                    <ExpandedWaveform
-                      isPlaying={isPlaying}
-                      progress={progress}
-                      onSeek={handleSeek}
-                    />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5 mt-4">
+                  {/* WAVEFORM VISUALIZER */}
+                  <ExpandedWaveform
+                    isPlaying={isPlaying}
+                    progress={progress}
+                    onSeek={handleSeek}
+                  />
 
-                    {/* Timeline Tracker */}
-                    <div className="flex items-center justify-between text-xs font-mono text-white/30 px-1">
-                      <span>{formatTime(currentTime)}</span>
-                      <span>{formatTime(currentTrack.duration)}</span>
-                    </div>
-
-                    {/* Controls Row in Liquid Glass Capsule */}
-                    <div className="flex items-center justify-between px-6 py-2.5 mt-3 liquid-glass-dock rounded-3xl">
-                      <button
-                        onClick={() => setIsShuffled(!isShuffled)}
-                        className={`btn-press p-2 transition-colors ${isShuffled ? 'text-gold' : 'text-white/40 hover:text-white/80'}`}
-                        aria-label="Shuffle"
-                      >
-                        <Shuffle size={18} />
-                      </button>
-
-                      <div className="flex items-center gap-6">
-                        <button
-                          onClick={prev}
-                          disabled={queue.length <= 1}
-                          className="p-2 text-white/60 hover:text-white active:scale-90 transition-all disabled:opacity-30 disabled:pointer-events-none"
-                          aria-label="Previous Track"
-                        >
-                          <SkipBack size={26} />
-                        </button>
-                        <button
-                          onClick={togglePlayHandler}
-                          className="w-14 h-14 rounded-full bg-gold flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(244,224,89,0.5),inset_0_1.5px_1px_rgba(255,255,255,0.7)]"
-                          aria-label={isPlaying ? 'Pause' : 'Play'}
-                        >
-                          {isPlaying ? (
-                            <Pause size={24} className="text-black" />
-                          ) : (
-                            <Play size={24} className="text-black ml-1" />
-                          )}
-                        </button>
-                        <button
-                          onClick={next}
-                          disabled={queue.length <= 1}
-                          className="p-2 text-white/60 hover:text-white active:scale-90 transition-all disabled:opacity-30 disabled:pointer-events-none"
-                          aria-label="Next Track"
-                        >
-                          <SkipForward size={26} />
-                        </button>
-                      </div>
-
-                      <button
-                        onClick={() => setIsRepeating(!isRepeating)}
-                        className={`btn-press p-2 transition-colors ${isRepeating ? 'text-gold' : 'text-white/40 hover:text-white/80'}`}
-                        aria-label="Repeat"
-                      >
-                        <Repeat size={18} />
-                      </button>
-                    </div>
+                  {/* TIMESTAMPS ROW */}
+                  <div className="flex items-center justify-between text-xs font-mono text-white/60 px-0.5">
+                    <span className="text-white font-medium">{formatTime(currentTime)}</span>
+                    <span>{formatTime(effectiveDuration)}</span>
                   </div>
-                )}
 
-                {/* Volume bar */}
-                {!embed && (
-                  <div className="flex items-center gap-3 mt-6 px-4">
+                  {/* MAIN PLAYBACK CONTROLS (Shuffle, Prev, Play/Pause, Next, Repeat) */}
+                  <div className="flex items-center justify-between px-1 pt-2 pb-1">
+                    {/* Shuffle */}
+                    <button
+                      onClick={handleToggleShuffle}
+                      className={cn(
+                        'relative w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-90',
+                        shuffle
+                          ? 'text-[#f4e059] bg-[#f4e059]/10'
+                          : 'text-white/45 hover:text-white/85'
+                      )}
+                      aria-label={shuffle ? 'Disable Shuffle' : 'Enable Shuffle'}
+                      aria-pressed={shuffle}
+                    >
+                      <Shuffle size={20} />
+                      {shuffle && (
+                        <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#f4e059]" />
+                      )}
+                    </button>
+
+                    {/* Previous */}
+                    <button
+                      onClick={handlePrev}
+                      disabled={!canPrev}
+                      className="w-12 h-12 rounded-full flex items-center justify-center text-white active:scale-90 transition-all hover:bg-white/[0.06] disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                      aria-label="Previous Track"
+                    >
+                      <SkipBack size={26} className="fill-current" />
+                    </button>
+
+                    {/* Big Prominent Play / Pause Button with Golden Glow */}
+                    <button
+                      onClick={togglePlayHandler}
+                      aria-label={isPlaying ? 'Pause' : 'Play'}
+                      className="w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full bg-[#f4e059] flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-[0_0_35px_rgba(244,224,89,0.65),0_4px_20px_rgba(0,0,0,0.6)] text-black"
+                    >
+                      {isBusyLoading ? (
+                        <Loader2 size={28} className="animate-spin text-black" />
+                      ) : isPlaying ? (
+                        <Pause size={28} className="fill-black text-black" />
+                      ) : (
+                        <Play size={28} className="fill-black text-black ml-1" />
+                      )}
+                    </button>
+
+                    {/* Next */}
+                    <button
+                      onClick={handleNext}
+                      disabled={!canNext}
+                      className="w-12 h-12 rounded-full flex items-center justify-center text-white active:scale-90 transition-all hover:bg-white/[0.06] disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                      aria-label="Next Track"
+                    >
+                      <SkipForward size={26} className="fill-current" />
+                    </button>
+
+                    {/* Repeat */}
+                    <button
+                      onClick={handleCycleRepeat}
+                      className={cn(
+                        'relative w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-90',
+                        repeatMode !== 'off'
+                          ? 'text-[#f4e059] bg-[#f4e059]/10'
+                          : 'text-white/45 hover:text-white/85'
+                      )}
+                      aria-label={
+                        repeatMode === 'one'
+                          ? 'Repeat One Active'
+                          : repeatMode === 'all'
+                          ? 'Repeat All Active'
+                          : 'Repeat Off'
+                      }
+                      aria-pressed={repeatMode !== 'off'}
+                    >
+                      {repeatMode === 'one' ? <Repeat1 size={20} /> : <Repeat size={20} />}
+                      {repeatMode !== 'off' && (
+                        <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#f4e059]" />
+                      )}
+                    </button>
+                  </div>
+
+                  {/* VOLUME SLIDER ROW */}
+                  <div className="flex items-center gap-3 px-1 mt-0.5">
                     <button
                       onClick={toggleMute}
-                      className="btn-press p-2 text-white/30 hover:text-white/60 transition-colors flex-shrink-0"
+                      className="text-white/50 hover:text-white transition-colors"
+                      aria-label={isMuted ? 'Unmute' : 'Mute'}
                     >
-                      {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                      <Volume1 size={17} />
                     </button>
-                    {/* Direct touch/click volume bar optimized for iOS & desktop */}
+
                     <div
                       className="relative flex-1 h-8 flex items-center cursor-pointer select-none touch-none"
                       onMouseDown={(e) => {
@@ -1025,75 +1099,554 @@ export default function MixPlayer() {
                         }
                       }}
                     >
-                      {/* Background track */}
-                      <div className="w-full h-1.5 bg-white/10 rounded-full relative overflow-hidden">
+                      {/* Background Track */}
+                      <div className="w-full h-1 bg-white/20 rounded-full relative overflow-hidden">
                         <div
-                          className="h-full bg-gold rounded-full transition-all duration-75"
+                          className="h-full bg-[#f4e059] rounded-full transition-all duration-75"
                           style={{ width: `${isMuted ? 0 : volume * 100}%` }}
                         />
                       </div>
-                      {/* Drag thumb */}
+                      {/* Drag Thumb Handle */}
                       <div
-                        className="absolute top-1/2 -translate-y-1/2 w-4 h-4 bg-gold rounded-full shadow-[0_0_10px_rgba(244,224,89,0.7)] pointer-events-none transition-all duration-75"
+                        className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.6)] pointer-events-none transition-all duration-75 border border-black/10"
                         style={{
                           left: `${(isMuted ? 0 : volume) * 100}%`,
                           transform: 'translate(-50%, -50%)',
                         }}
                       />
                     </div>
+
+                    <button
+                      onClick={() => setVolume(1.0)}
+                      className="text-white/50 hover:text-white transition-colors"
+                      aria-label="Max volume"
+                    >
+                      <Volume2 size={17} />
+                    </button>
                   </div>
-                )}
-
-                {/* Action buttons footer with Liquid Glass */}
-                <div className="flex items-center justify-center gap-3 mt-6 border-t border-white/5 pt-6 flex-wrap">
-                  <button
-                    onClick={toggleLike}
-                    className={cn(
-                      'btn-press flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold uppercase tracking-wider transition-all',
-                      liked
-                        ? 'border border-red/40 text-red bg-red/10 shadow-[0_0_14px_rgba(239,68,68,0.25)]'
-                        : 'liquid-glass text-white/70 hover:text-white'
-                    )}
-                  >
-                    <Heart size={14} className={liked ? 'fill-red' : ''} />
-                    <span>{liked ? 'Liked' : 'Like'}</span>
-                  </button>
-
-                  <button
-                    onClick={() => setShowPlaylistModal(true)}
-                    className="btn-press flex items-center gap-2 px-4 py-2 rounded-full liquid-glass text-white/70 hover:text-white transition-all text-xs font-semibold uppercase tracking-wider"
-                  >
-                    <ListPlus size={14} />
-                    <span>Playlist</span>
-                  </button>
-
-                  {currentTrack && (
-                    <ShareButton
-                      url={getMixShareUrl(currentTrack as any)}
-                      title={`${currentTrack.title} by ${currentTrack.dj} — Deck Salone`}
-                      description={`Listen to ${currentTrack.title} on Deck Salone.`}
-                      size="md"
-                      menuPosition="top"
-                      preview={{
-                        type: 'mix',
-                        coverImage: currentTrack.cover ? getMediaUrl(currentTrack.cover) : undefined,
-                        title: currentTrack.title,
-                        djName: currentTrack.dj,
-                        djAvatar: currentTrack.djAvatar ? getMediaUrl(currentTrack.djAvatar) : undefined,
-                        artist: currentTrack.dj,
-                        genre: currentTrack.genre,
-                        plays: currentTrack.plays,
-                        duration: currentTrack.duration,
-                      }}
-                    />
-                  )}
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
+              )}
+
+              {/* BOTTOM UTILITY BAR (5 Uniform Icon + Label Controls: Queue, Info, Download, Timer, Speed) */}
+              <div
+                className="grid grid-cols-5 gap-1.5 sm:gap-2 w-full mt-3.5 mb-1"
+                role="toolbar"
+                aria-label="Player utilities"
+              >
+                {/* 1. Queue */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(ImpactStyle.Light);
+                    setShowQueueModal(true);
+                  }}
+                  aria-label="Queue"
+                  className={cn(
+                    'flex flex-col items-center justify-center min-h-[60px] px-1 py-2 rounded-2xl border transition-all active:scale-95',
+                    showQueueModal
+                      ? 'bg-[#f4e059]/12 border-[#f4e059]/40 text-[#f4e059]'
+                      : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08] text-white/80 hover:text-white'
+                  )}
+                >
+                  <ListMusic size={19} strokeWidth={2} />
+                  <span className="text-[0.6875rem] font-medium leading-none mt-1.5 truncate max-w-full">
+                    Queue
+                  </span>
+                </button>
+
+                {/* 2. Info */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(ImpactStyle.Light);
+                    setShowInfoModal(true);
+                  }}
+                  aria-label="Mix Info"
+                  className={cn(
+                    'flex flex-col items-center justify-center min-h-[60px] px-1 py-2 rounded-2xl border transition-all active:scale-95',
+                    showInfoModal
+                      ? 'bg-[#f4e059]/12 border-[#f4e059]/40 text-[#f4e059]'
+                      : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08] text-white/80 hover:text-white'
+                  )}
+                >
+                  <Info size={19} strokeWidth={2} />
+                  <span className="text-[0.6875rem] font-medium leading-none mt-1.5 truncate max-w-full">
+                    Info
+                  </span>
+                </button>
+
+                {/* 3. Download (Sole Download Control in Player) */}
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  disabled={downloading || embed}
+                  aria-label="Download Mix"
+                  className={cn(
+                    'flex flex-col items-center justify-center min-h-[60px] px-1 py-2 rounded-2xl border transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed',
+                    downloading
+                      ? 'bg-[#f4e059]/12 border-[#f4e059]/40 text-[#f4e059]'
+                      : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08] text-white/80 hover:text-white'
+                  )}
+                >
+                  {downloading ? (
+                    <Loader2 size={19} strokeWidth={2} className="animate-spin" />
+                  ) : (
+                    <Download size={19} strokeWidth={2} />
+                  )}
+                  <span className="text-[0.6875rem] font-medium leading-none mt-1.5 truncate max-w-full">
+                    {downloading ? 'Saving' : 'Download'}
+                  </span>
+                </button>
+
+                {/* 4. Timer */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(ImpactStyle.Light);
+                    setShowTimerModal(true);
+                  }}
+                  aria-label="Sleep Timer"
+                  className={cn(
+                    'flex flex-col items-center justify-center min-h-[60px] px-1 py-2 rounded-2xl border transition-all active:scale-95',
+                    sleepTimerRemaining !== null || sleepTimerMinutes === 'end'
+                      ? 'bg-[#f4e059]/12 border-[#f4e059]/40 text-[#f4e059]'
+                      : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08] text-white/80 hover:text-white'
+                  )}
+                >
+                  <Clock size={19} strokeWidth={2} />
+                  <span className="text-[0.6875rem] font-medium leading-none mt-1.5 truncate max-w-full">
+                    {sleepTimerRemaining !== null
+                      ? `${Math.ceil(sleepTimerRemaining / 60)}m`
+                      : sleepTimerMinutes === 'end'
+                      ? 'End'
+                      : 'Timer'}
+                  </span>
+                </button>
+
+                {/* 5. Speed */}
+                <button
+                  type="button"
+                  onClick={cyclePlaybackSpeed}
+                  disabled={embed}
+                  aria-label={`Playback Speed ${playbackRate}x`}
+                  className={cn(
+                    'flex flex-col items-center justify-center min-h-[60px] px-1 py-2 rounded-2xl border transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed',
+                    playbackRate !== 1
+                      ? 'bg-[#f4e059]/12 border-[#f4e059]/40 text-[#f4e059]'
+                      : 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08] text-white/80 hover:text-white'
+                  )}
+                >
+                  <Gauge size={19} strokeWidth={2} />
+                  <span className="text-[0.6875rem] font-medium leading-none mt-1.5 truncate max-w-full">
+                    {playbackRate === 1 ? 'Speed' : `${playbackRate}x`}
+                  </span>
+                </button>
+              </div>
+
+            </div>
+          </motion.div>
+        )}
       </AnimatePresence>
 
+      {/* ─── QUEUE DRAWER MODAL ─── */}
+      <AnimatePresence>
+        {showQueueModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center"
+            onClick={() => setShowQueueModal(false)}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-lg bg-[#141416] border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] overflow-y-auto overscroll-contain flex flex-col shadow-2xl"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2">
+                  <ListMusic className="w-5 h-5 text-[#f4e059]" />
+                  <h3 className="font-bold text-base text-white">Up Next ({queue.length})</h3>
+                </div>
+                <button
+                  onClick={() => setShowQueueModal(false)}
+                  className="p-1.5 rounded-full hover:bg-white/10 text-white/60 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto divide-y divide-white/[0.04] py-2 space-y-1">
+                {queue.map((item, idx) => {
+                  const isCurrent = item.id === currentTrack.id;
+                  return (
+                    <div
+                      key={`${item.id}-${idx}`}
+                      onClick={() => {
+                        play(item);
+                        triggerHaptic(ImpactStyle.Light);
+                      }}
+                      className={cn(
+                        'flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-colors',
+                        isCurrent
+                          ? 'bg-[#f4e059]/10 border border-[#f4e059]/30'
+                          : 'hover:bg-white/[0.04]'
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={getMediaUrl(item.cover, 200) || getMediaUrl('/mix-placeholder.jpg')}
+                          alt={item.title}
+                          onError={mixImageFallback}
+                          className="w-10 h-10 rounded-lg object-cover"
+                        />
+                        <div className="min-w-0">
+                          <p className={cn('text-xs font-semibold truncate', isCurrent ? 'text-[#f4e059]' : 'text-white')}>
+                            {item.title}
+                          </p>
+                          <p className="text-[0.6875rem] text-white/50 truncate">{item.dj}</p>
+                        </div>
+                      </div>
+                      {isCurrent && (
+                        <span className="text-[0.625rem] font-bold uppercase tracking-wider text-[#f4e059] px-2 py-0.5 rounded-full bg-[#f4e059]/10 border border-[#f4e059]/20">
+                          Playing
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {queue.length > 1 && (
+                <div className="pt-3 border-t border-white/10 flex justify-end">
+                  <button
+                    onClick={() => {
+                      setQueue([currentTrack]);
+                      toast.info('Queue cleared');
+                    }}
+                    className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 font-medium py-1 px-2 rounded-lg hover:bg-red-500/10"
+                  >
+                    <Trash2 size={13} />
+                    <span>Clear Queue</span>
+                  </button>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ─── INFO MODAL ─── */}
+      <AnimatePresence>
+        {showInfoModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setShowInfoModal(false)}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-[#141416] border border-white/10 rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] overflow-y-auto overscroll-contain shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2">
+                  <Info className="w-5 h-5 text-[#f4e059]" />
+                  <h3 className="font-bold text-base text-white">Track Information</h3>
+                </div>
+                <button
+                  onClick={() => setShowInfoModal(false)}
+                  className="p-1.5 rounded-full hover:bg-white/10 text-white/60 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-4">
+                <img
+                  src={getMediaUrl(currentTrack.cover, 200) || getMediaUrl('/mix-placeholder.jpg')}
+                  alt={currentTrack.title}
+                  onError={mixImageFallback}
+                  className="w-16 h-16 rounded-2xl object-cover border border-white/10"
+                />
+                <div className="min-w-0">
+                  <h4 className="font-bold text-white text-base truncate">{currentTrack.title}</h4>
+                  <p className="text-sm font-semibold text-[#f4e059]">{currentTrack.dj}</p>
+                  <span className="inline-block mt-1 text-[0.625rem] text-white/60 uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10">
+                    {currentTrack.genre || 'Salone Mix'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/[0.06]">
+                  <p className="text-[0.625rem] uppercase font-bold text-white/50 tracking-wider">Duration</p>
+                  <p className="text-sm font-mono font-bold text-white mt-0.5">{formatTime(currentTrack.duration)}</p>
+                </div>
+                <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/[0.06]">
+                  <p className="text-[0.625rem] uppercase font-bold text-white/50 tracking-wider">Audio Quality</p>
+                  <p className="text-sm font-bold text-[#f4e059] mt-0.5">320 kbps High Def</p>
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-col gap-2">
+                <button
+                  onClick={() => {
+                    setShowInfoModal(false);
+                    setIsExpanded(false);
+                    if (currentTrack.djUsername || currentTrack.djId) {
+                      navigate(`/dj/${currentTrack.djUsername || currentTrack.djId}`);
+                    }
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all border border-white/10"
+                >
+                  <User size={15} />
+                  <span>View DJ Profile ({currentTrack.dj})</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setShowInfoModal(false);
+                    setIsExpanded(false);
+                    navigate(`${getMixUrl(currentTrack as any)}`);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#f4e059] text-black text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-[0_0_15px_rgba(244,224,89,0.3)]"
+                >
+                  <ExternalLink size={15} />
+                  <span>View Full Mix Page & Comments</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ─── SLEEP TIMER MODAL ─── */}
+      <AnimatePresence>
+        {showTimerModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setShowTimerModal(false)}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-[#141416] border border-white/10 rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] overflow-y-auto overscroll-contain shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2">
+                  <Clock className="w-5 h-5 text-[#f4e059]" />
+                  <h3 className="font-bold text-base text-white">Sleep Timer</h3>
+                </div>
+                <button
+                  onClick={() => setShowTimerModal(false)}
+                  className="p-1.5 rounded-full hover:bg-white/10 text-white/60 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                {[
+                  { id: null, label: 'Off' },
+                  { id: 15, label: '15 Minutes' },
+                  { id: 30, label: '30 Minutes' },
+                  { id: 45, label: '45 Minutes' },
+                  { id: 60, label: '60 Minutes' },
+                  { id: 'end', label: 'End of this track' },
+                ].map((opt) => {
+                  const isSelected = sleepTimerMinutes === opt.id;
+                  return (
+                    <button
+                      key={String(opt.id)}
+                      onClick={() => handleSelectTimer(opt.id as any)}
+                      className={cn(
+                        'w-full flex items-center justify-between p-3 rounded-2xl transition-all text-xs font-semibold',
+                        isSelected
+                          ? 'bg-[#f4e059]/15 border border-[#f4e059]/40 text-[#f4e059]'
+                          : 'bg-white/[0.03] border border-white/[0.05] text-white/80 hover:bg-white/[0.06]'
+                      )}
+                    >
+                      <span>{opt.label}</span>
+                      {isSelected && <Check size={16} className="text-[#f4e059]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ─── CAST / AIRPLAY MODAL ─── */}
+      <AnimatePresence>
+        {showCastModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setShowCastModal(false)}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-[#141416] border border-white/10 rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] overflow-y-auto overscroll-contain shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2">
+                  <Cast className="w-5 h-5 text-[#f4e059]" />
+                  <h3 className="font-bold text-base text-white">Cast & Audio Output</h3>
+                </div>
+                <button
+                  onClick={() => setShowCastModal(false)}
+                  className="p-1.5 rounded-full hover:bg-white/10 text-white/60 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <p className="text-xs text-white/70 leading-relaxed">
+                Connect Deck Salone audio to your smart speakers, TV, or Bluetooth devices:
+              </p>
+
+              <div className="space-y-2">
+                <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/[0.06]">
+                  <p className="text-xs font-bold text-white">AirPlay & Bluetooth (iOS / Mac)</p>
+                  <p className="text-[0.6875rem] text-white/60 mt-0.5">
+                    Open your device's Control Center &rarr; Audio widget to choose AirPods, HomePod, or car audio.
+                  </p>
+                </div>
+                <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/[0.06]">
+                  <p className="text-xs font-bold text-white">Google Cast & Chromecast (Android / Chrome)</p>
+                  <p className="text-[0.6875rem] text-white/60 mt-0.5">
+                    Use your browser menu &rarr; "Cast..." to stream Deck Salone to any Google Nest or smart TV.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setShowCastModal(false)}
+                className="w-full py-2.5 rounded-xl bg-[#f4e059] text-black text-xs font-bold transition-all shadow-[0_0_15px_rgba(244,224,89,0.3)]"
+              >
+                Got It
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ─── MORE OPTIONS MENU (Bottom Sheet) ─── */}
+      <AnimatePresence>
+        {showMoreMenu && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setShowMoreMenu(false)}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-[#141416] border border-white/10 rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] overflow-y-auto overscroll-contain shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <h3 className="font-bold text-base text-white truncate max-w-[80%]">{currentTrack.title}</h3>
+                <button
+                  onClick={() => setShowMoreMenu(false)}
+                  className="p-1.5 rounded-full hover:bg-white/10 text-white/60 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowPlaylistModal(true);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] text-white text-xs font-semibold transition-all border border-white/[0.05]"
+                >
+                  <ListPlus size={18} className="text-[#f4e059]" />
+                  <span>Add to Playlist</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setIsExpanded(false);
+                    if (currentTrack.djUsername || currentTrack.djId) {
+                      navigate(`/dj/${currentTrack.djUsername || currentTrack.djId}`);
+                    }
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] text-white text-xs font-semibold transition-all border border-white/[0.05]"
+                >
+                  <User size={18} className="text-[#f4e059]" />
+                  <span>View DJ Profile ({currentTrack.dj})</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setIsExpanded(false);
+                    navigate(`${getMixUrl(currentTrack as any)}#comments`);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] text-white text-xs font-semibold transition-all border border-white/[0.05]"
+                >
+                  <MessageSquare size={18} className="text-[#f4e059]" />
+                  <span>View Comments</span>
+                </button>
+
+                <button
+                  onClick={(e) => {
+                    setShowMoreMenu(false);
+                    handleShare(e);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] text-white text-xs font-semibold transition-all border border-white/[0.05]"
+                >
+                  <Share2 size={18} className="text-[#f4e059]" />
+                  <span>Share Mix</span>
+                </button>
+
+                <button
+                  onClick={(e) => {
+                    setShowMoreMenu(false);
+                    handleDownload(e);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] text-white text-xs font-semibold transition-all border border-white/[0.05]"
+                >
+                  <Download size={18} className="text-[#f4e059]" />
+                  <span>Download Audio</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ─── ADD TO PLAYLIST MODAL ─── */}
       <AddToPlaylistModal
         isOpen={showPlaylistModal}
         onClose={() => setShowPlaylistModal(false)}
@@ -1103,5 +1656,5 @@ export default function MixPlayer() {
   );
 }
 
-// Re-export MixTrack for other components (like MixHub) importing from here
+// Re-export MixTrack for other components importing from here
 export type { MixTrack } from '@/stores/playerStore';

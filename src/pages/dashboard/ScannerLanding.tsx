@@ -47,7 +47,7 @@ export default function ScannerLanding() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-[70vh] space-y-4">
+      <div className="flex flex-col items-center justify-center h-[70dvh] space-y-4">
         <Loader2 className="w-10 h-10 text-gold animate-spin" />
         <p className="text-sm font-semibold uppercase tracking-wider text-gold">Activating Camera Scanner...</p>
       </div>

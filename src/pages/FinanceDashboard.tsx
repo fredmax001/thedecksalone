@@ -46,8 +46,8 @@ import {
   Loader2,
   Eye,
   Gift,
-  Sparkles,
   ArrowUpRight,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getMediaUrl, withAuthToken } from '@/lib/api';
@@ -76,7 +76,7 @@ function StatusBadge({ status }: { status: string }) {
     refunded: 'bg-zinc-500/20 text-zinc-400 border-zinc-500/30',
   };
   return (
-    <Badge variant="outline" className={`capitalize font-semibold text-[11px] ${variants[s] || 'bg-zinc-500/20 text-zinc-300 border-zinc-500/30'}`}>
+    <Badge variant="outline" className={`capitalize font-semibold text-[0.6875rem] ${variants[s] || 'bg-zinc-500/20 text-zinc-300 border-zinc-500/30'}`}>
       {s.replace('_', ' ')}
     </Badge>
   );
@@ -195,10 +195,10 @@ export default function FinanceDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] text-text-primary flex">
+    <div className="min-h-dvh bg-[#0A0A0A] text-text-primary flex">
       {/* ─── Sidebar ─── */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-black-surface border-r border-dark-gray transform transition-transform duration-300 ${
+        className={`fixed inset-y-0 left-0 z-[140] md:z-40 w-64 bg-black-surface border-r border-dark-gray transform transition-transform duration-300 pt-[env(safe-area-inset-top,0px)] md:pt-0 ${
           sidebarOpen ? 'translate-x-0 md:relative md:translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -210,8 +210,8 @@ export default function FinanceDashboard() {
               </div>
               <div>
                 <h1 className="text-base font-bold text-white tracking-wide">Finance Admin</h1>
-                <span className="text-[10px] bg-gold/20 text-gold font-mono px-2 py-0.5 rounded border border-gold/30">
-                  💳 FINANCIAL CONSOLE
+                <span className="text-[0.625rem] bg-gold/20 text-gold font-mono px-2 py-0.5 rounded border border-gold/30">
+                  FINANCIAL CONSOLE
                 </span>
               </div>
             </div>
@@ -243,7 +243,7 @@ export default function FinanceDashboard() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-semibold truncate text-white">{user?.name || user?.email?.split('@')[0]}</p>
-                <p className="text-[10px] text-gold uppercase font-bold">Finance Admin</p>
+                <p className="text-[0.625rem] text-gold uppercase font-bold">Finance Admin</p>
               </div>
             </div>
             <button
@@ -259,13 +259,13 @@ export default function FinanceDashboard() {
 
       {/* ─── Mobile Overlay ─── */}
       {sidebarOpen && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-30 md:hidden" onClick={() => setSidebarOpen(false)} />
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[135] md:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
       {/* ─── Main View ─── */}
       <main className="flex-1 min-w-0">
         {/* Top Header */}
-        <header className="sticky top-0 z-20 bg-[#0A0A0A]/90 backdrop-blur-md border-b border-dark-gray px-4 sm:px-6 py-4 flex items-center gap-4">
+        <header className="sticky top-0 z-20 bg-[#0A0A0A]/90 backdrop-blur-md border-b border-dark-gray px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-4 flex items-center gap-4">
           <button
             onClick={() => setSidebarOpen((o) => !o)}
             className="p-2 rounded-lg text-text-secondary hover:text-gold hover:bg-white/5 transition-colors"
@@ -289,7 +289,7 @@ export default function FinanceDashboard() {
           </div>
         </header>
 
-        <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+        <div className="p-4 sm:p-6 pb-[max(6rem,calc(var(--mini-player-height,0px)+env(safe-area-inset-bottom,0px)+3rem))] max-w-7xl mx-auto space-y-6">
 
           {/* ─── OVERVIEW TAB ─── */}
           {activeTab === 'overview' && (
@@ -299,7 +299,7 @@ export default function FinanceDashboard() {
                 <Card className="bg-black-surface border-dark-gray p-5 hover:border-gold/30 transition-all">
                   <div className="flex items-start justify-between">
                     <div>
-                      <p className="text-[11px] text-text-muted font-bold uppercase tracking-wider">Estimated Revenue</p>
+                      <p className="text-[0.6875rem] text-text-muted font-bold uppercase tracking-wider">Estimated Revenue</p>
                       <p className="text-2xl font-black text-white mt-1">
                         {statsLoading ? <Loader2 className="w-5 h-5 animate-spin text-gold" /> : formatCurrency(stats?.estimatedRevenue || 0)}
                       </p>
@@ -316,7 +316,7 @@ export default function FinanceDashboard() {
                 <Card className="bg-black-surface border-dark-gray p-5 hover:border-gold/30 transition-all">
                   <div className="flex items-start justify-between">
                     <div>
-                      <p className="text-[11px] text-text-muted font-bold uppercase tracking-wider">Total Transactions</p>
+                      <p className="text-[0.6875rem] text-text-muted font-bold uppercase tracking-wider">Total Transactions</p>
                       <p className="text-2xl font-black text-white mt-1">
                         {statsLoading ? <Loader2 className="w-5 h-5 animate-spin text-gold" /> : (stats?.totalPayments || 0)}
                       </p>
@@ -333,7 +333,7 @@ export default function FinanceDashboard() {
                 <Card className="bg-black-surface border-dark-gray p-5 hover:border-gold/30 transition-all">
                   <div className="flex items-start justify-between">
                     <div>
-                      <p className="text-[11px] text-text-muted font-bold uppercase tracking-wider">Pending Approvals</p>
+                      <p className="text-[0.6875rem] text-text-muted font-bold uppercase tracking-wider">Pending Approvals</p>
                       <p className="text-2xl font-black text-amber-400 mt-1">
                         {proRequestsLoading ? <Loader2 className="w-5 h-5 animate-spin text-amber-400" /> : (proRequests?.length || 0)}
                       </p>
@@ -350,12 +350,12 @@ export default function FinanceDashboard() {
                 <Card className="bg-black-surface border-dark-gray p-5 hover:border-gold/30 transition-all">
                   <div className="flex items-start justify-between">
                     <div>
-                      <p className="text-[11px] text-text-muted font-bold uppercase tracking-wider">Paid Subscription DJs</p>
+                      <p className="text-[0.6875rem] text-text-muted font-bold uppercase tracking-wider">Paid Subscription DJs</p>
                       <p className="text-2xl font-black text-emerald-400 mt-1">
                         {proCount + legendCount}
                       </p>
-                      <p className="text-xs text-emerald-400 mt-1 font-semibold flex items-center gap-1">
-                        <Sparkles className="w-3.5 h-3.5" /> {proCount} Pro • {legendCount} Pro+
+                      <p className="text-xs text-emerald-400 mt-1 font-semibold">
+                        {proCount} Pro • {legendCount} Pro+
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -386,14 +386,14 @@ export default function FinanceDashboard() {
                             const pct = Math.min(100, Math.max(15, Math.round(((item.revenue || 0) / maxRev) * 100)));
                             return (
                               <div key={i} className="flex-1 flex flex-col items-center gap-2 group">
-                                <span className="text-[10px] font-mono text-gold opacity-0 group-hover:opacity-100 transition-opacity">
+                                <span className="text-[0.625rem] font-mono text-gold opacity-0 group-hover:opacity-100 transition-opacity">
                                   {formatCurrency(item.revenue || 0)}
                                 </span>
                                 <div
                                   className="w-full rounded-t-lg bg-gradient-to-t from-gold/30 via-gold/70 to-gold group-hover:brightness-125 transition-all shadow-[0_0_12px_rgba(244, 224, 89,0.3)]"
                                   style={{ height: `${pct}%` }}
                                 />
-                                <span className="text-[11px] font-semibold text-text-muted">{item.month}</span>
+                                <span className="text-[0.6875rem] font-semibold text-text-muted">{item.month}</span>
                               </div>
                             );
                           })}
@@ -702,14 +702,14 @@ export default function FinanceDashboard() {
 
       {/* ─── PROOF PREVIEW MODAL ─── */}
       {proofModalUrl && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" onClick={() => setProofModalUrl(null)}>
-          <div className="bg-black-surface border border-gold/30 rounded-2xl max-w-lg w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[150] flex items-center justify-center p-4" onClick={() => setProofModalUrl(null)}>
+          <div className="bg-black-surface border border-gold/30 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-dark-gray pb-3">
               <h3 className="text-sm font-bold text-white">Payment Screenshot Proof</h3>
-              <Button size="sm" variant="ghost" onClick={() => setProofModalUrl(null)} className="text-text-muted hover:text-white">✕</Button>
+              <Button size="sm" variant="ghost" onClick={() => setProofModalUrl(null)} className="text-text-muted hover:text-white p-1 h-auto"><X className="w-4 h-4" /></Button>
             </div>
             <div className="bg-black rounded-xl border border-dark-gray overflow-hidden flex items-center justify-center min-h-[250px]">
-              <img src={proofModalUrl} alt="Payment Proof" className="max-h-[70vh] w-full object-contain" />
+              <img src={proofModalUrl} alt="Payment Proof" className="max-h-[70dvh] w-full object-contain" />
             </div>
             <Button size="sm" onClick={() => window.open(proofModalUrl, '_blank')} className="w-full bg-gold/15 text-gold border border-gold/30 text-xs">
               <ArrowUpRight className="w-3.5 h-3.5 mr-1" /> Open Original Image
@@ -720,13 +720,13 @@ export default function FinanceDashboard() {
 
       {/* ─── MANUAL PLAN GRANT MODAL ─── */}
       {grantModalDjId && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" onClick={() => setGrantModalDjId(null)}>
-          <form onSubmit={handleGrantPlanSubmit} className="bg-black-surface border border-gold/30 rounded-2xl max-w-md w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[150] flex items-center justify-center p-4" onClick={() => setGrantModalDjId(null)}>
+          <form onSubmit={handleGrantPlanSubmit} className="bg-black-surface border border-gold/30 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-dark-gray pb-3">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Gift className="w-4 h-4 text-gold" /> Grant Subscription Plan
               </h3>
-              <Button size="sm" type="button" variant="ghost" onClick={() => setGrantModalDjId(null)} className="text-text-muted hover:text-white">✕</Button>
+              <Button size="sm" type="button" variant="ghost" onClick={() => setGrantModalDjId(null)} className="text-text-muted hover:text-white p-1 h-auto"><X className="w-4 h-4" /></Button>
             </div>
 
             <div className="space-y-3">

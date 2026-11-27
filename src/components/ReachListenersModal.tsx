@@ -9,7 +9,8 @@ import {
   Loader2,
   ShieldCheck,
 } from 'lucide-react';
-import api from '@/lib/api';
+import api, { getMediaUrl } from '@/lib/api';
+import { mixImageFallback } from '@/lib/utils';
 import { useAuthStore } from '@/stores/authStore';
 import { formatDate } from '@/lib/dateTime';
 import { toast } from 'sonner';
@@ -88,7 +89,7 @@ export function ReachListenersModal({
       });
 
       if (res.data.success) {
-        toast.success(`🚀 "${mix.title}" has been boosted!`, {
+        toast.success(`"${mix.title}" has been boosted!`, {
           description: `Promoted until ${formatDate(res.data.data.promotedUntil)}`,
         });
         if (onPromoted) {
@@ -106,12 +107,12 @@ export function ReachListenersModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="relative w-full max-w-lg rounded-3xl bg-[#111] border border-white/10 shadow-2xl overflow-hidden p-6 text-text-primary"
+          className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-[#111] border border-white/10 shadow-2xl p-6 text-text-primary"
         >
           {/* Ambient Glow */}
           <div className="absolute -top-24 -right-24 w-56 h-56 bg-red-600/20 rounded-full blur-3xl pointer-events-none" />
@@ -131,7 +132,7 @@ export function ReachListenersModal({
               <Rocket className="w-6 h-6 text-white" />
             </div>
             <div>
-              <span className="text-[10px] uppercase font-black tracking-widest text-red-400 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/20">
+              <span className="text-[0.625rem] uppercase font-black tracking-widest text-red-400 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/20">
                 PRO & PRO+ FEATURE
               </span>
               <h3 className="font-display text-xl font-bold uppercase tracking-tight text-white mt-1">
@@ -143,8 +144,9 @@ export function ReachListenersModal({
           {/* Mix Target Preview */}
           <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/[0.03] border border-white/[0.06] mb-5">
             <img
-              src={mix.cover}
+              src={getMediaUrl(mix.cover) || getMediaUrl('/mix-placeholder.jpg')}
               alt={mix.title}
+              onError={mixImageFallback}
               className="w-14 h-14 rounded-xl object-cover shrink-0 bg-black"
             />
             <div className="min-w-0 flex-1">
@@ -169,14 +171,14 @@ export function ReachListenersModal({
 
                 <div className="grid grid-cols-2 gap-2 text-xs pt-1">
                   <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/[0.06]">
-                    <span className="text-[10px] uppercase font-bold text-[#f4e059]">Pro Plan</span>
+                    <span className="text-[0.625rem] uppercase font-bold text-[#f4e059]">Pro Plan</span>
                     <p className="text-white font-bold font-mono mt-0.5">1,000 Points/mo</p>
-                    <p className="text-[10px] text-text-muted">Boost up to 10 mixes</p>
+                    <p className="text-[0.625rem] text-text-muted">Boost up to 10 mixes</p>
                   </div>
                   <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/[0.06]">
-                    <span className="text-[10px] uppercase font-bold text-red-400">Pro+</span>
+                    <span className="text-[0.625rem] uppercase font-bold text-red-400">Pro+</span>
                     <p className="text-white font-bold font-mono mt-0.5">10,000 Points/yr</p>
-                    <p className="text-[10px] text-text-muted">Maximum reach + VIP</p>
+                    <p className="text-[0.625rem] text-text-muted">Maximum reach + VIP</p>
                   </div>
                 </div>
               </div>
@@ -212,7 +214,7 @@ export function ReachListenersModal({
 
               {/* Package Selection */}
               <div className="space-y-2.5">
-                <label className="text-[11px] uppercase tracking-wider font-bold text-text-muted block">
+                <label className="text-[0.6875rem] uppercase tracking-wider font-bold text-text-muted block">
                   Select Boost Duration:
                 </label>
                 <div className="grid grid-cols-3 gap-2.5">
@@ -227,13 +229,13 @@ export function ReachListenersModal({
                       }`}
                     >
                       {pkg.popular && (
-                        <span className="absolute -top-2 right-2 bg-gradient-to-r from-red-500 to-orange-500 text-white font-extrabold text-[8px] px-1.5 py-0.5 rounded shadow">
+                        <span className="absolute -top-2 right-2 bg-gradient-to-r from-red-500 to-orange-500 text-white font-extrabold text-[0.5rem] px-1.5 py-0.5 rounded shadow">
                           POPULAR
                         </span>
                       )}
                       <div>
                         <div className="text-xs font-bold text-white">{pkg.label}</div>
-                        <div className="text-[10px] text-text-muted mt-1 leading-snug">{pkg.desc}</div>
+                        <div className="text-[0.625rem] text-text-muted mt-1 leading-snug">{pkg.desc}</div>
                       </div>
                       <div className="mt-3 pt-2 border-t border-white/[0.06] font-mono text-xs font-black text-[#f4e059]">
                         {pkg.points} PTS
@@ -244,7 +246,7 @@ export function ReachListenersModal({
               </div>
 
               {/* Summary & Guarantee */}
-              <div className="text-[11px] text-text-muted flex items-center gap-2 px-1">
+              <div className="text-[0.6875rem] text-text-muted flex items-center gap-2 px-1">
                 <ShieldCheck className="w-4 h-4 text-green-400 shrink-0" />
                 <span>Your mix will be promoted across all genre charts and trending carousels.</span>
               </div>

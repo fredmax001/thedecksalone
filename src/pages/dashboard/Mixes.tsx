@@ -26,8 +26,11 @@ import {
   List,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
+import { useLiveActivityStore } from '@/stores/liveActivityStore';
+import { trackOnboardingAnalyticsEvent } from '@/hooks/useOnboarding';
+import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import api from '@/lib/api';
 import { cn, imageFallback } from '@/lib/utils';
 import { Card, CardContent } from '@/components/ui/card';
@@ -127,16 +130,18 @@ function ToggleRow({
             />
           </button>
         </div>
-        <p className="text-[11px] text-text-muted mt-0.5">{description}</p>
+        <p className="text-[0.6875rem] text-text-muted mt-0.5">{description}</p>
       </div>
     </div>
   );
 }
 
 export default function Mixes() {
-  const { user } = useAuthStore();
+  const { user, fetchMe } = useAuthStore();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { isFree, openUpgradeModal } = useFeatureAccess();
+  const { upsertActivity, updateProgress, completeActivity, failActivity } = useLiveActivityStore();
   const [mixes, setMixes] = useState<Mix[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -144,17 +149,43 @@ export default function Mixes() {
   const [uploadLoading, setUploadLoading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadStatusText, setUploadStatusText] = useState<string>('');
-  const [uploadForm, setUploadForm] = useState({
-    title: '',
-    genre: '',
-    description: '',
-    mood: '',
-    energy: '',
-    isPublic: true,
-    allowPublicDownloads: false,
-    repostToDownload: false,
-    followToDownload: false,
-    audioUrl: '',
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [publishedCelebrationMix, setPublishedCelebrationMix] = useState<Mix | null>(null);
+  const [uploadForm, setUploadForm] = useState(() => {
+    try {
+      const savedDraft = localStorage.getItem('ds_mix_upload_draft');
+      if (savedDraft) {
+        const parsed = JSON.parse(savedDraft);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            title: parsed.title || '',
+            genre: parsed.genre || '',
+            description: parsed.description || '',
+            mood: parsed.mood || '',
+            energy: parsed.energy || '',
+            isPublic: parsed.isPublic !== false,
+            allowPublicDownloads: Boolean(parsed.allowPublicDownloads),
+            repostToDownload: Boolean(parsed.repostToDownload),
+            followToDownload: Boolean(parsed.followToDownload),
+            audioUrl: parsed.audioUrl || '',
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      title: '',
+      genre: '',
+      description: '',
+      mood: '',
+      energy: '',
+      isPublic: true,
+      allowPublicDownloads: false,
+      repostToDownload: false,
+      followToDownload: false,
+      audioUrl: '',
+    };
   });
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -232,30 +263,80 @@ export default function Mixes() {
       openUpgradeModal('Unlimited Mix Uploads', 'pro');
       return;
     }
+    setUploadError(null);
     setIsUploadOpen(true);
+    trackOnboardingAnalyticsEvent('dj_first_mix_upload_started', { mixCount: mixes.length });
   };
 
-  const handleUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Auto-open upload modal when routed from DJ onboarding wizard and auto-save incomplete form progress
+  useEffect(() => {
+    if (searchParams.get('onboarding') === 'upload-first-mix') {
+      setIsUploadOpen(true);
+      trackOnboardingAnalyticsEvent('dj_first_mix_upload_started', { source: 'onboarding_wizard' });
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    try {
+      if (uploadForm.title || uploadForm.description || uploadForm.genre || uploadForm.audioUrl) {
+        localStorage.setItem('ds_mix_upload_draft', JSON.stringify(uploadForm));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [uploadForm]);
+
+  const executeMixUpload = async () => {
+    setUploadError(null);
     if (audioSource === 'file' && !audioFile) {
+      setUploadError('Please select an audio file to upload.');
       toast.error('Audio file required');
       return;
     }
+    if (audioSource === 'file' && audioFile) {
+      const maxBytes = 300 * 1024 * 1024;
+      if (audioFile.size > maxBytes) {
+        const msg = 'Audio file exceeds the 300 MB maximum limit.';
+        setUploadError(msg);
+        toast.error(msg);
+        return;
+      }
+      const allowedExt = /\.(mp3|m4a|mp4|wav|ogg|aac|webm)$/i.test(audioFile.name);
+      const allowedMime = /^audio\//i.test(audioFile.type || '');
+      if (!allowedExt && !allowedMime) {
+        const msg = 'Unsupported audio file format. Allowed: MP3, M4A, WAV, AAC, OGG.';
+        setUploadError(msg);
+        toast.error(msg);
+        return;
+      }
+    }
     if (audioSource === 'url' && !uploadForm.audioUrl) {
+      setUploadError('Please provide an audio URL.');
       toast.error('Audio URL required');
       return;
     }
-    if (!uploadForm.title || !uploadForm.genre) {
+    if (!uploadForm.title.trim() || !uploadForm.genre) {
+      setUploadError('Mix title and primary genre are required.');
       toast.error('Title and genre are required');
       return;
     }
 
+    const liveId = 'mix-upload-active';
+    const isFirstPublishedMix = mixes.filter((m) => m.isPublic !== false).length === 0 && uploadForm.isPublic;
     setUploadLoading(true);
     setUploadProgress(0);
     setUploadStatusText('Preparing audio upload...');
+    upsertActivity({
+      id: liveId,
+      kind: 'mix-upload',
+      title: `Uploading "${uploadForm.title.trim()}"`,
+      detail: 'Starting upload...',
+      progress: 0,
+      status: 'active',
+    });
 
     const formData = new FormData();
-    formData.append('title', uploadForm.title);
+    formData.append('title', uploadForm.title.trim());
     formData.append('genre', uploadForm.genre);
     formData.append('category', uploadForm.genre);
     formData.append('description', uploadForm.description);
@@ -278,7 +359,7 @@ export default function Mixes() {
 
     try {
       const res = await api.post('/mixes', formData, {
-        timeout: 300000, // 5 minutes timeout for large audio files
+        timeout: 300000,
         onUploadProgress: (progressEvent) => {
           if (progressEvent.total && progressEvent.total > 0) {
             const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
@@ -286,9 +367,12 @@ export default function Mixes() {
             const totalMb = (progressEvent.total / (1024 * 1024)).toFixed(1);
             setUploadProgress(percent);
             if (percent < 99) {
-              setUploadStatusText(`Uploading audio file (${loadedMb} MB / ${totalMb} MB) — ${percent}%`);
+              const statusMsg = `Uploading audio (${loadedMb} MB / ${totalMb} MB) — ${percent}%`;
+              setUploadStatusText(statusMsg);
+              updateProgress(liveId, percent, `${loadedMb} / ${totalMb} MB`);
             } else {
-              setUploadStatusText('Processing audio & saving mix on server...');
+              setUploadStatusText('Processing audio & publishing mix...');
+              updateProgress(liveId, 99, 'Processing audio on server...');
             }
           } else {
             setUploadStatusText('Uploading audio file...');
@@ -297,9 +381,28 @@ export default function Mixes() {
       });
 
       if (res.data.success) {
-        toast.success('🎉 Mix uploaded successfully!');
-        setMixes((prev) => [res.data.data, ...prev]);
+        const createdMix = res.data.data as Mix;
+        try {
+          localStorage.removeItem('ds_mix_upload_draft');
+        } catch {}
+        completeActivity(
+          liveId,
+          createdMix.isPublic !== false ? 'Mix published and live!' : 'Mix saved as draft',
+          `/mix/${createdMix.id}`
+        );
+        toast.success(
+          createdMix.isPublic !== false
+            ? 'Mix published successfully!'
+            : 'Mix uploaded as draft!'
+        );
+        setMixes((prev) => [createdMix, ...prev]);
         setIsUploadOpen(false);
+        if (isFirstPublishedMix || !user?.djFirstMixPublishedAt) {
+          if (createdMix.isPublic !== false) {
+            setPublishedCelebrationMix(createdMix);
+            fetchMe().catch(() => {});
+          }
+        }
         setUploadForm({
           title: '',
           genre: '',
@@ -317,15 +420,26 @@ export default function Mixes() {
         setCoverUrl('');
         setAudioSource('file');
       } else {
-        toast.error(res.data.error || 'Upload failed');
+        const errMsg = res.data.error || 'Upload failed';
+        setUploadError(errMsg);
+        failActivity(liveId, errMsg, () => executeMixUpload());
+        toast.error(errMsg);
       }
     } catch (err: any) {
-      toast.error(getApiErrorMessage(err, 'Upload failed. Check your internet connection.'));
+      const errMsg = getApiErrorMessage(err, 'Upload failed. Check your connection and retry.');
+      setUploadError(errMsg);
+      failActivity(liveId, errMsg, () => executeMixUpload());
+      toast.error(errMsg);
     } finally {
       setUploadLoading(false);
       setUploadProgress(null);
       setUploadStatusText('');
     }
+  };
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeMixUpload();
   };
 
   const openEditModal = (mix: Mix) => {
@@ -854,29 +968,29 @@ export default function Mixes() {
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                           <Badge
                             className={cn(
-                              'border-0 text-[10px] px-1.5 py-0',
+                              'border-0 text-[0.625rem] px-1.5 py-0',
                               mix.isPublic ? 'bg-green/10 text-green' : 'bg-yellow-500/10 text-yellow-500'
                             )}
                           >
                             {mix.isPublic ? 'Public' : 'Draft'}
                           </Badge>
                           {mix.allowPublicDownloads && (
-                            <Badge className="border-0 text-[10px] px-1.5 py-0 bg-blue-500/10 text-blue-400">
+                            <Badge className="border-0 text-[0.625rem] px-1.5 py-0 bg-blue-500/10 text-blue-400">
                               DL
                             </Badge>
                           )}
                           {mix.repostToDownload && (
-                            <Badge className="border-0 text-[10px] px-1.5 py-0 bg-purple-500/10 text-purple-400">
+                            <Badge className="border-0 text-[0.625rem] px-1.5 py-0 bg-purple-500/10 text-purple-400">
                               Repost
                             </Badge>
                           )}
                           {mix.followToDownload && (
-                            <Badge className="border-0 text-[10px] px-1.5 py-0 bg-pink-500/10 text-pink-400">
+                            <Badge className="border-0 text-[0.625rem] px-1.5 py-0 bg-pink-500/10 text-pink-400">
                               Follow
                             </Badge>
                           )}
                           {highlightedMixIds.has(mix.id) && (
-                            <Badge className="border-0 text-[10px] px-1.5 py-0 bg-gold/10 text-gold">
+                            <Badge className="border-0 text-[0.625rem] px-1.5 py-0 bg-gold/10 text-gold">
                               <Star className="w-2.5 h-2.5 mr-0.5 fill-gold" /> Highlight
                             </Badge>
                           )}
@@ -1088,14 +1202,14 @@ export default function Mixes() {
       <AnimatePresence>
         {isUploadOpen && (
           <motion.div
-            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setIsUploadOpen(false)}
           >
             <motion.div
-              className="relative w-full max-w-lg bg-[#111111] border border-[rgba(255,255,255,0.05)] rounded-2xl p-6 max-h-[90vh] overflow-y-auto"
+              className="relative w-full max-w-lg bg-[#111111] border border-[rgba(255,255,255,0.05)] rounded-2xl p-6 max-h-[90dvh] overflow-y-auto overscroll-contain"
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 30 }}
@@ -1351,6 +1465,24 @@ export default function Mixes() {
                   />
                 </div>
 
+                {uploadError && !uploadLoading && (
+                  <Alert variant="destructive">
+                    <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0">
+                      <AlertTitle>Upload Failed — Progress Saved</AlertTitle>
+                      <AlertDescription>{uploadError}</AlertDescription>
+                      <button
+                        type="button"
+                        onClick={() => executeMixUpload()}
+                        className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFF559] text-black text-xs font-bold hover:brightness-105"
+                      >
+                        <Repeat className="w-3.5 h-3.5" />
+                        <span>Retry Upload</span>
+                      </button>
+                    </div>
+                  </Alert>
+                )}
+
                 {uploadLoading && (
                   <div className="p-4 rounded-xl bg-black border border-gold/30 space-y-2">
                     <div className="flex items-center justify-between text-xs text-text-primary">
@@ -1358,7 +1490,7 @@ export default function Mixes() {
                       <span className="font-bold text-gold">{uploadProgress !== null ? `${uploadProgress}%` : ''}</span>
                     </div>
                     <Progress value={uploadProgress ?? 0} className="h-2 bg-dark-gray text-gold" />
-                    <p className="text-[10px] text-text-muted text-center">Please do not close this window while upload completes.</p>
+                    <p className="text-[0.625rem] text-text-muted text-center">Please do not close this window while upload completes.</p>
                   </div>
                 )}
 
@@ -1384,14 +1516,14 @@ export default function Mixes() {
       <AnimatePresence>
         {isImportOpen && (
           <motion.div
-            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setIsImportOpen(false)}
           >
             <motion.div
-              className="relative w-full max-w-lg bg-[#111111] border border-[rgba(255,255,255,0.05)] rounded-2xl p-6 max-h-[90vh] overflow-y-auto"
+              className="relative w-full max-w-lg bg-[#111111] border border-[rgba(255,255,255,0.05)] rounded-2xl p-6 max-h-[90dvh] overflow-y-auto overscroll-contain"
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 30 }}
@@ -1528,14 +1660,14 @@ export default function Mixes() {
       <AnimatePresence>
         {editingMix && (
           <motion.div
-            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setEditingMix(null)}
           >
             <motion.div
-              className="relative w-full max-w-lg bg-[#111111] border border-[rgba(255,255,255,0.05)] rounded-2xl p-6 max-h-[90vh] overflow-y-auto"
+              className="relative w-full max-w-lg bg-[#111111] border border-[rgba(255,255,255,0.05)] rounded-2xl p-6 max-h-[90dvh] overflow-y-auto overscroll-contain"
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 30 }}
@@ -1794,7 +1926,7 @@ export default function Mixes() {
             <motion.div
               key="mix-share-sheet"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+              className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/80 backdrop-blur-sm"
               onClick={() => setShareMixId(null)}
             >
               <motion.div
@@ -1803,7 +1935,7 @@ export default function Mixes() {
                 exit={{ y: 40, opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                 onClick={e => e.stopPropagation()}
-                className="w-full max-w-sm bg-[#111111] border border-[rgba(255,255,255,0.1)] rounded-2xl overflow-hidden shadow-card"
+                className="w-full max-w-sm max-h-[85dvh] overflow-y-auto overscroll-contain bg-[#111111] border border-[rgba(255,255,255,0.1)] rounded-2xl shadow-card"
               >
                 {/* Mix preview card */}
                 <div className="flex items-center gap-3 p-4 border-b border-[rgba(255,255,255,0.05)]">
@@ -1816,15 +1948,15 @@ export default function Mixes() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-display text-sm font-semibold uppercase tracking-tight text-text-primary truncate">{mix.title}</p>
-                    <p className="text-[11px] text-gold mt-0.5 truncate">{djName}</p>
-                    <p className="text-[10px] text-text-muted mt-0.5">{mix.genre}</p>
+                    <p className="text-[0.6875rem] text-gold mt-0.5 truncate">{djName}</p>
+                    <p className="text-[0.625rem] text-text-muted mt-0.5">{mix.genre}</p>
                   </div>
                   <button onClick={() => setShareMixId(null)} className="p-1.5 text-text-muted hover:text-text-primary rounded-lg transition-colors">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
                 <div className="px-4 pt-3 pb-1">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-text-muted">Share via</p>
+                  <p className="text-[0.625rem] font-medium uppercase tracking-wider text-text-muted">Share via</p>
                 </div>
                 {/* Share options */}
                 {[
@@ -1832,7 +1964,7 @@ export default function Mixes() {
                   { label: 'WhatsApp', icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.008-.57-.008-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.134 1.585 5.938L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>, action: () => { window.open(`https://wa.me/?text=${encodeURIComponent(`${mix.title} by ${djName}`)}%20${encodeURIComponent(shareUrl)}`, '_blank'); setShareMixId(null); } },
                   { label: 'Facebook', icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>, action: () => { window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, '_blank'); setShareMixId(null); } },
                   { label: 'X (Twitter)', icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.73-8.835L1.254 2.25H8.08l4.259 5.63 5.905-5.63zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>, action: () => { window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${mix.title} by ${djName}`)}&url=${encodeURIComponent(shareUrl)}`, '_blank'); setShareMixId(null); } },
-                  { label: 'Instagram Story', icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><defs><linearGradient id="ig-m" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stopColor="#f09433"/><stop offset="25%" stopColor="#e6683c"/><stop offset="50%" stopColor="#dc2743"/><stop offset="75%" stopColor="#cc2366"/><stop offset="100%" stopColor="#bc1888"/></linearGradient></defs><path fill="url(#ig-m)" d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>, action: async () => { try { await navigator.clipboard.writeText(shareUrl); } catch {} const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent); if (isMobile) { window.location.href = 'instagram://story-camera'; setTimeout(() => { toast.info('Link copied! Open Instagram → Stories → paste as link sticker 📎', { duration: 5000 }); }, 1500); } else { toast.info('Link copied! Open Instagram on your phone → Stories → paste as a link sticker 📎', { duration: 5000 }); } setShareMixId(null); } },
+                  { label: 'Instagram Story', icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><defs><linearGradient id="ig-m" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stopColor="#f09433"/><stop offset="25%" stopColor="#e6683c"/><stop offset="50%" stopColor="#dc2743"/><stop offset="75%" stopColor="#cc2366"/><stop offset="100%" stopColor="#bc1888"/></linearGradient></defs><path fill="url(#ig-m)" d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>, action: async () => { try { await navigator.clipboard.writeText(shareUrl); } catch {} const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent); if (isMobile) { window.location.href = 'instagram://story-camera'; setTimeout(() => { toast.info('Link copied! Open Instagram → Stories → paste as link sticker', { duration: 5000 }); }, 1500); } else { toast.info('Link copied! Open Instagram on your phone → Stories → paste as a link sticker', { duration: 5000 }); } setShareMixId(null); } },
                 ].map(opt => (
                   <button key={opt.label} onClick={opt.action}
                     className="w-full flex items-center gap-3 px-4 py-3 text-sm text-text-primary hover:bg-[rgba(255,255,255,0.05)] transition-colors">
@@ -1840,12 +1972,108 @@ export default function Mixes() {
                   </button>
                 ))}
                 <div className="px-4 py-2 border-t border-[rgba(255,255,255,0.05)]">
-                  <p className="text-[10px] text-text-muted truncate">{shareUrl}</p>
+                  <p className="text-[0.625rem] text-text-muted truncate">{shareUrl}</p>
                 </div>
               </motion.div>
             </motion.div>
           );
         })()}
+      </AnimatePresence>
+      {/* "Your first mix is live!" DJ Activation Success Modal */}
+      <AnimatePresence>
+        {publishedCelebrationMix && (
+          <motion.div
+            key="first-mix-live-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[155] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="w-full max-w-md rounded-2xl border border-[#FFF559]/40 bg-[#121212] p-6 shadow-2xl space-y-5 text-white"
+            >
+              <div className="flex items-center justify-between">
+                <span className="px-3 py-1 rounded-full bg-[#FFF559]/15 border border-[#FFF559]/35 text-xs font-bold text-[#FFF559] uppercase tracking-wider">
+                  DJ Onboarding Complete
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPublishedCelebrationMix(null)}
+                  className="p-1 text-neutral-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <h2 className="text-2xl font-extrabold text-white">Your first mix is live!</h2>
+                <p className="text-xs sm:text-sm text-neutral-300 mt-1">
+                  "{publishedCelebrationMix.title}" is now published and streaming on Deck Salone.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5">
+                <Link
+                  to={`/mix/${publishedCelebrationMix.id}`}
+                  onClick={() => setPublishedCelebrationMix(null)}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#FFF559] text-black font-bold text-xs sm:text-sm hover:brightness-105"
+                >
+                  <Play className="w-4 h-4 fill-black" />
+                  <span>View Published Mix</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = publishedCelebrationMix.id;
+                    setPublishedCelebrationMix(null);
+                    setShareMixId(id);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs sm:text-sm font-semibold text-white"
+                >
+                  <Share2 className="w-4 h-4 text-[#FFF559]" />
+                  <span>Share Mix</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = getMixShareUrl(publishedCelebrationMix as any);
+                    try {
+                      await navigator.clipboard.writeText(url);
+                      toast.success('Mix link copied to clipboard!');
+                    } catch {
+                      toast.error('Could not copy link');
+                    }
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs sm:text-sm font-semibold text-white"
+                >
+                  <ExternalLink className="w-4 h-4 text-[#FFF559]" />
+                  <span>Copy Mix Link</span>
+                </button>
+
+                <Link
+                  to="/dashboard/profile"
+                  onClick={() => setPublishedCelebrationMix(null)}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/10 bg-[#181818] hover:border-white/25 text-xs sm:text-sm font-semibold text-neutral-200"
+                >
+                  <span>Complete Additional DJ Profile Details</span>
+                </Link>
+
+                <Link
+                  to="/dashboard"
+                  onClick={() => setPublishedCelebrationMix(null)}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/10 bg-[#181818] hover:border-white/25 text-xs sm:text-sm font-semibold text-neutral-200"
+                >
+                  <span>Visit DJ Dashboard</span>
+                </Link>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
       </AnimatePresence>
     </div>
   );

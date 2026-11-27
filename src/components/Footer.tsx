@@ -48,11 +48,16 @@ export default function Footer() {
           {/* Brand Column */}
           <div className="lg:col-span-1">
             <Link to="/" className="flex items-center mb-4">
-              <img
-                src="/logo-web.png?v=2"
-                alt="Deck Salone"
-                className="h-7 w-auto object-contain"
-              />
+              <picture>
+                <source srcSet="/logo-web.webp" type="image/webp" />
+                <img
+                  src="/logo-web.png?v=2"
+                  alt="Deck Salone"
+                  width="140"
+                  height="28"
+                  className="h-7 w-auto object-contain"
+                />
+              </picture>
             </Link>
             <p className="text-text-secondary text-sm leading-relaxed max-w-xs">
               The first official digital ecosystem for DJs in Sierra Leone and
@@ -172,11 +177,16 @@ export default function Footer() {
       <div className="md:hidden py-6 px-4">
         <div className="flex flex-col items-center gap-3">
           <Link to="/" className="flex items-center mb-1">
-            <img
-              src="/logo-web.png?v=2"
-              alt="Deck Salone"
-              className="h-5 w-auto object-contain"
-            />
+            <picture>
+              <source srcSet="/logo-web.webp" type="image/webp" />
+              <img
+                src="/logo-web.png?v=2"
+                alt="Deck Salone"
+                width="100"
+                height="20"
+                className="h-5 w-auto object-contain"
+              />
+            </picture>
           </Link>
           <div className="flex items-center gap-4">
             {socialLinks.map((social) => (

@@ -48,7 +48,7 @@ export default function MixCard({ mix, index = 0 }: MixCardProps) {
       <div className="relative aspect-square rounded-xl sm:rounded-2xl overflow-hidden bg-black-surface border border-dark-gray group-hover:border-gold/50 transition-all duration-300 shadow-card">
         <Link to={mixHref} className="block w-full h-full">
           <OptimizedImage
-            src={mix.coverImage ? getMediaUrl(mix.coverImage) : '/mix-placeholder.jpg'}
+            src={mix.coverImage ? getMediaUrl(mix.coverImage, 400) : '/mix-placeholder.jpg'}
             alt={mix.title}
             width={400}
             height={400}
@@ -77,7 +77,7 @@ export default function MixCard({ mix, index = 0 }: MixCardProps) {
             {mix.title}
           </h3>
         </Link>
-        <p className="text-[10px] sm:text-xs text-text-secondary truncate mt-0.5">
+        <p className="text-[0.625rem] sm:text-xs text-text-secondary truncate mt-0.5">
           {djIdentifier ? (
             <Link
               to={`/dj/${djIdentifier}`}

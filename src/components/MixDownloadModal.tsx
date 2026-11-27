@@ -6,7 +6,6 @@ import {
   LogIn,
   CheckCircle2,
   X,
-  Sparkles,
   Headphones,
   ShieldCheck,
   Repeat,
@@ -79,13 +78,13 @@ export function MixDownloadModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="relative w-full max-w-md bg-[#111111] border border-gold/30 rounded-2xl p-6 sm:p-7 shadow-2xl shadow-gold/10 overflow-hidden text-center"
+          className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-[#111111] border border-gold/30 rounded-2xl p-6 sm:p-7 shadow-2xl shadow-gold/10 text-center"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Background Ambient Glow */}
@@ -244,8 +243,7 @@ export function MixDownloadModal({
                 <div className="rounded-xl border border-gold/30 bg-gold/5 p-4 relative overflow-hidden">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-1.5 text-gold font-semibold text-sm">
-                        <Sparkles className="w-4 h-4" />
+                      <div className="text-gold font-semibold text-sm">
                         <span>Deck Salone Pro & Pro+</span>
                       </div>
                       <p className="text-xs text-text-muted mt-1">
@@ -302,7 +300,7 @@ export function MixDownloadModal({
                 )}
               </div>
 
-              <div className="mt-4 pt-3 border-t border-dark-gray/50 flex items-center justify-center gap-1.5 text-[11px] text-text-muted">
+              <div className="mt-4 pt-3 border-t border-dark-gray/50 flex items-center justify-center gap-1.5 text-[0.6875rem] text-text-muted">
                 <ShieldCheck className="w-3.5 h-3.5 text-gold" />
                 <span>Instant activation • Cancel anytime</span>
               </div>

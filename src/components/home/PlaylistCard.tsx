@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Music } from 'lucide-react';
 import api, { getMediaUrl } from '@/lib/api';
 import { usePlayerStore, type MixTrack } from '@/stores/playerStore';
 import PlaylistCoverArt from '@/components/playlists/PlaylistCoverArt';
@@ -23,9 +22,8 @@ interface PlaylistCardProps {
 }
 
 export default function PlaylistCard({ playlist, index = 0 }: PlaylistCardProps) {
-  const { play, setQueue } = usePlayerStore();
-
-  const trackCount = playlist._count?.items || playlist.items?.length || (playlist as any).trackCount || 0;
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
   const isSmart = Boolean(playlist.isSmart);
 
   const handleQuickPlay = async (e: React.MouseEvent) => {
@@ -94,27 +92,15 @@ export default function PlaylistCard({ playlist, index = 0 }: PlaylistCardProps)
       transition={{ duration: 0.4, delay: index * 0.06, ease: [0.16, 1, 0.3, 1] }}
     >
       <Link to={`/playlist/${playlist.slug || playlist.id}`} className="group block h-full">
-        <div className="h-full rounded-xl sm:rounded-2xl bg-black-surface border border-dark-gray hover:border-gold/40 p-3 sm:p-4 transition-all hover:bg-[#181818] shadow-card flex flex-col">
-          {/* Dynamic Cover Artwork */}
+        <div className="h-full rounded-xl sm:rounded-2xl bg-black-surface border border-dark-gray hover:border-gold/40 p-2.5 sm:p-3 transition-all hover:bg-[#181818] shadow-card flex flex-col">
           <PlaylistCoverArt
             playlist={playlist}
             aspect="video"
             onPlay={handleQuickPlay}
             showPlayButton={true}
           />
-
-          <div className="mt-3 flex items-center justify-between gap-2 min-w-0">
-            <h3 className="font-display font-bold text-xs sm:text-sm text-white uppercase tracking-tight truncate group-hover:text-gold transition-colors">
-              {playlist.title}
-            </h3>
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-gold shrink-0">
-              <Music className="w-3.5 h-3.5" />
-              <span>{trackCount} {trackCount === 1 ? 'Mix' : 'Mixes'}</span>
-            </span>
-          </div>
         </div>
       </Link>
     </motion.div>
   );
 }
-

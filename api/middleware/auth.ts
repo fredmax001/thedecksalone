@@ -4,7 +4,7 @@ const { getCache, setCache, clearCache } = require('../utils/redis');
 
 async function getActiveUserFromToken(token) {
   const decoded = verifyToken(token);
-  if (!decoded) return null;
+  if (!decoded || typeof decoded !== 'object' || decoded.role === 'onsite_staff') return null;
 
   const userId = decoded.id || decoded.userId;
   if (!userId) return null;
@@ -101,4 +101,5 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { authMiddleware, softAuthMiddleware, requireRole, invalidateUserAuthCache };
+export { authMiddleware, softAuthMiddleware, softAuthMiddleware as optionalAuthMiddleware, requireRole, invalidateUserAuthCache, getActiveUserFromToken };
+module.exports = { authMiddleware, softAuthMiddleware, optionalAuthMiddleware: softAuthMiddleware, requireRole, invalidateUserAuthCache, getActiveUserFromToken };

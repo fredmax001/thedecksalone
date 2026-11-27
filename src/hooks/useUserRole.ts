@@ -5,7 +5,8 @@ export function useUserRole() {
   const { user } = useAuthStore();
 
   const isStaff = isAdminRole(user?.role);
-  const isDj = user?.role === 'DJ' || isStaff || Boolean(user?.djProfile);
+  const isOrganizer = user?.role === 'EVENT_ORGANIZER';
+  const isDj = user?.role === 'DJ' || isOrganizer || isStaff || Boolean(user?.djProfile);
 
-  return { isStaff, isDj, role: user?.role };
+  return { isStaff, isDj, isOrganizer, role: user?.role };
 }

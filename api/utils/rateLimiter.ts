@@ -12,12 +12,39 @@ try {
   // Redis store not available — falling back to in-memory store
 }
 
+function isInternalIp(ip: string): boolean {
+  if (!ip) return true;
+  return (
+    ip === '127.0.0.1' ||
+    ip === '::1' ||
+    ip === 'localhost' ||
+    ip.startsWith('10.') ||
+    ip.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(ip)
+  );
+}
+
 function getClientIp(req: any): string {
+  // 1. Cloudflare True-Client-IP or CF-Connecting-IP
+  const cfIp = req.headers['cf-connecting-ip'] || req.headers['true-client-ip'];
+  if (typeof cfIp === 'string' && cfIp.trim().length > 0 && !isInternalIp(cfIp.trim())) {
+    return cfIp.trim();
+  }
+
+  // 2. Nginx X-Real-IP
+  const realIp = req.headers['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim().length > 0 && !isInternalIp(realIp.trim())) {
+    return realIp.trim();
+  }
+
+  // 3. X-Forwarded-For: inspect parts from right to left (rightmost non-internal
+  // entry is appended by our trusted reverse proxy; leftmost entries are client-spoofable).
   const forwarded = req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.length > 0) {
-    // Behind exactly one trusted nginx proxy, the rightmost XFF entry is the
-    // real peer IP — the first entry is client-spoofable.
     const parts = forwarded.split(',').map((p) => p.trim()).filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      if (!isInternalIp(parts[i])) return parts[i];
+    }
     if (parts.length > 0) return parts[parts.length - 1];
   }
   return req.headers['x-real-ip'] || req.ip || req.socket?.remoteAddress || 'unknown';

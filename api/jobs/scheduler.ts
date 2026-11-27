@@ -3,6 +3,7 @@ const { prisma } = require('../utils/prisma');
 const { recalculateAllRankingsV2 } = require('../utils/rankingAlgorithm');
 const { recalculateAllDiscoveryScores, recalculateStaleDiscoveryScores } = require('./recalculateDiscoveryScores');
 const { processSubscriptionExpirations } = require('../utils/subscriptionExpiry');
+const { processRoleTrialRemindersAndExpirations } = require('../utils/trial');
 const logger = require('../utils/logger').default || require('../utils/logger').logger;
 
 const CRON_JOBS = {
@@ -12,7 +13,7 @@ const CRON_JOBS = {
   hourlyDiscovery: '0 * * * *',
   // Daily purge of accounts scheduled for permanent deletion
   dailyAccountPurge: '0 3 * * *',
-  // Daily subscription expiry sweep (downgrades + renewal warnings)
+  // Daily subscription expiry sweep (downgrades + renewal warnings + role trial reminders)
   dailySubscriptionExpiry: '30 3 * * *',
 };
 
@@ -42,7 +43,7 @@ export function startScheduledJobs() {
     }
   }));
 
-  // Hourly discovery score recalculation (stale/missing only)
+  // Hourly discovery score recalculation (stale/missing only) + 6-hourly idempotent trial sweep
   cronTasks.push(cron.schedule(CRON_JOBS.hourlyDiscovery, async () => {
     const startedAt = Date.now();
     logger.info('[Scheduler] Starting hourly discovery score refresh...');
@@ -51,6 +52,17 @@ export function startScheduledJobs() {
       logger.info(`[Scheduler] Hourly discovery scores completed in ${Date.now() - startedAt}ms`);
     } catch (error) {
       logger.error('[Scheduler] Hourly discovery score refresh failed:', error);
+    }
+
+    if (new Date().getUTCHours() % 6 === 0) {
+      try {
+        const stats = await processRoleTrialRemindersAndExpirations();
+        logger.info(
+          `[Scheduler] 6h role trial sweep complete: 7d=${stats.reminded7d}, 24h=${stats.reminded24h}, expired=${stats.expired}`
+        );
+      } catch (error) {
+        logger.error('[Scheduler] 6h role trial sweep failed:', error);
+      }
     }
   }));
 
@@ -118,15 +130,19 @@ export function startScheduledJobs() {
     }
   }));
 
-  // Daily subscription expiry: downgrade past-grace subscribers, warn expiring ones
+  // Daily subscription expiry: downgrade past-grace subscribers, warn expiring ones,
+  // and run automated role-specific free trial reminders (7d, 24h) & expiration sweep
   cronTasks.push(cron.schedule(CRON_JOBS.dailySubscriptionExpiry, async () => {
     const startedAt = Date.now();
-    logger.info('[Scheduler] Starting subscription expiry sweep...');
+    logger.info('[Scheduler] Starting subscription & trial expiry sweep...');
     try {
       const result = await processSubscriptionExpirations();
-      logger.info(`[Scheduler] Subscription expiry sweep completed in ${Date.now() - startedAt}ms. Downgraded: ${result.downgraded}, warned: ${result.warned}`);
+      const trialStats = await processRoleTrialRemindersAndExpirations();
+      logger.info(
+        `[Scheduler] Subscription & trial sweep completed in ${Date.now() - startedAt}ms. Downgraded: ${result.downgraded}, warned: ${result.warned}, trial7d: ${trialStats.reminded7d}, trial24h: ${trialStats.reminded24h}, trialExpired: ${trialStats.expired}`
+      );
     } catch (error) {
-      logger.error('[Scheduler] Subscription expiry sweep failed:', error);
+      logger.error('[Scheduler] Subscription & trial expiry sweep failed:', error);
     }
   }));
 

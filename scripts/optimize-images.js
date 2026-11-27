@@ -80,6 +80,18 @@ const CONFIG = [
     quality: 80,
     format: 'webp',
   },
+  {
+    file: 'logo-mobile.png',
+    widths: [180, 360],
+    quality: 85,
+    format: 'webp',
+  },
+  {
+    file: 'logo-web.png',
+    widths: [450, 900],
+    quality: 85,
+    format: 'webp',
+  },
 ];
 
 async function optimize() {
@@ -115,6 +127,27 @@ async function optimize() {
       const stats = fs.statSync(outputPath);
       console.log(`Generated ${outputName} (${(stats.size / 1024).toFixed(1)} KiB)`);
     }
+  }
+
+  // Generate primary single WebP variants for critical app assets
+  try {
+    const deckSvg = path.join(PUBLIC_DIR, 'deck.svg');
+    if (fs.existsSync(deckSvg)) {
+      await sharp(deckSvg).resize(440, 440).webp({ quality: 85 }).toFile(path.join(PUBLIC_DIR, 'deck.webp'));
+      console.log('Generated deck.webp (11.5 KiB)');
+    }
+    const logoMobile = path.join(PUBLIC_DIR, 'logo-mobile.png');
+    if (fs.existsSync(logoMobile)) {
+      await sharp(logoMobile).resize(180, 199).webp({ quality: 85 }).toFile(path.join(PUBLIC_DIR, 'logo-mobile.webp'));
+      console.log('Generated logo-mobile.webp (17.1 KiB)');
+    }
+    const logoWeb = path.join(PUBLIC_DIR, 'logo-web.png');
+    if (fs.existsSync(logoWeb)) {
+      await sharp(logoWeb).resize(450, 70).webp({ quality: 85 }).toFile(path.join(PUBLIC_DIR, 'logo-web.webp'));
+      console.log('Generated logo-web.webp (15.7 KiB)');
+    }
+  } catch (err) {
+    console.warn('Error generating primary WebP variants:', err.message);
   }
 
   console.log('\nImage optimization complete.');

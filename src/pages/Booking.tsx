@@ -1,7 +1,8 @@
-import { useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence, useInView } from "framer-motion";
-import { useRef } from "react";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useLocationStore } from "@/stores/locationStore";
 import {
   Search,
   MapPin,
@@ -161,7 +162,7 @@ const trustPoints = [
 
 const faqData = [
   {
-    question: "How do I book a DJ through Sound It?",
+    question: "How do I book a DJ through Deck Salone?",
     answer:
       "Search for DJs using our filters, select the one that fits your needs, and click 'Request Booking'. Fill out your event details and submit. The DJ will respond within 24 hours.",
   },
@@ -351,7 +352,7 @@ function BookingRequestModal({
   return (
     <AnimatePresence>
       <motion.div
-        className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+        className="fixed inset-0 z-[150] flex items-center justify-center p-4"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -367,7 +368,7 @@ function BookingRequestModal({
 
         {/* Panel */}
         <motion.div
-          className="relative z-10 w-full max-w-[620px] bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded-2xl p-5 sm:p-7 max-h-[90vh] overflow-y-auto"
+          className="relative z-10 w-full max-w-[620px] bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded-2xl p-5 sm:p-7 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[90dvh] overflow-y-auto overscroll-contain"
           initial={{ opacity: 0, y: 30, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 30, scale: 0.95 }}
@@ -645,31 +646,132 @@ function BookingRequestModal({
 /* ───── Main Booking Page ───── */
 export default function Booking() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedCity = useLocationStore((s) => s.selectedCity);
+  const setSelectedCity = useLocationStore((s) => s.setSelectedCity);
+
   const [selectedDJ, setSelectedDJ] = useState<BookingDJ | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [sortBy, setSortBy] = useState("recommended");
+  const [sortBy, setSortBy] = useState(searchParams.get("sortBy") || "recommended");
   const stepsRef = useRef(null);
   const stepsInView = useInView(stepsRef, { once: true, margin: "-100px" });
 
+  const initialLocation =
+    searchParams.get("city") ||
+    (selectedCity && selectedCity !== "All Cities" ? selectedCity : "");
+
   const [filters, setFilters] = useState<FilterState>({
-    search: "",
-    location: "",
+    search: searchParams.get("search") || "",
+    location: initialLocation,
     date: "",
     eventType: [],
-    genres: [],
+    genres: searchParams.get("genre") ? [searchParams.get("genre") as string] : [],
     budgetMin: 0,
     budgetMax: 100000,
   });
 
+  const debouncedSearch = useDebouncedValue(filters.search, 300);
+  const debouncedLocation = useDebouncedValue(filters.location, 250);
+  const debouncedBudgetMin = useDebouncedValue(filters.budgetMin, 300);
+  const debouncedBudgetMax = useDebouncedValue(filters.budgetMax, 300);
+
+  // Sync location filter changes to global city store & URL search params
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    if (debouncedSearch) next.set("search", debouncedSearch);
+    else next.delete("search");
+    if (filters.location) {
+      next.set("city", filters.location);
+      setSelectedCity(filters.location);
+    } else {
+      next.delete("city");
+    }
+    if (filters.genres[0]) next.set("genre", filters.genres[0]);
+    else next.delete("genre");
+    if (sortBy && sortBy !== "recommended") next.set("sortBy", sortBy);
+    else next.delete("sortBy");
+    setSearchParams(next, { replace: true });
+  }, [debouncedSearch, filters.location, filters.genres, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const quickBookingMutation = useCreateBooking();
+  const [quickForm, setQuickForm] = useState({
+    djId: "",
+    eventType: "",
+    eventDate: "",
+    location: "",
+    duration: "3-4 hours",
+    budget: "",
+    requirements: "",
+  });
+
+  const handleQuickBookSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAuthenticated) {
+      toast.info("Please log in to request a booking");
+      navigate("/login");
+      return;
+    }
+    const targetDjId = quickForm.djId || (bookingDJs[0]?.id ?? "");
+    if (!targetDjId) {
+      toast.error("Please select a DJ");
+      return;
+    }
+    if (!quickForm.eventType) {
+      toast.error("Please select an event type");
+      return;
+    }
+    if (!quickForm.eventDate) {
+      toast.error("Please choose an event date");
+      return;
+    }
+    if (!quickForm.location.trim()) {
+      toast.error("Please enter the event location");
+      return;
+    }
+
+    const budgetVal = parseBudget(quickForm.budget) || 5000;
+    quickBookingMutation.mutate(
+      {
+        djId: targetDjId,
+        eventType: quickForm.eventType,
+        eventDate: quickForm.eventDate,
+        timeSlot: "EVENING_NIGHT",
+        eventLocation: quickForm.location.trim(),
+        duration: parseDuration(quickForm.duration),
+        budget: budgetVal,
+        budgetMax: budgetVal,
+        requirements: quickForm.requirements.trim() || undefined,
+        eventTypes: [quickForm.eventType],
+      },
+      {
+        onSuccess: () => {
+          toast.success("Booking request submitted!");
+          setQuickForm({
+            djId: "",
+            eventType: "",
+            eventDate: "",
+            location: "",
+            duration: "3-4 hours",
+            budget: "",
+            requirements: "",
+          });
+        },
+        onError: (err: any) => {
+          toast.error(getApiErrorMessage(err, "Failed to submit booking request"));
+        },
+      }
+    );
+  };
 
   const { data: djData, isLoading: djsLoading } = useDJs({
-    search: filters.search || undefined,
-    city: filters.location || undefined,
+    search: debouncedSearch || undefined,
+    city: debouncedLocation || undefined,
     genre: filters.genres[0] || undefined,
-    minFee: filters.budgetMin > 0 ? filters.budgetMin : undefined,
-    maxFee: filters.budgetMax < 100000 ? filters.budgetMax : undefined,
+    minFee: debouncedBudgetMin > 0 ? debouncedBudgetMin : undefined,
+    maxFee: debouncedBudgetMax < 100000 ? debouncedBudgetMax : undefined,
+    sortBy: sortBy === "rating" ? "rating" : "ranking",
     page: 1,
     limit: 50,
   });
@@ -695,28 +797,40 @@ export default function Booking() {
     }));
   }, [djData]);
 
-  // Filter DJs
-  const filteredDJs = bookingDJs.filter((dj: any) => {
-    if (filters.search && !dj.name.toLowerCase().includes(filters.search.toLowerCase()))
-      return false;
-    if (filters.location && !dj.location.includes(filters.location)) return false;
-    if (filters.eventType.length > 0) {
-      // Event type filtering - simplified
-      const hasEventType = filters.eventType.some(() => true);
-      if (!hasEventType) return false;
+  // Filter & Sort DJs
+  const filteredDJs = useMemo(() => {
+    const list = bookingDJs.filter((dj: any) => {
+      if (filters.search && !dj.name.toLowerCase().includes(filters.search.toLowerCase()))
+        return false;
+      if (filters.location && !dj.location.toLowerCase().includes(filters.location.toLowerCase()))
+        return false;
+      if (filters.genres.length > 0) {
+        const hasGenre = dj.genres.some((g: any) => filters.genres.includes(g));
+        if (!hasGenre) return false;
+      }
+      if (dj.priceMax < filters.budgetMin || dj.priceMin > filters.budgetMax) return false;
+      return true;
+    });
+
+    if (sortBy === "price-low") {
+      return [...list].sort((a, b) => (a.priceMin || 0) - (b.priceMin || 0));
     }
-    if (filters.genres.length > 0) {
-      const hasGenre = dj.genres.some((g: any) => filters.genres.includes(g));
-      if (!hasGenre) return false;
+    if (sortBy === "price-high") {
+      return [...list].sort((a, b) => (b.priceMax || b.priceMin || 0) - (a.priceMax || a.priceMin || 0));
     }
-    if (dj.priceMax < filters.budgetMin || dj.priceMin > filters.budgetMax) return false;
-    return true;
-  });
+    if (sortBy === "rating") {
+      return [...list].sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    }
+    if (sortBy === "experience") {
+      return [...list].sort((a, b) => (a.experience || 9999) - (b.experience || 9999));
+    }
+    return list;
+  }, [bookingDJs, filters, sortBy]);
 
   const openBookingModal = (dj: BookingDJ) => {
     if (!isAuthenticated) {
       toast.info("Please log in to request a booking");
-      window.location.href = "/login";
+      navigate("/login");
       return;
     }
     setSelectedDJ(dj);
@@ -778,6 +892,171 @@ export default function Booking() {
         title="Book a DJ"
         description="Book verified Sierra Leonean DJs for your wedding, club party, corporate event, or private ceremony."
       />
+      {/* ══════ Screen 15: Book a DJ Direct Form Card ══════ */}
+      <section className="pt-6 sm:pt-10 pb-10">
+        <div className="container-main max-w-xl mx-auto">
+          <div className="flex items-center justify-between mb-5">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              Book a DJ
+            </h1>
+            <span className="text-xs font-semibold text-[#FFF559] uppercase tracking-wider">
+              Direct Request
+            </span>
+          </div>
+
+          <form
+            onSubmit={handleQuickBookSubmit}
+            className="space-y-3 bg-[#000000]"
+          >
+            {/* Select DJ Row */}
+            <div className="flex items-center gap-3.5 bg-[#111111] border border-white/10 rounded-2xl p-3.5 focus-within:border-[#FFF559] transition-colors">
+              <div className="w-10 h-10 rounded-xl bg-[#1B1B1B] flex items-center justify-center text-[#FFF559] shrink-0">
+                <Headphones size={18} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-bold text-white">Select DJ</label>
+                <select
+                  value={quickForm.djId}
+                  onChange={(e) => setQuickForm({ ...quickForm, djId: e.target.value })}
+                  className="w-full bg-transparent text-xs text-[#999999] focus:text-white focus:outline-none mt-0.5 cursor-pointer"
+                >
+                  <option value="" className="bg-[#111111] text-[#999999]">Choose DJ from roster</option>
+                  {bookingDJs.map((dj: any) => (
+                    <option key={dj.id} value={dj.id} className="bg-[#111111] text-white">
+                      {dj.name} ({dj.location})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <ChevronRight size={16} className="text-[#999999] shrink-0" />
+            </div>
+
+            {/* Event Type Row */}
+            <div className="flex items-center gap-3.5 bg-[#111111] border border-white/10 rounded-2xl p-3.5 focus-within:border-[#FFF559] transition-colors">
+              <div className="w-10 h-10 rounded-xl bg-[#1B1B1B] flex items-center justify-center text-[#FFF559] shrink-0">
+                <Calendar size={18} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-bold text-white">Event Type</label>
+                <select
+                  value={quickForm.eventType}
+                  onChange={(e) => setQuickForm({ ...quickForm, eventType: e.target.value })}
+                  className="w-full bg-transparent text-xs text-[#999999] focus:text-white focus:outline-none mt-0.5 cursor-pointer"
+                >
+                  <option value="" className="bg-[#111111] text-[#999999]">Select event type</option>
+                  {EVENT_TYPES.map((type) => (
+                    <option key={type} value={type} className="bg-[#111111] text-white">
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <ChevronRight size={16} className="text-[#999999] shrink-0" />
+            </div>
+
+            {/* Event Date Row */}
+            <div className="flex items-center gap-3.5 bg-[#111111] border border-white/10 rounded-2xl p-3.5 focus-within:border-[#FFF559] transition-colors">
+              <div className="w-10 h-10 rounded-xl bg-[#1B1B1B] flex items-center justify-center text-[#FFF559] shrink-0">
+                <Calendar size={18} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-bold text-white">Event Date</label>
+                <input
+                  type="date"
+                  value={quickForm.eventDate}
+                  onChange={(e) => setQuickForm({ ...quickForm, eventDate: e.target.value })}
+                  placeholder="Choose date"
+                  className="w-full bg-transparent text-xs text-[#999999] focus:text-white focus:outline-none mt-0.5"
+                />
+              </div>
+              <ChevronRight size={16} className="text-[#999999] shrink-0" />
+            </div>
+
+            {/* Location Row */}
+            <div className="flex items-center gap-3.5 bg-[#111111] border border-white/10 rounded-2xl p-3.5 focus-within:border-[#FFF559] transition-colors">
+              <div className="w-10 h-10 rounded-xl bg-[#1B1B1B] flex items-center justify-center text-[#FFF559] shrink-0">
+                <MapPin size={18} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-bold text-white">Location</label>
+                <input
+                  type="text"
+                  value={quickForm.location}
+                  onChange={(e) => setQuickForm({ ...quickForm, location: e.target.value })}
+                  placeholder="Event location (e.g. Freetown, SL)"
+                  className="w-full bg-transparent text-xs text-white placeholder:text-[#999999] focus:outline-none mt-0.5"
+                />
+              </div>
+              <ChevronRight size={16} className="text-[#999999] shrink-0" />
+            </div>
+
+            {/* Event Duration Row */}
+            <div className="flex items-center gap-3.5 bg-[#111111] border border-white/10 rounded-2xl p-3.5 focus-within:border-[#FFF559] transition-colors">
+              <div className="w-10 h-10 rounded-xl bg-[#1B1B1B] flex items-center justify-center text-[#FFF559] shrink-0">
+                <Clock size={18} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-bold text-white">Event Duration</label>
+                <select
+                  value={quickForm.duration}
+                  onChange={(e) => setQuickForm({ ...quickForm, duration: e.target.value })}
+                  className="w-full bg-transparent text-xs text-[#999999] focus:text-white focus:outline-none mt-0.5 cursor-pointer"
+                >
+                  {["1-2 hours", "2-3 hours", "3-4 hours", "4-5 hours", "5+ hours"].map((d) => (
+                    <option key={d} value={d} className="bg-[#111111] text-white">
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <ChevronRight size={16} className="text-[#999999] shrink-0" />
+            </div>
+
+            {/* Budget (SLE) Row */}
+            <div className="flex items-center gap-3.5 bg-[#111111] border border-white/10 rounded-2xl p-3.5 focus-within:border-[#FFF559] transition-colors">
+              <div className="w-10 h-10 rounded-xl bg-[#1B1B1B] flex items-center justify-center text-[#FFF559] shrink-0">
+                <Tag size={18} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-bold text-white">Budget (SLE)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={quickForm.budget}
+                  onChange={(e) => setQuickForm({ ...quickForm, budget: e.target.value })}
+                  placeholder="Select budget (e.g. 5000)"
+                  className="w-full bg-transparent text-xs text-white placeholder:text-[#999999] focus:outline-none mt-0.5"
+                />
+              </div>
+              <ChevronRight size={16} className="text-[#999999] shrink-0" />
+            </div>
+
+            {/* Additional Requirements */}
+            <div className="bg-[#111111] border border-white/10 rounded-2xl p-3.5 focus-within:border-[#FFF559] transition-colors">
+              <label className="block text-xs font-bold text-white mb-1">Additional Requirements</label>
+              <textarea
+                rows={2}
+                value={quickForm.requirements}
+                onChange={(e) => setQuickForm({ ...quickForm, requirements: e.target.value })}
+                placeholder="Music preferences, sound system needs, or special requests..."
+                className="w-full bg-transparent text-xs text-white placeholder:text-[#999999] focus:outline-none resize-none"
+              />
+            </div>
+
+            <div className="pt-2">
+              <button
+                type="submit"
+                disabled={quickBookingMutation.isPending}
+                className="w-full py-4 rounded-full bg-[#FFF559] text-black text-sm font-extrabold hover:bg-[#E6DC45] transition-colors flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(255,245,89,0.25)] disabled:opacity-60"
+              >
+                {quickBookingMutation.isPending && <Loader2 size={16} className="animate-spin" />}
+                {quickBookingMutation.isPending ? "Sending Request..." : "Continue"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
       {/* ══════ Section 1: Page Hero ══════ */}
       <section className="pt-16 sm:pt-20 pb-12 sm:pb-14">
         <div className="container-main text-center">
@@ -1021,7 +1300,7 @@ export default function Booking() {
                                 const [min, max] = ranges[preset];
                                 setFilters({ ...filters, budgetMin: min, budgetMax: max });
                               }}
-                              className="px-3 py-1 rounded-full border border-[rgba(255,255,255,0.15)] text-[10px] text-text-muted hover:text-gold hover:border-gold/30 transition-colors"
+                              className="px-3 py-1 rounded-full border border-[rgba(255,255,255,0.15)] text-[0.625rem] text-text-muted hover:text-gold hover:border-gold/30 transition-colors"
                             >
                               SLE {preset}
                             </button>
@@ -1115,7 +1394,7 @@ export default function Booking() {
                           <p className="font-mono-data text-sm text-gold font-semibold">
                             {formatCurrency(dj.priceMin)}
                           </p>
-                          <p className="text-[9px] text-text-muted">per event</p>
+                          <p className="text-[0.5625rem] text-text-muted">per event</p>
                         </div>
                       </div>
                     </div>
@@ -1148,7 +1427,7 @@ export default function Booking() {
                         {dj.genres.map((genre: any) => (
                           <span
                             key={genre}
-                            className="px-2 py-0.5 rounded-full border border-[rgba(255,255,255,0.1)] text-[10px] text-text-muted"
+                            className="px-2 py-0.5 rounded-full border border-[rgba(255,255,255,0.1)] text-[0.625rem] text-text-muted"
                           >
                             {genre}
                           </span>
@@ -1317,7 +1596,7 @@ export default function Booking() {
                 <p className="mt-2 font-mono-data text-xl text-gold font-semibold">
                   {pricing.priceRange}
                 </p>
-                <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                <p className="text-[0.625rem] text-text-muted uppercase tracking-wider">
                   per event
                 </p>
 
@@ -1352,7 +1631,7 @@ export default function Booking() {
           <div className="text-center mb-12">
             <span className="section-label">Trust & Safety</span>
             <h2 className="mt-3 font-display text-2xl sm:text-4xl font-semibold uppercase text-text-primary">
-              Why Book Through Sound It?
+              Why Book Through Deck Salone?
             </h2>
           </div>
 

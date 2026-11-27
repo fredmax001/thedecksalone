@@ -7,6 +7,7 @@ import { getApiErrorMessage } from '@/lib/apiErrors';
 export interface MixFilters {
   category?: string;
   genre?: string;
+  city?: string;
   search?: string;
   sortBy?: string;
   djId?: string;
@@ -15,27 +16,27 @@ export interface MixFilters {
 }
 
 export function useMixes(filters: MixFilters = {}) {
-  const { category, genre, search, sortBy, djId, page = 1, limit = 12 } = filters;
+  const { category, genre, city, search, sortBy, djId, page = 1, limit = 12 } = filters;
 
   // Build a clean query key that only includes defined values — avoids
   // undefined-key comparison issues and makes the cache key stable
   const queryKey: (string | number)[] = ['mixes', page, limit];
   if (genre) queryKey.push('genre', genre);
   if (category) queryKey.push('category', category);
+  if (city) queryKey.push('city', city);
   if (search) queryKey.push('search', search);
   if (sortBy) queryKey.push('sortBy', sortBy);
   if (djId) queryKey.push('djId', djId);
 
   return useQuery({
     queryKey,
-    queryFn: async () => {
-      const qs = buildQueryString({ page, limit, category, genre, search, sortBy, djId });
-      const res = await api.get(`/mixes${qs}`);
+    queryFn: async ({ signal }) => {
+      const qs = buildQueryString({ page, limit, category, genre, city, search, sortBy, djId });
+      const res = await api.get(`/mixes${qs}`, { signal });
       return res.data;
     },
-    staleTime: 0,           // Always consider data stale — refetch on mount/key change
-    refetchOnMount: true,   // Ensure fresh data when component mounts
-    gcTime: 1000 * 60 * 2,  // Keep in garbage cache for 2 minutes
+    staleTime: 1000 * 60 * 2, // 2 minutes — reuse warm cache across tab/page switches
+    gcTime: 1000 * 60 * 5,
   });
 }
 
@@ -45,9 +46,9 @@ export function useTrendingMixes(limit = 6, genre?: string) {
 
   return useQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const qs = buildQueryString({ limit, genre });
-      const res = await api.get(`/mixes/trending${qs}`);
+      const res = await api.get(`/mixes/trending${qs}`, { signal });
       return res.data.data || [];
     },
     staleTime: 1000 * 60 * 2, // 2 minutes — trending data can be slightly stale
@@ -57,8 +58,8 @@ export function useTrendingMixes(limit = 6, genre?: string) {
 export function useMixCategories() {
   return useQuery({
     queryKey: ['mixCategories'],
-    queryFn: async () => {
-      const res = await api.get('/mixes/categories');
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/mixes/categories', { signal });
       return res.data.data || [];
     },
     staleTime: 1000 * 60 * 10, // Categories change rarely
@@ -73,8 +74,8 @@ export interface GenreWithCount {
 export function useMixGenres() {
   return useQuery({
     queryKey: ['mixGenres'],
-    queryFn: async () => {
-      const res = await api.get('/mixes/genres');
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/mixes/genres', { signal });
       return (res.data.data || []) as GenreWithCount[];
     },
     staleTime: 1000 * 60 * 5, // Genres change when new mixes are uploaded
@@ -84,13 +85,13 @@ export function useMixGenres() {
 export function useMix(identifier: string | undefined, djIdentifier?: string) {
   return useQuery({
     queryKey: ['mix', identifier, djIdentifier],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!identifier) return null;
       if (djIdentifier) {
-        const res = await api.get(`/mixes/by-slug/${encodeURIComponent(djIdentifier)}/${encodeURIComponent(identifier)}`);
+        const res = await api.get(`/mixes/by-slug/${encodeURIComponent(djIdentifier)}/${encodeURIComponent(identifier)}`, { signal });
         return res.data.data;
       }
-      const res = await api.get(`/mixes/${encodeURIComponent(identifier)}`);
+      const res = await api.get(`/mixes/${encodeURIComponent(identifier)}`, { signal });
       return res.data.data;
     },
     enabled: !!identifier,
@@ -128,13 +129,27 @@ export function useLikeMix() {
       await queryClient.cancelQueries({ queryKey: ['mixLike', mixId] });
       const previous = queryClient.getQueryData<MixLikeState>(['mixLike', mixId]);
       const current: MixLikeState = previous ?? { liked: false, likes: 0 };
-      // Compute the next state from the current cache value (not a prop
-      // captured at click time) so rapid toggles from any surface stay in sync
+      const nextLiked = !current.liked;
+      const delta = nextLiked ? 1 : -1;
+      const nextLikes = Math.max(0, current.likes + delta);
+
       queryClient.setQueryData<MixLikeState>(['mixLike', mixId], {
-        liked: !current.liked,
-        likes: Math.max(0, current.likes + (current.liked ? -1 : 1)),
+        liked: nextLiked,
+        likes: nextLikes,
       });
-      return { previous };
+
+      // Optimistically update in-place across cached mix lists without triggering a refetch storm
+      queryClient.setQueriesData({ queryKey: ['mixes'] }, (old: any) => {
+        if (!old || !Array.isArray(old.data)) return old;
+        return {
+          ...old,
+          data: old.data.map((m: any) =>
+            m?.id === mixId ? { ...m, likes: Math.max(0, (m.likes || 0) + delta) } : m
+          ),
+        };
+      });
+
+      return { previous, delta };
     },
     onError: (error, mixId, context) => {
       if (context?.previous) {
@@ -142,13 +157,22 @@ export function useLikeMix() {
       } else {
         queryClient.removeQueries({ queryKey: ['mixLike', mixId] });
       }
+      if (context?.delta) {
+        queryClient.setQueriesData({ queryKey: ['mixes'] }, (old: any) => {
+          if (!old || !Array.isArray(old.data)) return old;
+          return {
+            ...old,
+            data: old.data.map((m: any) =>
+              m?.id === mixId ? { ...m, likes: Math.max(0, (m.likes || 0) - context.delta) } : m
+            ),
+          };
+        });
+      }
       toast.error('Could not update like: ' + getApiErrorMessage(error, 'Please try again.'));
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['mixes'] });
-      queryClient.invalidateQueries({ queryKey: ['trendingMixes'] });
+      queryClient.invalidateQueries({ queryKey: ['user-liked-mixes'] });
       queryClient.invalidateQueries({ queryKey: ['mix'] });
-      queryClient.invalidateQueries({ queryKey: ['hallOfFameMixes'] });
     },
   });
 }
@@ -156,8 +180,8 @@ export function useLikeMix() {
 export function useHallOfFameMixes(limit = 6) {
   return useQuery({
     queryKey: ['hallOfFameMixes', limit],
-    queryFn: async () => {
-      const res = await api.get(`/mixes/hall-of-fame?limit=${limit}`);
+    queryFn: async ({ signal }) => {
+      const res = await api.get(`/mixes/hall-of-fame?limit=${limit}`, { signal });
       return res.data.data || [];
     },
     staleTime: 1000 * 60 * 10,

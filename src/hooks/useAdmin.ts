@@ -1552,3 +1552,33 @@ export function useDeleteHallOfFameLegend() {
     },
   });
 }
+
+// ─── Platform Role & Feature Config ────────────────────────────────
+export interface AdminPlatformConfig {
+  eventOrganizerEnabled: boolean;
+  phoneOtpSignupEnabled: boolean;
+  totalOrganizers?: number;
+}
+
+export function useAdminPlatformConfig() {
+  return useQuery({
+    queryKey: ['adminPlatformConfig'],
+    queryFn: async (): Promise<AdminPlatformConfig> => {
+      const res = await api.get('/admin/platform-config');
+      return res.data.data || { eventOrganizerEnabled: false, phoneOtpSignupEnabled: true, totalOrganizers: 0 };
+    },
+  });
+}
+
+export function useUpdatePlatformConfig() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: { eventOrganizerEnabled?: boolean; phoneOtpSignupEnabled?: boolean }) => {
+      const res = await api.put('/admin/platform-config', payload);
+      return res.data.data as AdminPlatformConfig;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['adminPlatformConfig'] });
+    },
+  });
+}

@@ -15,11 +15,12 @@ export const isCapacitorNative = (): boolean => {
   // Capacitor library check
   try {
     if (Capacitor.isNativePlatform()) return true;
+    if (typeof Capacitor.getPlatform === 'function' && Capacitor.getPlatform() !== 'web') return true;
   } catch {}
   // WebView URL protocol and hostname indicators
-  const proto = win.location?.protocol;
-  const host = win.location?.hostname;
-  if (proto === 'capacitor:' || proto === 'ionic:') return true;
+  const proto = win.location?.protocol || '';
+  const host = win.location?.hostname || '';
+  if (proto === 'capacitor:' || proto === 'ionic:' || !proto.startsWith('http')) return true;
   if ((host === 'localhost' || host === '127.0.0.1') && !import.meta.env.DEV) {
     return true;
   }
@@ -32,18 +33,49 @@ const getApiUrl = () => {
   if (isCapacitorNative()) {
     return 'https://decksalone.com/api';
   }
-  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL !== '/api') {
+    return import.meta.env.VITE_API_URL;
+  }
+  if (typeof window !== 'undefined' && !import.meta.env.DEV) {
+    if (!window.location.origin.includes('decksalone.com')) {
+      return 'https://decksalone.com/api';
+    }
+  }
   return '/api';
 };
 
-export const getMediaUrl = (path: string | null | undefined): string => {
-  if (!path) return '';
-  if (path.startsWith('data:') || path.startsWith('blob:')) return path;
-  if (path.startsWith('http://') || path.startsWith('https://')) {
-    return path.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/, 'https://decksalone.com');
+export const getMediaUrl = (path: string | null | undefined, width?: number): string => {
+  if (!path || typeof path !== 'string') return '';
+  const trimmed = path.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return '';
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+  let url = trimmed;
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    url = url.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/, 'https://decksalone.com');
+    if (url.startsWith('http://')) {
+      url = url.replace('http://', 'https://');
+    }
+  } else {
+    const baseUrl = 'https://decksalone.com';
+    url = url.startsWith('/') ? `${baseUrl}${url}` : `${baseUrl}/${url}`;
   }
-  const baseUrl = 'https://decksalone.com';
-  return path.startsWith('/') ? `${baseUrl}${path}` : `${baseUrl}/${path}`;
+
+  if (width && Number.isFinite(width) && width > 0 && url.includes('/uploads/')) {
+    // Only resize image endpoints, skipping gated documents/audio
+    const isImage =
+      /\.(jpe?g|png|webp|avif)($|\?)/i.test(url) ||
+      url.includes('/covers/') ||
+      url.includes('/avatars/') ||
+      url.includes('/events/') ||
+      url.includes('/hall-of-fame/') ||
+      url.includes('/admin/');
+    if (isImage) {
+      const sep = url.includes('?') ? '&' : '?';
+      return `${url}${sep}w=${Math.round(width)}`;
+    }
+  }
+
+  return url;
 };
 
 export const api = axios.create({
@@ -109,7 +141,16 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     if (error.response?.status === 401) {
-      const isAuthCheck = error.config?.url?.includes('/auth/me');
+      const reqUrl = String(error.config?.url || '');
+      // Do not wipe session when credential verification endpoints return 401 (e.g. wrong current password)
+      if (
+        reqUrl.includes('/users/password') ||
+        reqUrl.includes('/auth/login') ||
+        reqUrl.includes('/auth/register')
+      ) {
+        return Promise.reject(error);
+      }
+      const isAuthCheck = reqUrl.includes('/auth/me');
       try {
         localStorage.removeItem('decksalone-auth');
         localStorage.removeItem('soundit-auth');

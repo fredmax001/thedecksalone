@@ -16,7 +16,6 @@ import {
   Layers,
   ChevronDown,
   ChevronUp,
-  Sparkles,
   Clock,
   ArrowRight,
   ShieldCheck,
@@ -354,9 +353,8 @@ export default function Developers() {
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-gold/30 bg-gold/10 text-gold text-xs font-bold uppercase tracking-widest mb-6"
+            className="inline-flex items-center px-3.5 py-1.5 rounded-full border border-gold/30 bg-gold/10 text-gold text-xs font-bold uppercase tracking-widest mb-6"
           >
-            <Sparkles className="w-3.5 h-3.5 animate-pulse" />
             Deck Salone Developer Platform · REST API v1
           </motion.div>
 
@@ -366,8 +364,7 @@ export default function Developers() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.1 }}
           >
-            Build Next-Gen Music Apps on{' '}
-            <span className="text-gradient-gold">Deck Salone</span>
+            Build on <span className="text-gradient-gold">Deck Salone</span>
           </motion.h1>
 
           <motion.p
@@ -376,7 +373,7 @@ export default function Developers() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.2 }}
           >
-            Integrate Sierra Leone's official DJ roster, trending Afrobeats mixes, real-time weekly charts, audio streams, and event ticketing directly into your mobile apps, websites, and radio stations.
+            Integrate Sierra Leone's DJ roster, trending mixes, charts, audio streams, and event ticketing into your apps and platforms.
           </motion.p>
 
           <motion.div
@@ -551,7 +548,7 @@ export default function Developers() {
                       : 'bg-black-elevated border border-white/10 text-text-secondary hover:text-white hover:border-white/20'
                   }`}
                 >
-                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${
+                  <span className={`text-[0.625rem] font-mono px-1.5 py-0.5 rounded font-bold ${
                     isSelected ? 'bg-black/20 text-black' : 'bg-white/10 text-gold'
                   }`}>
                     {endpoint.method}
@@ -595,7 +592,7 @@ export default function Developers() {
               <div className="relative flex-1 bg-black/80 rounded-xl border border-white/10 p-4 font-mono text-xs text-gold/90 overflow-x-auto">
                 <button
                   onClick={handleCopySnippet}
-                  className="absolute top-3 right-3 p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1 text-[11px]"
+                  className="absolute top-3 right-3 p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1 text-[0.6875rem]"
                   title="Copy code"
                 >
                   {copiedSnippet ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -614,7 +611,7 @@ export default function Developers() {
                   <Database className="w-4 h-4 text-emerald-400" />
                   <span className="text-xs font-mono font-bold text-white uppercase">JSON Response (200 OK)</span>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                <span className="px-2 py-0.5 rounded text-[0.625rem] font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                   application/json
                 </span>
               </div>
@@ -640,7 +637,7 @@ export default function Developers() {
               Apply for <span className="text-gradient-gold">API Access</span>
             </h2>
             <p className="mt-3 text-xs sm:text-sm text-text-secondary">
-              To protect copyright holders, audio bandwidth, and our DJ community, access is provided through developer application. Submit your details below to obtain your live API key.
+              Submit your details below to request developer API credentials.
             </p>
           </div>
 
@@ -833,7 +830,7 @@ export default function Developers() {
                         }`}
                       >
                         <div className="text-xs font-bold font-mono text-gold">{tier.label}</div>
-                        <div className="text-[10px] text-text-muted mt-0.5">{tier.desc}</div>
+                        <div className="text-[0.625rem] text-text-muted mt-0.5">{tier.desc}</div>
                       </button>
                     ))}
                   </div>
@@ -851,7 +848,7 @@ export default function Developers() {
                     placeholder="Tell us what you are building, which endpoints you plan to query (e.g. mixes, DJ rankings, events), how end-users will interact with the data, and any specific requirements..."
                     className="w-full px-4 py-3 rounded-xl bg-black/60 border border-white/10 focus:border-gold text-white text-xs sm:text-sm placeholder:text-text-muted/50 focus:outline-none transition-colors leading-relaxed"
                   />
-                  <div className="text-right text-[11px] text-text-muted mt-1 font-mono">
+                  <div className="text-right text-[0.6875rem] text-text-muted mt-1 font-mono">
                     {formData.useCase.length}/2000 characters (min 20)
                   </div>
                 </div>
@@ -894,8 +891,8 @@ export default function Developers() {
                       </>
                     )}
                   </button>
-                  <p className="text-center text-[11px] text-text-muted mt-3">
-                    🔒 Applications are reviewed securely by Deck Salone Ltd. Freetown, Sierra Leone.
+                  <p className="text-center text-[0.6875rem] text-text-muted mt-3">
+                    Applications are reviewed securely by Deck Salone Ltd. Freetown, Sierra Leone.
                   </p>
                 </div>
               </form>

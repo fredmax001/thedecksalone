@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Play,
@@ -15,7 +15,6 @@ import {
   Lock,
   Clock,
   Flame,
-  Sparkles,
   Check,
   ChevronDown,
 } from 'lucide-react';
@@ -25,9 +24,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import api, { downloadMixFile } from '@/lib/api';
+import api, { downloadMixFile, getMediaUrl } from '@/lib/api';
 import { type MixTrack } from '@/stores/playerStore';
 import { useMixes, useTrendingMixes, useLikeMix, useMixLike, useMixGenres, type GenreWithCount } from '@/hooks/useMixes';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useAuthStore } from '@/stores/authStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { GENRES } from '@/constants/genres';
@@ -45,6 +45,7 @@ import { getApiErrorMessage } from '@/lib/apiErrors';
 import { FeedSectionSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import SEOHead from '@/components/SEOHead';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 
 /* ──────────────────────── Helpers ──────────────────────── */
 function formatDuration(seconds: number): string {
@@ -73,7 +74,7 @@ function toMixTrack(mix: any): MixTrack {
     djAvatar: mix.dj?.avatar,
     djUsername: mix.dj?.user?.username || mix.dj?.username,
     duration: mix.duration || 0,
-    cover: mix.coverImage || mix.dj?.avatar || '/mix-placeholder.jpg',
+    cover: getMediaUrl(mix.coverImage || mix.dj?.avatar, 400) || '/mix-placeholder.jpg',
     genre: mix.genre || mix.category || 'Mix',
     audioUrl: mix.audioUrl,
     audioSource: mix.audioSource,
@@ -83,10 +84,11 @@ function toMixTrack(mix: any): MixTrack {
     likes: mix.likes || mix._count?.mixLikes || 0,
     reups: mix._count?.reups || 0,
     djTier: mix.dj?.subscriptionTier || 'free',
+    djVerified: !!mix.dj?.verified,
     isExclusive: mix.isExclusive || false,
     promotedUntil: mix.promotedUntil,
     createdAt: mix.createdAt,
-  };
+  } as MixTrack;
 }
 
 /* ──────────────────────── Animated Wave Equalizer (Deck Gold) ──────────────────────── */
@@ -112,7 +114,7 @@ function PlayingWaveIndicator() {
   );
 }
 
-/* ──────────────────────── 🌟 2. SPOTIFY / AUDIOMACK GRID CARD ──────────────────────── */
+/* ────────────────────────  2. SPOTIFY / AUDIOMACK GRID CARD ──────────────────────── */
 function MixGridCard({
   mix,
   rank,
@@ -130,7 +132,7 @@ function MixGridCard({
 }) {
   const { data: likeState } = useMixLike(mix.id, mix.likes || 0);
   const liked = likeState?.liked ?? false;
-  const { mutate: likeMix } = useLikeMix();
+  const { mutate: likeMix, isPending: isLikePending } = useLikeMix();
   const { isAuthenticated } = useAuthStore();
 
   const handleLike = useCallback((e: React.MouseEvent) => {
@@ -139,8 +141,9 @@ function MixGridCard({
       toast.info('Sign in to like mixes');
       return;
     }
+    if (isLikePending) return;
     likeMix(mix.id);
-  }, [mix.id, isAuthenticated, likeMix]);
+  }, [mix.id, isAuthenticated, isLikePending, likeMix]);
 
   const handleCardPlay = () => {
     if (mix.isExclusive) {
@@ -171,14 +174,14 @@ function MixGridCard({
 
           {/* Rank Badge */}
           {rank && rank <= 10 && (
-            <div className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-black/85 text-[#f4e059] border border-[#f4e059]/40 text-[10px] font-black tracking-wider shadow-lg z-10">
+            <div className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-black/85 text-[#f4e059] border border-[#f4e059]/40 text-[0.625rem] font-black tracking-wider shadow-lg z-10">
               #{rank}
             </div>
           )}
 
           {/* Exclusive VIP Lock */}
           {mix.isExclusive && (
-            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-[#f4e059] text-black text-[9px] font-extrabold tracking-wider shadow">
+            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-[#f4e059] text-black text-[0.5625rem] font-extrabold tracking-wider shadow">
               VIP ONLY
             </div>
           )}
@@ -203,7 +206,7 @@ function MixGridCard({
           {isCurrent && isPlaying && (
             <div className="absolute bottom-3 left-3 px-2 py-1 rounded-md bg-black/80 backdrop-blur-md flex items-center gap-1.5 z-10">
               <PlayingWaveIndicator />
-              <span className="text-[10px] font-bold text-[#f4e059] uppercase tracking-wider">Playing</span>
+              <span className="text-[0.625rem] font-bold text-[#f4e059] uppercase tracking-wider">Playing</span>
             </div>
           )}
         </div>
@@ -224,7 +227,7 @@ function MixGridCard({
               {mix.dj}
             </Link>
             {mix.djTier === 'legend' && (
-              <span className="text-[9px] px-1 py-0.2 rounded bg-[#f4e059]/15 text-[#f4e059] font-bold border border-[#f4e059]/30">PRO+</span>
+              <span className="text-[0.5625rem] px-1 py-0.2 rounded bg-[#f4e059]/15 text-[#f4e059] font-bold border border-[#f4e059]/30">PRO+</span>
             )}
           </p>
         </div>
@@ -232,7 +235,7 @@ function MixGridCard({
 
       {/* Metadata & Actions Footer */}
       <div className="pt-3 mt-3 border-t border-white/[0.04] flex items-center justify-between text-xs">
-        <div className="flex items-center gap-2 text-[10px] text-text-muted font-mono">
+        <div className="flex items-center gap-2 text-[0.625rem] text-text-muted font-mono">
           <span>{formatCompactNumber(mix.plays || 0)} plays</span>
           <span>•</span>
           <span className="flex items-center gap-0.5">
@@ -255,27 +258,23 @@ function MixGridCard({
   );
 }
 
-/* ──────────────────────── 🌟 3. APPLE MUSIC & MOBILE COMPACT TRACKLIST ROW ──────────────────────── */
+/* ────────────────────────  3. APPLE MUSIC & MOBILE COMPACT TRACKLIST ROW ──────────────────────── */
 function MixTracklistRow({
   mix,
-  index,
   onPlay,
   isCurrent,
   isPlaying,
-  genreRank,
   onOpenSubscribe,
 }: {
   mix: MixTrack;
-  index: number;
   onPlay: (mix: MixTrack) => void;
   isCurrent?: boolean;
   isPlaying?: boolean;
-  genreRank?: number;
   onOpenSubscribe: (mix: MixTrack) => void;
 }) {
   const { data: likeState } = useMixLike(mix.id, mix.likes || 0);
   const liked = likeState?.liked ?? false;
-  const { mutate: likeMix } = useLikeMix();
+  const { mutate: likeMix, isPending: isLikePending } = useLikeMix();
   const { isAuthenticated } = useAuthStore();
 
   const handleLike = useCallback((e: React.MouseEvent) => {
@@ -284,8 +283,9 @@ function MixTracklistRow({
       toast.info('Sign in to like mixes');
       return;
     }
+    if (isLikePending) return;
     likeMix(mix.id);
-  }, [mix.id, isAuthenticated, likeMix]);
+  }, [mix.id, isAuthenticated, isLikePending, likeMix]);
 
   const handleRowClick = () => {
     if (mix.isExclusive) {
@@ -295,98 +295,80 @@ function MixTracklistRow({
     onPlay(mix);
   };
 
+  const playing = !!isCurrent && !!isPlaying;
+  const djVerified = !!(mix as any).djVerified;
+
   return (
     <div
       onClick={handleRowClick}
       className={cn(
-        'group flex items-center gap-3 sm:gap-4 p-2.5 sm:p-3 rounded-xl transition-all cursor-pointer border',
+        'group flex items-center gap-3.5 p-3 rounded-2xl transition-all cursor-pointer border',
         isCurrent
-          ? 'bg-[#f4e059]/10 border-[#f4e059]/30 text-white'
-          : 'bg-[#101010]/70 hover:bg-[#161616] border-white/[0.04] hover:border-white/[0.08]'
+          ? 'bg-gold/[0.07] border-gold/40'
+          : 'bg-[#0d0d0d] hover:bg-[#141414] border-white/[0.08] hover:border-white/[0.14]'
       )}
     >
-      {/* Index number or Play trigger */}
-      <div className="w-6 sm:w-8 flex items-center justify-center shrink-0">
-        {isCurrent && isPlaying ? (
-          <PlayingWaveIndicator />
-        ) : (
-          <span className="font-mono text-xs text-text-muted group-hover:hidden">
-            {genreRank ? `#${genreRank}` : String(index + 1).padStart(2, '0')}
-          </span>
-        )}
-        <button
-          className={cn(
-            'w-6 h-6 rounded-full bg-[#f4e059] text-black flex items-center justify-center transition-transform',
-            isCurrent && isPlaying ? 'hidden' : 'hidden group-hover:flex'
-          )}
-        >
-          <Play className="w-3 h-3 fill-current ml-0.5" />
-        </button>
-      </div>
-
-      {/* Album artwork thumbnail */}
-      <div className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-lg overflow-hidden shrink-0 bg-black">
+      {/* Artwork */}
+      <div className="relative w-[72px] h-[72px] rounded-xl overflow-hidden shrink-0 bg-black">
         <img src={mix.cover} alt={mix.title} className="w-full h-full object-cover" loading="lazy" />
         {mix.isExclusive && (
           <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-            <Lock className="w-3.5 h-3.5 text-[#f4e059]" />
+            <Lock className="w-4 h-4 text-gold" />
           </div>
         )}
       </div>
 
-      {/* Title & DJ */}
+      {/* Title, DJ, meta */}
       <div className="min-w-0 flex-1">
         <Link
           to={getMixUrl(mix as any)}
           onClick={(e) => e.stopPropagation()}
-          className="font-display text-xs sm:text-sm font-bold uppercase tracking-tight text-text-primary hover:text-[#f4e059] transition-colors truncate block"
+          className={cn(
+            'text-[0.9375rem] leading-tight font-extrabold line-clamp-2 transition-colors',
+            isCurrent ? 'text-gold' : 'text-white hover:text-gold'
+          )}
         >
           {mix.title}
         </Link>
-        <p className="text-[11px] text-text-secondary truncate mt-0.5 flex items-center gap-1">
+        <p className="text-[0.75rem] text-text-secondary truncate mt-1 flex items-center gap-1">
           <Link
             to={`/dj/${mix.djUsername || mix.djId || mix.dj}`}
             onClick={(e) => e.stopPropagation()}
-            className="hover:text-[#f4e059] hover:underline transition-colors"
+            className="hover:text-gold transition-colors truncate"
           >
             {mix.dj}
           </Link>
-          {mix.djTier === 'legend' && (
-            <span className="text-[8px] px-1 rounded bg-[#f4e059]/20 text-[#f4e059] font-bold">PRO+</span>
-          )}
+          {djVerified && <VerifiedBadge dj={{ verified: true, subscriptionTier: mix.djTier }} size={13} />}
+          <span className="text-text-muted shrink-0">
+            {isCurrent && isPlaying ? '' : `· ${formatCompactNumber(mix.plays || 0)} plays`}
+          </span>
         </p>
-      </div>
-
-      {/* Genre Chip */}
-      <div className="hidden md:block w-28 text-left">
-        <span className="text-[10px] font-semibold text-text-secondary px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.06]">
-          {mix.genre}
-        </span>
-      </div>
-
-      {/* Stream Count */}
-      <div className="hidden sm:block w-24 text-right font-mono text-xs text-text-muted">
-        {formatCompactNumber(mix.plays || 0)} plays
-      </div>
-
-      {/* Duration */}
-      <div className="w-14 sm:w-16 text-right font-mono text-xs text-text-muted flex items-center justify-end gap-1">
-        <Clock className="w-3 h-3 text-text-muted hidden sm:inline" />
-        {formatDuration(mix.duration)}
+        <div className="mt-1.5 flex items-center gap-2 min-w-0 font-mono text-[0.625rem]">
+          <span className="font-bold uppercase tracking-wide text-gold truncate max-w-[110px]">{mix.genre}</span>
+          <span className="text-text-muted shrink-0">{formatDuration(mix.duration)}</span>
+          {playing && <PlayingWaveIndicator />}
+        </div>
       </div>
 
       {/* Actions */}
-      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-        <button onClick={handleLike} className="p-1.5 rounded-full hover:bg-white/[0.08] transition-colors">
-          <Heart className={cn('w-3.5 h-3.5', liked ? 'text-red-500 fill-red-500' : 'text-text-muted')} />
+      <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+        <button onClick={handleLike} aria-label="Like mix" className="p-1.5 rounded-full hover:bg-white/[0.08] transition-colors">
+          <Heart className={cn('w-[18px] h-[18px]', liked ? 'text-red-500 fill-red-500' : 'text-text-muted')} />
+        </button>
+        <button
+          onClick={handleRowClick}
+          aria-label={playing ? 'Pause mix' : 'Play mix'}
+          className="w-9 h-9 rounded-full bg-gold text-black flex items-center justify-center active:scale-95 transition-transform"
+        >
+          {playing ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
         </button>
       </div>
     </div>
   );
 }
 
-const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest Uploads', icon: Sparkles },
+const SORT_OPTIONS: Array<{ value: string; label: string; icon?: React.ComponentType<{ className?: string }> }> = [
+  { value: 'newest', label: 'Newest Uploads' },
   { value: 'plays', label: 'Most Streamed', icon: Flame },
   { value: 'downloads', label: 'Most Downloaded', icon: Download },
   { value: 'likes', label: 'Most Liked', icon: Heart },
@@ -394,13 +376,29 @@ const SORT_OPTIONS = [
 
 /* ═══════════════════════════ MAIN MIX HUB PAGE ═══════════════════════════ */
 export default function MixHub() {
-  const { currentTrack, isPlaying, play, pause, setQueue } = usePlayerStore();
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const play = usePlayerStore((s) => s.play);
+  const pause = usePlayerStore((s) => s.pause);
+  const setQueue = usePlayerStore((s) => s.setQueue);
 
-  const [activeGenre, setActiveGenre] = useState('all');
-  const [sortBy, setSortBy] = useState('newest');
-  const [viewMode, setViewMode] = useState<'waveform' | 'grid' | 'list'>('waveform');
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialGenre = useMemo(() => {
+    const rawParam = searchParams.get('genre') || searchParams.get('category');
+    if (!rawParam) return 'all';
+    const normalized = rawParam.replace(/-/g, ' ').toLowerCase();
+    return GENRES.find((g) => g.toLowerCase() === normalized) || rawParam;
+  }, [searchParams]);
+
+  const [activeGenre, setActiveGenre] = useState(initialGenre);
+  const [sortBy, setSortBy] = useState(searchParams.get('sortBy') || 'newest');
+  const [viewMode, setViewMode] = useState<'waveform' | 'grid' | 'list'>(
+    (searchParams.get('view') as 'waveform' | 'grid' | 'list') || 'list'
+  );
   const [page, setPage] = useState(1);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
 
   // Accumulate loaded pages for true "Load More" behavior
   const [allMixes, setAllMixes] = useState<MixTrack[]>([]);
@@ -411,33 +409,48 @@ export default function MixHub() {
   const [embedModalMix, setEmbedModalMix] = useState<MixTrack | null>(null);
   const [downloadModalData, setDownloadModalData] = useState<{ mix: any; mode: 'auth' | 'subscribe' | 'repost' | 'follow' } | null>(null);
 
-  // Sync URL genre & search params (deep links from Feed / Official Playlists)
+  // Sync incoming searchParams when navigating via Links (e.g. /mixes?genre=Afrobeats)
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const rawParam = params.get('genre') || params.get('category');
+    const rawParam = searchParams.get('genre') || searchParams.get('category');
     if (rawParam) {
       const normalized = rawParam.replace(/-/g, ' ').toLowerCase();
-      const matched = GENRES.find((g) => g.toLowerCase() === normalized);
-      setActiveGenre(matched || rawParam);
+      const matched = GENRES.find((g) => g.toLowerCase() === normalized) || rawParam;
+      if (matched !== activeGenre) {
+        setActiveGenre(matched);
+        setPage(1);
+      }
     }
-    setSearchQuery(params.get('search') || '');
-  }, []);
+    const incomingSearch = searchParams.get('search') || '';
+    if (incomingSearch !== searchQuery) {
+      setSearchQuery(incomingSearch);
+    }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reset pagination when debounced search or sort changes
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearchQuery, sortBy]);
 
   useEffect(() => {
-    const url = new URL(window.location.href);
+    const next = new URLSearchParams(searchParams);
     if (activeGenre === 'all') {
-      url.searchParams.delete('genre');
-      url.searchParams.delete('category');
+      next.delete('genre');
+      next.delete('category');
     } else {
-      url.searchParams.set('genre', activeGenre);
+      next.set('genre', activeGenre);
     }
-    if (searchQuery) {
-      url.searchParams.set('search', searchQuery);
+    if (debouncedSearchQuery) {
+      next.set('search', debouncedSearchQuery);
     } else {
-      url.searchParams.delete('search');
+      next.delete('search');
     }
-    window.history.replaceState({}, '', url.toString());
-  }, [activeGenre, searchQuery]);
+    if (sortBy && sortBy !== 'newest') {
+      next.set('sortBy', sortBy);
+    } else {
+      next.delete('sortBy');
+    }
+    setSearchParams(next, { replace: true });
+  }, [activeGenre, debouncedSearchQuery, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: genres = [] } = useMixGenres();
   const { data: trendingData = [] } = useTrendingMixes(
@@ -445,13 +458,31 @@ export default function MixHub() {
     activeGenre !== 'all' ? activeGenre : undefined
   );
 
-  const { data: latestData, isLoading: latestLoading, refetch: refetchLatest } = useMixes({
+  const { data: latestData, isLoading: latestLoading, isFetching: latestFetching, refetch: refetchLatest } = useMixes({
     genre: activeGenre !== 'all' ? activeGenre : undefined,
-    search: searchQuery || undefined,
+    search: debouncedSearchQuery || undefined,
     sortBy,
     page,
     limit: 16,
   });
+
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const hasMorePages = (latestData?.meta?.totalPages || 0) > page;
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasMorePages && !latestFetching) {
+          setPage((p) => p + 1);
+        }
+      },
+      { rootMargin: '300px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMorePages, latestFetching]);
 
   const trending = useMemo(() => (trendingData || []).map(toMixTrack), [trendingData]);
 
@@ -518,39 +549,64 @@ export default function MixHub() {
   return (
     <div className="min-h-[100dvh] bg-bg-page pb-32">
       <SEOHead
-        title="Mixes"
-        description="Stream and download high quality Sierra Leonean DJ mixes, Afrobeats, Amapiano, Dancehall, and Salone club sets."
+        title="Sets"
+        description="Stream and download high quality Sierra Leonean DJ sets, Afrobeats, Amapiano, Dancehall, and Salone club mixes."
       />
 
       {/* ════════ Page Header Banner ════════ */}
-      <section className="border-b border-dark-gray bg-gradient-to-b from-[#161614] via-[#10100f] to-black pt-6 pb-4">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
-          <h1 className="font-display text-3xl sm:text-4xl font-black uppercase tracking-tight text-white">
-            MIXES
-          </h1>
-          <div className="flex items-center gap-2">
-            {featuredMix && (
+      <section className="border-b border-dark-gray bg-black pt-4 pb-2">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-4">
+            <h1 className="font-display text-2xl sm:text-4xl font-black tracking-tight text-white">
+              Sets
+            </h1>
+            <div className="flex items-center gap-2">
+              {featuredMix && (
+                <button
+                  onClick={() => handlePlay(featuredMix)}
+                  className="inline-flex items-center justify-center gap-2 w-10 h-10 sm:w-auto sm:h-auto sm:px-4 sm:py-2 rounded-full bg-gold text-black font-bold text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 transition-all shadow-md shadow-gold/20"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span className="hidden sm:inline">Play Spotlight</span>
+                </button>
+              )}
               <button
-                onClick={() => handlePlay(featuredMix)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-gold text-black font-bold text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 transition-all shadow-md shadow-gold/20"
+                onClick={handleShufflePlay}
+                className="inline-flex items-center justify-center gap-2 w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full bg-[#111111] hover:bg-[#1B1B1B] border border-white/10 text-xs font-bold text-white transition-all"
               >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span className="hidden sm:inline">Play Spotlight</span>
+                <Shuffle className="w-3.5 h-3.5 text-gold" />
+                <span className="hidden sm:inline">Shuffle</span>
               </button>
-            )}
-            <button
-              onClick={handleShufflePlay}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-bold text-white transition-all"
-            >
-              <Shuffle className="w-3.5 h-3.5 text-gold" />
-              <span className="hidden sm:inline">Shuffle</span>
-            </button>
+            </div>
+          </div>
+
+          {/* Top Navigation Strip (Music | Sets | DJs | Playlists) */}
+          <div className="flex items-center gap-6 border-b border-white/10 -mb-2">
+            {[
+              { label: 'Music', to: '/playlists', active: false },
+              { label: 'Sets', to: '/mixes', active: true },
+              { label: 'DJs', to: '/discover', active: false },
+              { label: 'Playlists', to: '/playlists', active: false },
+            ].map((tab) => (
+              <Link
+                key={tab.label}
+                to={tab.to}
+                className={cn(
+                  'pb-2.5 text-sm font-bold border-b-2 transition-colors',
+                  tab.active
+                    ? 'border-gold text-gold'
+                    : 'border-transparent text-text-muted hover:text-white'
+                )}
+              >
+                {tab.label}
+              </Link>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* ─── 🎛️ GENRE CAPSULES & CONTROLS BAR ─── */}
-      <section className="sticky top-14 sm:top-16 lg:top-20 z-20 bg-black/95 backdrop-blur-xl border-b border-dark-gray mb-8 py-3">
+      {/* ─── ️ GENRE CAPSULES & CONTROLS BAR ─── */}
+      <section className="sticky sticky-below-header z-20 bg-black/95 backdrop-blur-xl border-b border-dark-gray mb-8 py-3">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             {/* Genre Capsules Bar */}
@@ -567,7 +623,7 @@ export default function MixHub() {
                     : 'bg-white/[0.04] text-text-secondary hover:text-white hover:bg-white/[0.08] border border-white/[0.06]'
                 )}
               >
-                All Genres
+                All genres
               </button>
 
               {genres.map((g: GenreWithCount) => (
@@ -587,11 +643,11 @@ export default function MixHub() {
                   <span>{g.name}</span>
                   <span
                     className={cn(
-                      'text-[10px] font-mono',
+                      'text-[0.625rem] font-mono',
                       activeGenre === g.name ? 'text-black/80' : 'text-text-muted'
                     )}
                   >
-                    ({g.count})
+                    {g.count}
                   </span>
                 </button>
               ))}
@@ -599,10 +655,30 @@ export default function MixHub() {
 
             {/* View Toggle & Sort Options */}
             <div className="flex items-center justify-between lg:justify-end gap-3 shrink-0">
+              {/* Mobile segmented sort */}
+              <div className="md:hidden grid grid-cols-3 w-full rounded-xl bg-white/[0.04] border border-white/[0.08] p-1">
+                {([['newest', 'Newest'], ['plays', 'Most played'], ['likes', 'Most liked']] as const).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => {
+                      setSortBy(val);
+                      setPage(1);
+                    }}
+                    className={cn(
+                      'py-2 rounded-lg text-xs font-bold transition-all',
+                      sortBy === val ? 'bg-white/[0.08] text-gold' : 'text-text-secondary'
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
-                    className="btn-press-subtle h-9 px-3.5 rounded-xl bg-white/[0.04] border border-white/[0.08] hover:border-[#f4e059]/50 text-xs font-bold text-text-primary flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+                    className="hidden md:flex btn-press-subtle h-9 px-3.5 rounded-xl bg-white/[0.04] border border-white/[0.08] hover:border-[#f4e059]/50 text-xs font-bold text-text-primary flex items-center gap-2 transition-all cursor-pointer shadow-sm"
                     aria-label="Sort mixes"
                   >
                     {(() => {
@@ -610,7 +686,7 @@ export default function MixHub() {
                       const Icon = current.icon;
                       return (
                         <>
-                          <Icon className="w-3.5 h-3.5 text-[#f4e059]" />
+                          {Icon && <Icon className="w-3.5 h-3.5 text-[#f4e059]" />}
                           <span>{current.label}</span>
                           <ChevronDown className="w-3.5 h-3.5 text-text-muted ml-0.5" />
                         </>
@@ -618,7 +694,7 @@ export default function MixHub() {
                     })()}
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="bg-[#121212] border-white/10 w-52 shadow-2xl z-50 p-1.5 rounded-2xl">
+                <DropdownMenuContent align="end" className="bg-[#121212] border-white/10 w-52 max-w-[calc(100vw-1.5rem)] shadow-2xl z-[160] p-1.5 rounded-2xl">
                   {SORT_OPTIONS.map((opt) => {
                     const Icon = opt.icon;
                     const isSelected = sortBy === opt.value;
@@ -637,7 +713,7 @@ export default function MixHub() {
                         )}
                       >
                         <div className="flex items-center gap-2.5">
-                          <Icon className={cn('w-4 h-4', isSelected ? 'text-[#f4e059]' : 'text-text-muted')} />
+                          {Icon && <Icon className={cn('w-4 h-4', isSelected ? 'text-[#f4e059]' : 'text-text-muted')} />}
                           <span>{opt.label}</span>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-[#f4e059]" />}
@@ -648,7 +724,7 @@ export default function MixHub() {
               </DropdownMenu>
 
               {/* 3-Way Layout Switcher (Waveform Cards | Grid | Tracklist) */}
-              <div className="flex rounded-xl bg-white/[0.04] border border-white/[0.08] p-0.5">
+              <div className="hidden md:flex rounded-xl bg-white/[0.04] border border-white/[0.08] p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode('waveform')}
@@ -693,12 +769,12 @@ export default function MixHub() {
         </div>
       </section>
 
-      {/* ─── 📻 ALL RELEASES / MIXES LIST ─── */}
+      {/* ───  ALL RELEASES / SETS LIST ─── */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold uppercase tracking-tight text-white">
-              {activeGenre !== 'all' ? `${activeGenre} Mixes` : 'All Releases'}
+            <h2 className="font-display text-lg sm:text-2xl font-bold tracking-tight text-white">
+              {activeGenre !== 'all' ? `${activeGenre} Sets` : 'Popular Sets'}
             </h2>
           </div>
 
@@ -710,7 +786,7 @@ export default function MixHub() {
               }}
               className="text-xs text-[#f4e059] hover:underline font-bold"
             >
-              Reset to All Genres ✕
+              Reset to All Genres
             </button>
           )}
         </div>
@@ -771,25 +847,13 @@ export default function MixHub() {
         ) : (
           /* 3. Compact List / Tracklist Table (Apple Music & Mobile List) */
           <div className="space-y-2">
-            <div className="hidden sm:flex items-center gap-4 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-text-muted border-b border-white/[0.04]">
-              <span className="w-8 text-center">#</span>
-              <span className="w-12">Art</span>
-              <span className="flex-1">Title & Artist</span>
-              <span className="hidden md:block w-28">Genre</span>
-              <span className="w-24 text-right">Plays</span>
-              <span className="w-16 text-right">Time</span>
-              <span className="w-10 text-right">Like</span>
-            </div>
-
-            {sortedLatest.map((mix: MixTrack, i: number) => (
+            {sortedLatest.map((mix: MixTrack) => (
               <MixTracklistRow
                 key={mix.id}
                 mix={mix}
-                index={i}
                 onPlay={handlePlay}
                 isCurrent={currentTrack?.id === mix.id}
                 isPlaying={isPlaying}
-                genreRank={genreRanks[mix.id]}
                 onOpenSubscribe={(m) =>
                   setSupportModalDj({
                     id: m.djId,
@@ -813,28 +877,18 @@ export default function MixHub() {
           </div>
         )}
 
-        {/* Pagination Load More */}
-        {(latestData?.meta?.totalPages || 0) > page && (
-          <div className="flex justify-center mt-10">
-            <button
-              onClick={() => setPage((p) => p + 1)}
-              disabled={latestLoading}
-              className="btn-ghost border border-white/[0.08] font-bold hover:border-[#f4e059] disabled:cursor-not-allowed" style={{ padding: '0.75rem 2rem' }}
-            >
-              {latestLoading ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Loading...
-                </>
-              ) : (
-                'Load More Releases'
-              )}
-            </button>
-          </div>
-        )}
+        {/* Infinite Scroll Sentinel */}
+        <div ref={loadMoreRef} className="flex justify-center py-8">
+          {latestFetching && page > 1 && (
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-text-muted">
+              <Loader2 className="w-4 h-4 animate-spin text-gold" />
+              <span>Loading more sets...</span>
+            </div>
+          )}
+        </div>
       </section>
 
-      {/* ─── 🚀 PROMOTION MODAL (PRO & PRO+ FEATURE) ─── */}
+      {/* ───  PROMOTION MODAL (PRO & PRO+ FEATURE) ─── */}
       {promoteModalMix && (
         <ReachListenersModal
           isOpen={!!promoteModalMix}
@@ -846,7 +900,7 @@ export default function MixHub() {
         />
       )}
 
-      {/* ─── 👑 DJ FAN SUBSCRIBE MODAL (EXCLUSIVE MIXES) ─── */}
+      {/* ───  DJ FAN SUBSCRIBE MODAL (EXCLUSIVE MIXES) ─── */}
       {supportModalDj && (
         <DjSupportModal
           isOpen={!!supportModalDj}
@@ -867,7 +921,7 @@ export default function MixHub() {
         />
       )}
 
-      {/* ─── 📥 MIX DOWNLOAD MODAL (AUTH & SUBSCRIBE) ─── */}
+      {/* ───  MIX DOWNLOAD MODAL (AUTH & SUBSCRIBE) ─── */}
       <MixDownloadModal
         isOpen={!!downloadModalData}
         onClose={() => setDownloadModalData(null)}

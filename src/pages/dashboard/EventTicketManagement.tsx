@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import {
   ArrowLeft, Loader2, Search, Filter, CheckCircle2, XCircle, Ban,
   QrCode, Download, Users, CheckSquare, RefreshCw, UserPlus,
-  Clock, ShieldCheck, X, FileImage, Copy, Check, Sparkles
+  Clock, ShieldCheck, X, FileImage, Copy, Check
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEventTickets, useEventCustomers, useTicketAction, useBulkTicketAction, useEventAvailability } from '@/hooks/useEventTicketing';
@@ -201,7 +201,7 @@ export default function EventTicketManagement() {
           onClick={() => { setStatus(''); setPage(1); }}
           className={`bg-[#111] border rounded-xl p-3 cursor-pointer transition-all ${status === '' ? 'border-gold/50 bg-gold/5' : 'border-white/10 hover:border-white/20'}`}
         >
-          <p className="text-[11px] text-text-muted uppercase font-semibold">Total Issued</p>
+          <p className="text-[0.6875rem] text-text-muted uppercase font-semibold">Total Issued</p>
           <p className="text-2xl font-bold text-white mt-1">{summary.total || items.length}</p>
         </div>
 
@@ -209,7 +209,7 @@ export default function EventTicketManagement() {
           onClick={() => { setStatus('checked_in'); setPage(1); }}
           className={`bg-[#111] border rounded-xl p-3 cursor-pointer transition-all ${status === 'checked_in' ? 'border-blue-400/50 bg-blue-400/5' : 'border-white/10 hover:border-white/20'}`}
         >
-          <p className="text-[11px] text-blue-400 uppercase font-semibold flex items-center gap-1">
+          <p className="text-[0.6875rem] text-blue-400 uppercase font-semibold flex items-center gap-1">
             <CheckCircle2 size={12} /> Checked In
           </p>
           <p className="text-2xl font-bold text-white mt-1">{summary.checkedIn || 0}</p>
@@ -219,7 +219,7 @@ export default function EventTicketManagement() {
           onClick={() => { setStatus('approved'); setPage(1); }}
           className={`bg-[#111] border rounded-xl p-3 cursor-pointer transition-all ${status === 'approved' ? 'border-green-400/50 bg-green-400/5' : 'border-white/10 hover:border-white/20'}`}
         >
-          <p className="text-[11px] text-green-400 uppercase font-semibold flex items-center gap-1">
+          <p className="text-[0.6875rem] text-green-400 uppercase font-semibold flex items-center gap-1">
             <Clock size={12} /> Pending Arrival
           </p>
           <p className="text-2xl font-bold text-white mt-1">{summary.pendingArrival || summary.approved || 0}</p>
@@ -229,7 +229,7 @@ export default function EventTicketManagement() {
           onClick={() => { setStatus('pending'); setPage(1); }}
           className={`bg-[#111] border rounded-xl p-3 cursor-pointer transition-all ${status === 'pending' ? 'border-yellow-400/50 bg-yellow-400/5' : 'border-white/10 hover:border-white/20'}`}
         >
-          <p className="text-[11px] text-yellow-400 uppercase font-semibold flex items-center gap-1">
+          <p className="text-[0.6875rem] text-yellow-400 uppercase font-semibold flex items-center gap-1">
             <ShieldCheck size={12} /> Pending Approval
           </p>
           <p className="text-2xl font-bold text-yellow-400 mt-1">{summary.pending || 0}</p>
@@ -301,11 +301,11 @@ export default function EventTicketManagement() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="text-sm font-semibold text-text-primary">{item.buyerName || item.user?.name || item.user?.username || 'Attendee'}</p>
-                        <Badge className={`text-[10px] ${statusColor[item.status] || 'text-text-muted border-white/10 bg-white/5'}`}>
+                        <Badge className={`text-[0.625rem] ${statusColor[item.status] || 'text-text-muted border-white/10 bg-white/5'}`}>
                           {item.status === 'checked_in' ? 'Checked In' : item.status === 'approved' ? 'Approved (Awaiting Entry)' : item.status === 'pending' ? 'Pending Approval' : item.status}
                         </Badge>
                         {item.paymentMethod && (
-                          <Badge className="text-[10px] bg-white/5 text-text-muted border-white/10">
+                          <Badge className="text-[0.625rem] bg-white/5 text-text-muted border-white/10">
                             {item.paymentMethod.replace('_', ' ')}
                           </Badge>
                         )}
@@ -316,7 +316,7 @@ export default function EventTicketManagement() {
                         {item.buyerPhone && <span>· {item.buyerPhone}</span>}
                       </div>
 
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[11px] text-text-secondary">
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[0.6875rem] text-text-secondary">
                         <span className="text-gold font-medium">{item.ticketType?.name || 'Standard Pass'}</span>
                         <span className="font-mono bg-white/5 px-2 py-0.5 rounded text-white font-semibold">#{item.ticketNumber}</span>
                         <span>{formatCurrency(item.amount, item.currency)}</span>
@@ -330,7 +330,7 @@ export default function EventTicketManagement() {
                       {item.paymentScreenshot && (
                         <button
                           onClick={() => setProofModalUrl(withAuthToken(item.paymentScreenshot))}
-                          className="inline-flex items-center gap-1 text-[11px] text-gold hover:underline mt-2"
+                          className="inline-flex items-center gap-1 text-[0.6875rem] text-gold hover:underline mt-2"
                         >
                           <FileImage size={12} /> View Payment Receipt Proof
                         </button>
@@ -410,8 +410,8 @@ export default function EventTicketManagement() {
 
       {/* MODAL: ADD GUEST TO LIST */}
       {addGuestOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-black-surface border border-gold/30 rounded-2xl p-6 max-w-md w-full space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-black-surface border border-gold/30 rounded-2xl p-6 max-w-md w-full space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-text-primary text-lg uppercase flex items-center gap-2">
                 <UserPlus size={18} className="text-gold" /> Add Guest to List
@@ -543,11 +543,11 @@ export default function EventTicketManagement() {
 
       {/* MODAL: VIEW QR CODE */}
       {qrModalTicket && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-black-surface border border-gold/40 rounded-2xl p-6 max-w-sm w-full space-y-4 text-center">
+        <div className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-black-surface border border-gold/40 rounded-2xl p-6 max-w-sm w-full max-h-[90dvh] overflow-y-auto overscroll-contain space-y-4 text-center">
             <div className="flex items-center justify-between">
-              <p className="text-xs uppercase font-bold text-gold tracking-wider flex items-center gap-1">
-                <Sparkles size={14} /> Official QR Ticket
+              <p className="text-xs uppercase font-bold text-gold tracking-wider">
+                Official QR Ticket
               </p>
               <button onClick={() => setQrModalTicket(null)} className="p-1 text-text-muted hover:text-white">
                 <X size={18} />
@@ -570,7 +570,7 @@ export default function EventTicketManagement() {
             <div className="space-y-1">
               <p className="text-base font-bold text-white">{qrModalTicket.buyerName || qrModalTicket.user?.name || 'Attendee'}</p>
               <p className="text-xs text-gold font-medium">{qrModalTicket.ticketType?.name || 'Standard Ticket'}</p>
-              <Badge className={`text-[10px] mt-1 ${statusColor[qrModalTicket.status] || 'bg-white/10 text-white'}`}>
+              <Badge className={`text-[0.625rem] mt-1 ${statusColor[qrModalTicket.status] || 'bg-white/10 text-white'}`}>
                 {qrModalTicket.status === 'checked_in' ? 'Checked In' : 'Valid Pass - Approved'}
               </Badge>
             </div>
@@ -602,8 +602,8 @@ export default function EventTicketManagement() {
 
       {/* MODAL: PROOF SCREENSHOT PREVIEW */}
       {proofModalUrl && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setProofModalUrl(null)}>
-          <div className="relative max-w-lg w-full bg-black-surface border border-white/10 rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[150] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setProofModalUrl(null)}>
+          <div className="relative max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain bg-black-surface border border-white/10 rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <p className="text-sm font-bold text-white flex items-center gap-1.5">
                 <FileImage size={16} className="text-gold" /> Payment Screenshot Proof
@@ -612,8 +612,8 @@ export default function EventTicketManagement() {
                 <X size={18} />
               </button>
             </div>
-            <div className="rounded-xl overflow-hidden bg-black max-h-[70vh] flex items-center justify-center">
-              <img src={proofModalUrl} alt="Payment proof" className="w-full h-auto object-contain max-h-[68vh]" />
+            <div className="rounded-xl overflow-hidden bg-black max-h-[70dvh] flex items-center justify-center">
+              <img src={proofModalUrl} alt="Payment proof" className="w-full h-auto object-contain max-h-[68dvh]" />
             </div>
           </div>
         </div>

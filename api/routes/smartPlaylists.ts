@@ -1,6 +1,7 @@
 const express = require('express');
 const { prisma } = require('../utils/prisma');
-const logger = require('../utils/logger');
+const _loggerMod = require('../utils/logger');
+const logger = _loggerMod.logger || _loggerMod.default || _loggerMod;
 const { ok, fail } = require('../utils/response');
 const {
   generateSmartPlaylistItems,

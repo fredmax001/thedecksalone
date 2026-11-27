@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { formatPageTitle } from '@/components/SEOHead';
+import { buildPublicUrl, ensurePublicShareUrl } from '@/lib/publicUrl';
 
 export function usePageMeta(title: string, description: string, image?: string, url?: string) {
   useEffect(() => {
@@ -30,8 +31,10 @@ export function usePageMeta(title: string, description: string, image?: string, 
     setMeta('meta[name="twitter:description"]', 'name', description);
     setMeta('meta[name="twitter:image"]', 'name', image);
 
-    // Update canonical link tag
-    const canonical = url || (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname.replace(/\/$/, '') || '/'}` : '');
+    // Update canonical link tag using public canonical origin
+    const canonical = url
+      ? ensurePublicShareUrl(url)
+      : (typeof window !== 'undefined' ? buildPublicUrl(window.location.pathname.replace(/\/$/, '') || '/') : '');
     if (canonical) {
       let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
       if (!canonicalLink) {

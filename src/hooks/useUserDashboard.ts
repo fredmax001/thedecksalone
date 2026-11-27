@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { buildQueryString } from '@/lib/url';
 import { getApiErrorMessage } from '@/lib/apiErrors';
+import { useAuthStore } from '@/stores/authStore';
 
 /* ─── Bookings ─── */
 export interface UserBooking {
@@ -84,8 +85,10 @@ export interface FollowingDJ {
 }
 
 export function useFollowing() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   return useQuery({
     queryKey: ['following'],
+    enabled: isAuthenticated,
     queryFn: async () => {
       const res = await api.get('/users/following');
       return (res.data.data || []) as FollowingDJ[];

@@ -54,7 +54,7 @@ export default function PopupManager() {
 function PopupBanner({ popup, index, onDismiss }: { popup: Popup; index: number; onDismiss: () => void }) {
   return (
     <div
-      className="fixed inset-x-0 top-0 z-[60] px-3 pt-[calc(env(safe-area-inset-top,0px)+8px)]"
+      className="fixed inset-x-0 top-0 z-[140] px-3 pt-[calc(env(safe-area-inset-top,0px)+8px)]"
       style={{ transform: `translateY(${index * 56}px)` }}
     >
       <div className="mx-auto max-w-3xl flex items-start gap-3 rounded-2xl border border-[#f4e059]/30 bg-[#111111]/95 backdrop-blur-xl px-4 py-3 shadow-[0_8px_30px_rgba(0,0,0,0.5)]">

@@ -288,7 +288,7 @@ export function BookingCalendar({
 
                 {!isPast && (
                   <span
-                    className={`text-[8px] sm:text-[9px] px-1 py-0.2 rounded font-mono leading-tight border truncate max-w-full ${
+                    className={`text-[0.5rem] sm:text-[0.5625rem] px-1 py-0.2 rounded font-mono leading-tight border truncate max-w-full ${
                       isSelected ? 'bg-black/20 text-black border-black/30' : badgeColor
                     }`}
                   >
@@ -361,12 +361,12 @@ export function BookingCalendar({
                         {isSlotSelected && <CheckCircle2 className="w-4 h-4 text-black shrink-0" />}
                       </div>
 
-                      <div className="text-[11px] font-mono tracking-tight opacity-90">
+                      <div className="text-[0.6875rem] font-mono tracking-tight opacity-90">
                         {slot.period}
                       </div>
 
-                      <p className={`text-[10px] leading-tight line-clamp-2 ${isSlotSelected ? 'text-black/80' : 'text-text-muted'}`}>
-                        {isBooked ? '⛔ Already Booked' : slot.description}
+                      <p className={`text-[0.625rem] leading-tight line-clamp-2 ${isSlotSelected ? 'text-black/80' : 'text-text-muted'}`}>
+                        {isBooked ? 'Already Booked' : slot.description}
                       </p>
                     </button>
                   );

@@ -43,21 +43,22 @@ export interface FeedStats {
 export function useRecommendedDjs(limit = 8) {
   return useQuery<RecommendedDJ[]>({
     queryKey: ['recommended-djs', limit],
-    queryFn: async () => {
-      const res = await api.get(`/discover/djs/recommended?limit=${limit}`);
+    queryFn: async ({ signal }) => {
+      const res = await api.get(`/discover/djs/recommended?limit=${limit}`, { signal });
       return res.data?.data || [];
     },
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
 }
 
-export function useForYouPlaylists() {
+export function useForYouPlaylists(enabled = true) {
   return useQuery<ForYouPlaylist[]>({
     queryKey: ['for-you-playlists'],
-    queryFn: async () => {
-      const res = await api.get('/discover/playlists/for-you');
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/discover/playlists/for-you', { signal });
       return res.data?.data || [];
     },
+    enabled,
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
 }
@@ -68,8 +69,8 @@ export function useFeedStats() {
 
   const query = useQuery<FeedStats>({
     queryKey: ['feed-stats', lastVisit],
-    queryFn: async () => {
-      const res = await api.get(`/discover/feed/stats?since=${encodeURIComponent(lastVisit)}`);
+    queryFn: async ({ signal }) => {
+      const res = await api.get(`/discover/feed/stats?since=${encodeURIComponent(lastVisit)}`, { signal });
       return res.data?.data || {
         since: lastVisit,
         newMixesCount: 0,

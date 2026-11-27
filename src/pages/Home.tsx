@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Navigate, Link } from 'react-router-dom';
-import { Sparkles, ArrowRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import SEOHead from '@/components/SEOHead';
 import { useHomeData } from '@/hooks/useHomeData';
 import { useAuthStore } from '@/stores/authStore';
@@ -12,8 +12,7 @@ import PlaylistGrid from '@/components/home/PlaylistGrid';
 import RankingList from '@/components/home/RankingList';
 import EventCarousel from '@/components/feed/EventCarousel';
 import AdStrip from '@/components/home/AdStrip';
-import { FeedSectionSkeleton } from '@/components/ui/page-skeletons';
-import { useDelayedLoading } from '@/hooks/use-delayed-loading';
+import { HomeSkeleton } from '@/components/ui/page-skeletons';
 
 export default function Home() {
   const { user, isAuthenticated } = useAuthStore();
@@ -47,14 +46,9 @@ export default function Home() {
   }
 
   const showLoader = isLoading && !forceShow;
-  const showSkeleton = useDelayedLoading(isLoading);
 
   if (showLoader) {
-    return (
-      <div className="min-h-screen bg-black">
-        {showSkeleton ? <FeedSectionSkeleton sections={2} /> : null}
-      </div>
-    );
+    return <HomeSkeleton />;
   }
 
   const djs = featuredDJs.data || [];
@@ -67,7 +61,7 @@ export default function Home() {
   const eventsList = (events.data && events.data.length > 0) ? events.data : (homeAdBoard.data?.events || []);
 
   return (
-    <div className="bg-black min-h-screen">
+    <div className="bg-black min-h-dvh">
       <SEOHead
         title="Deck Salone"
         description="Discover top DJs, listen to exclusive Sierra Leonean mixes, book DJs for events, and experience live DJ battles on Deck Salone."
@@ -82,41 +76,40 @@ export default function Home() {
 
         <section className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-10">
           <MixCarousel
-            title="Trending Mixes"
+            title="Featured Sets"
             mixes={mixes}
-            action={{ label: 'See all', to: '/mixes' }}
+            action={{ label: 'See All', to: '/mixes' }}
           />
         </section>
 
         {/* ─── GUEST CONVERSION BANNER (Sign Up Free & Unlock Features) ─── */}
         {!isAuthenticated && (
           <section className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-10">
-            <div className="relative overflow-hidden rounded-3xl border border-[#f4e059]/30 bg-gradient-to-r from-[#17140b] via-[#12110e] to-[#0a0a0a] p-6 sm:p-8 shadow-2xl">
-              <div className="absolute -right-20 -top-20 w-72 h-72 rounded-full bg-[#f4e059]/10 blur-3xl pointer-events-none" />
+            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black-surface p-6 sm:p-8">
               <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div className="space-y-2 max-w-xl">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#f4e059]/10 text-[#f4e059] border border-[#f4e059]/30">
-                    <Sparkles className="w-3 h-3" /> Join Sierra Leone's #1 DJ Hub
+                  <span className="inline-flex items-center px-3 py-1 rounded-full text-[0.625rem] font-bold uppercase tracking-wider bg-[#f4e059]/10 text-[#f4e059] border border-[#f4e059]/30">
+                    Sierra Leone's #1 DJ Hub
                   </span>
                   <h3 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-tight text-white">
                     Listen Freely. Follow Top DJs. Never Miss a Drop.
                   </h3>
                   <p className="text-xs sm:text-sm text-text-muted leading-relaxed">
-                    Create a free account in 10 seconds to save your favorite mixes, build playlists, follow top Sierra Leonean DJs, and get tickets to exclusive events.
+                    Create a free account to stream mixes, build playlists, follow DJs, and buy event tickets.
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
                   <Link
                     to="/register"
-                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gold-gradient text-black px-6 py-3.5 text-xs font-black uppercase tracking-wider hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-gold/25"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-gold text-black px-6 py-3 text-xs font-black uppercase tracking-wider hover:brightness-110 active:scale-95 transition-all shadow-md"
                   >
                     Create Free Account <ArrowRight className="w-4 h-4" />
                   </Link>
                   <Link
                     to="/mixes"
-                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/10 hover:border-gold/40 text-text-secondary hover:text-white px-5 py-3.5 text-xs font-bold uppercase tracking-wider transition-all"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 hover:border-gold/40 text-text-secondary hover:text-white px-5 py-3 text-xs font-bold uppercase tracking-wider transition-all"
                   >
-                    Browse All Mixes
+                    Browse Mixes
                   </Link>
                 </div>
               </div>
@@ -126,17 +119,27 @@ export default function Home() {
 
         <section className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-10">
           <DjCarousel
-            title="Featured DJs"
+            title="Trending DJs"
             djs={djs}
-            action={{ label: 'See all', to: '/discover' }}
+            action={{ label: 'See All', to: '/discover' }}
           />
         </section>
+
+        {trendingList.length > 0 && (
+          <section className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-10">
+            <MixCarousel
+              title="Recently Uploaded Sets"
+              mixes={trendingList}
+              action={{ label: 'See All', to: '/mixes?sortBy=newest' }}
+            />
+          </section>
+        )}
 
         <section className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-10">
           <PlaylistGrid
             title="Official Playlists"
             playlists={playlists}
-            action={{ label: 'Browse all', to: '/playlists' }}
+            action={{ label: 'Browse All', to: '/playlists' }}
           />
         </section>
 

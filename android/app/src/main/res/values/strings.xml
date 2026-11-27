@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Deck Salone</string>
-    <string name="title_activity_main">Deck Salone</string>
+    <string name="app_name">DeckSalone</string>
+    <string name="title_activity_main">DeckSalone</string>
     <string name="package_name">decksalone.com</string>
     <string name="custom_url_scheme">decksalone.com</string>
 </resources>

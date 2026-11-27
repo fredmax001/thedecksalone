@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Trophy, TrendingUp, TrendingDown, MapPin, ChevronUp, ChevronDown } from 'lucide-react';
+import { TrendingUp, TrendingDown, MapPin, ChevronUp, ChevronDown } from 'lucide-react';
 import { getMediaUrl } from '@/lib/api';
 import SectionHeader from './SectionHeader';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
@@ -31,7 +31,6 @@ export default function RankingList({ djs }: RankingListProps) {
           title="Top Rankings"
           subtitle="This week's highest rated DJs"
           action={{ label: 'Full list', to: '/rankings' }}
-          icon={<Trophy className="w-4 h-4" />}
         />
         <div className="rounded-2xl border border-dark-gray bg-black-surface p-8 text-center text-text-secondary text-sm">
           No rankings available yet.
@@ -48,7 +47,6 @@ export default function RankingList({ djs }: RankingListProps) {
         title="Top Rankings"
         subtitle="This week's highest rated DJs"
         action={{ label: 'Full list', to: '/rankings' }}
-        icon={<Trophy className="w-4 h-4" />}
       />
 
       <div className="rounded-2xl border border-dark-gray bg-black-surface overflow-hidden shadow-card">
@@ -74,7 +72,7 @@ export default function RankingList({ djs }: RankingListProps) {
 
                 <div className="shrink-0">
                   <img
-                    src={dj.avatar ? getMediaUrl(dj.avatar) : '/default-avatar.jpg'}
+                    src={dj.avatar ? getMediaUrl(dj.avatar, 200) : '/default-avatar.jpg'}
                     alt={dj.stageName}
                     className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover border-2 ${getRankBorder(dj.rankingPosition || i + 1)}`}
                     onError={(e) => {
@@ -91,11 +89,11 @@ export default function RankingList({ djs }: RankingListProps) {
                     {dj.verified && <VerifiedBadge dj={dj} size={14} />}
                   </div>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-[10px] sm:text-xs text-text-muted flex items-center gap-1">
+                    <span className="text-[0.625rem] sm:text-xs text-text-muted flex items-center gap-1">
                       <MapPin className="w-3 h-3" />
                       {dj.city || 'Freetown'}
                     </span>
-                    <span className="text-[10px] sm:text-xs text-text-muted">
+                    <span className="text-[0.625rem] sm:text-xs text-text-muted">
                       {formatCompactNumber(dj.totalStreams || 0)} streams
                     </span>
                   </div>
@@ -103,7 +101,7 @@ export default function RankingList({ djs }: RankingListProps) {
 
                 <div className="hidden sm:flex flex-col items-end w-20 shrink-0">
                   <span className="font-mono text-sm font-bold text-gold">{dj.rankingScore?.toFixed(1) || '0.0'}</span>
-                  <div className="flex items-center gap-1 text-[10px]">
+                  <div className="flex items-center gap-1 text-[0.625rem]">
                     {trend >= 0 ? (
                       <>
                         <ChevronUp className="w-3 h-3 text-green" />

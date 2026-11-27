@@ -7,7 +7,6 @@ import {
   Image as ImageIcon,
   Music,
   MapPin,
-  Sparkles,
   Lock,
   Download,
   MessageSquare,
@@ -300,6 +299,15 @@ export default function EditMix() {
     }
   };
 
+  // Track sticky bottom Save CTA bar clearance globally
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--sticky-cta-height', '60px');
+    return () => {
+      root.style.setProperty('--sticky-cta-height', '0px');
+    };
+  }, []);
+
   // Delete Mix
   const handleDeleteMix = async () => {
     if (!id) return;
@@ -322,7 +330,7 @@ export default function EditMix() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#0a0a0a] text-white flex flex-col items-center justify-center p-4">
         <Loader2 className="w-8 h-8 text-[#f4e059] animate-spin mb-3" />
         <p className="text-sm font-mono text-text-muted">Loading mix details...</p>
       </div>
@@ -333,7 +341,7 @@ export default function EditMix() {
   const currentCover = coverPreview || coverImage || '/mix-placeholder.jpg';
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col pb-24 md:pb-20">
+    <div className="min-h-dvh bg-[#0a0a0a] text-white flex flex-col pb-[calc(var(--sticky-cta-height,60px)+var(--mini-player-height,0px)+env(safe-area-inset-bottom,0px)+2.5rem)] md:pb-36">
       {/* ─── TOP HEADER BAR ─── */}
       <header className="sticky top-0 z-40 bg-[#0e0e0e]/95 backdrop-blur-md border-b border-white/10 px-3 sm:px-6 py-2.5 flex items-center justify-between gap-3 pt-[calc(env(safe-area-inset-top,0px)+10px)]">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -353,7 +361,7 @@ export default function EditMix() {
             <h1 className="font-display text-xs sm:text-sm font-bold uppercase tracking-tight text-white truncate">
               {title || 'Edit Mix'}
             </h1>
-            <p className="text-[10px] text-text-muted font-mono truncate hidden sm:block">
+            <p className="text-[0.625rem] text-text-muted font-mono truncate hidden sm:block">
               {genre} • {category}
             </p>
           </div>
@@ -427,7 +435,7 @@ export default function EditMix() {
                 <button
                   type="button"
                   onClick={() => coverInputRef.current?.click()}
-                  className="absolute inset-0 bg-black/60 backdrop-blur-xs flex flex-col items-center justify-center gap-1 opacity-90 sm:opacity-0 group-hover:opacity-100 transition-opacity text-white font-bold text-[10px] sm:text-[11px] uppercase tracking-wider cursor-pointer"
+                  className="absolute inset-0 bg-black/60 backdrop-blur-xs flex flex-col items-center justify-center gap-1 opacity-90 sm:opacity-0 group-hover:opacity-100 transition-opacity text-white font-bold text-[0.625rem] sm:text-[0.6875rem] uppercase tracking-wider cursor-pointer"
                 >
                   <ImageIcon className="w-5 h-5 text-[#f4e059]" />
                   <span>Change Cover</span>
@@ -437,7 +445,7 @@ export default function EditMix() {
               {/* Title & Link Info */}
               <div className="flex-1 w-full space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                  <label className="text-[0.6875rem] font-bold uppercase tracking-wider text-text-muted">
                     Title
                   </label>
                   <button
@@ -457,7 +465,7 @@ export default function EditMix() {
                 />
 
                 {/* Link & Filename */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-white/5 text-[11px] text-text-muted font-mono">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-white/5 text-[0.6875rem] text-text-muted font-mono">
                   <div className="flex items-center gap-1.5 truncate">
                     <span className="text-text-secondary">Link:</span>
                     <span className="truncate text-[#f4e059]">{mixUrl}</span>
@@ -483,7 +491,7 @@ export default function EditMix() {
 
             {/* 2. TAGS SECTION */}
             <div className="bg-[#141312] border border-white/[0.08] rounded-2xl p-3.5 sm:p-4 space-y-2.5 shadow-lg">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-text-muted block">
+              <label className="text-[0.6875rem] font-bold uppercase tracking-wider text-text-muted block">
                 Tags
               </label>
               <div className="flex flex-wrap items-center gap-1.5 p-2 bg-black/60 border border-white/10 rounded-xl min-h-[44px]">
@@ -527,14 +535,14 @@ export default function EditMix() {
               </div>
 
               {/* Used before quick suggestions */}
-              <div className="flex items-center gap-1.5 flex-wrap pt-1 text-[11px]">
+              <div className="flex items-center gap-1.5 flex-wrap pt-1 text-[0.6875rem]">
                 <span className="text-text-muted">Used before:</span>
                 {SUGGESTED_TAGS.map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => handleAddTag(s)}
-                    className="px-2 py-0.5 rounded-full bg-white/5 hover:bg-[#f4e059]/20 border border-white/10 hover:border-[#f4e059]/40 text-text-secondary hover:text-[#f4e059] text-[10px] font-medium transition-colors"
+                    className="px-2 py-0.5 rounded-full bg-white/5 hover:bg-[#f4e059]/20 border border-white/10 hover:border-[#f4e059]/40 text-text-secondary hover:text-[#f4e059] text-[0.625rem] font-medium transition-colors"
                   >
                     #{s}
                   </button>
@@ -551,7 +559,7 @@ export default function EditMix() {
                 <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-black/30 border border-rose-500/20">
                   <div>
                     <p className="text-xs font-bold text-white">Let only Fans play this content</p>
-                    <p className="text-[10px] text-rose-200/70">Subscribers & VIP members only</p>
+                    <p className="text-[0.625rem] text-rose-200/70">Subscribers & VIP members only</p>
                   </div>
                   <Switch checked={isExclusive} onCheckedChange={setIsExclusive} />
                 </div>
@@ -559,7 +567,7 @@ export default function EditMix() {
                 <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-black/30 border border-rose-500/20">
                   <div>
                     <p className="text-xs font-bold text-white">Fans see the tracklist</p>
-                    <p className="text-[10px] text-rose-200/70">Exclusive track list preview</p>
+                    <p className="text-[0.625rem] text-rose-200/70">Exclusive track list preview</p>
                   </div>
                   <Switch checked={fansSeeTracklist} onCheckedChange={setFansSeeTracklist} />
                 </div>
@@ -581,7 +589,7 @@ export default function EditMix() {
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="text-xs font-bold text-white">Private - not visible for others</p>
-                        <p className="text-[10px] text-text-muted">Only you can view and play this mix</p>
+                        <p className="text-[0.625rem] text-text-muted">Only you can view and play this mix</p>
                       </div>
                       <Switch checked={isPrivate} onCheckedChange={setIsPrivate} />
                     </div>
@@ -589,7 +597,7 @@ export default function EditMix() {
                     <div className="flex items-start justify-between gap-3 pt-2 border-t border-white/5">
                       <div>
                         <p className="text-xs font-bold text-white">Not listed</p>
-                        <p className="text-[10px] text-text-muted leading-relaxed">
+                        <p className="text-[0.625rem] text-text-muted leading-relaxed">
                           Hidden inside genres, sitemaps, official lists and search engines. Only visible inside your followers feed and profile.
                         </p>
                       </div>
@@ -599,7 +607,7 @@ export default function EditMix() {
                     <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/5">
                       <div>
                         <p className="text-xs font-bold text-white">Do not show statistics</p>
-                        <p className="text-[10px] text-text-muted">Hide public play/download counters</p>
+                        <p className="text-[0.625rem] text-text-muted">Hide public play/download counters</p>
                       </div>
                       <Switch checked={doNotShowStats} onCheckedChange={setDoNotShowStats} />
                     </div>
@@ -607,7 +615,7 @@ export default function EditMix() {
                     <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/5">
                       <div>
                         <p className="text-xs font-bold text-white">Allow / show comments</p>
-                        <p className="text-[10px] text-text-muted">Let listeners leave timestamped comments</p>
+                        <p className="text-[0.625rem] text-text-muted">Let listeners leave timestamped comments</p>
                       </div>
                       <Switch checked={allowComments} onCheckedChange={setAllowComments} />
                     </div>
@@ -625,7 +633,7 @@ export default function EditMix() {
                       href={audioUrl || '#'}
                       target="_blank"
                       rel="noreferrer"
-                      className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-white/10 hover:bg-white/20 text-white transition-colors"
+                      className="px-2 py-0.5 rounded text-[0.625rem] font-bold uppercase bg-white/10 hover:bg-white/20 text-white transition-colors"
                     >
                       Download now
                     </a>
@@ -635,7 +643,7 @@ export default function EditMix() {
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="text-xs font-bold text-white">Allow public downloads</p>
-                        <p className="text-[10px] text-text-muted">Direct free MP3 download for all listeners</p>
+                        <p className="text-[0.625rem] text-text-muted">Direct free MP3 download for all listeners</p>
                       </div>
                       <Switch
                         checked={allowPublicDownloads}
@@ -652,7 +660,7 @@ export default function EditMix() {
                     <div className="flex items-start justify-between gap-3 pt-2 border-t border-white/5">
                       <div>
                         <p className="text-xs font-bold text-white">Repost to Download</p>
-                        <p className="text-[10px] text-text-muted leading-relaxed">
+                        <p className="text-[0.625rem] text-text-muted leading-relaxed">
                           Download is only active for users who reposted your upload.
                         </p>
                       </div>
@@ -671,7 +679,7 @@ export default function EditMix() {
                     <div className="flex items-start justify-between gap-3 pt-2 border-t border-white/5">
                       <div>
                         <p className="text-xs font-bold text-white">Follow to Download</p>
-                        <p className="text-[10px] text-text-muted leading-relaxed">
+                        <p className="text-[0.625rem] text-text-muted leading-relaxed">
                           Download is only active for users who are following you.
                         </p>
                       </div>
@@ -750,7 +758,7 @@ export default function EditMix() {
                   <button
                     type="button"
                     onClick={handleInsertTracklistTemplate}
-                    className="ml-auto px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-[#f4e059]/15 text-[#f4e059] hover:bg-[#f4e059]/25 transition-colors"
+                    className="ml-auto px-2 py-0.5 rounded text-[0.625rem] font-bold uppercase bg-[#f4e059]/15 text-[#f4e059] hover:bg-[#f4e059]/25 transition-colors"
                     title="Insert Tracklist Template"
                   >
                     + Tracklist
@@ -764,7 +772,7 @@ export default function EditMix() {
                   placeholder="Tell your listeners about this mix, artists featured, tracklist, shoutouts, or event info..."
                   className="bg-black/60 border-white/10 text-xs text-white leading-relaxed focus:border-[#f4e059] flex-1 min-h-[260px] rounded-xl font-mono"
                 />
-                <p className="text-[10px] text-text-muted font-mono">
+                <p className="text-[0.625rem] text-text-muted font-mono">
                   Tag other users by using "@". Supports markdown and links.
                 </p>
               </div>
@@ -780,7 +788,7 @@ export default function EditMix() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {/* Genre */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     Genre
                   </label>
                   <select
@@ -798,7 +806,7 @@ export default function EditMix() {
 
                 {/* Sub-genres */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     Sub-Genres
                   </label>
                   <Input
@@ -811,7 +819,7 @@ export default function EditMix() {
 
                 {/* Mood */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     Mood
                   </label>
                   <select
@@ -832,7 +840,7 @@ export default function EditMix() {
 
                 {/* Energy */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     Energy
                   </label>
                   <select
@@ -853,7 +861,7 @@ export default function EditMix() {
 
                 {/* Select Type */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     Select Type
                   </label>
                   <select
@@ -871,7 +879,7 @@ export default function EditMix() {
 
                 {/* Recording Location */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     Recording Location
                   </label>
                   <div className="relative">
@@ -887,7 +895,7 @@ export default function EditMix() {
 
                 {/* Version */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     Version
                   </label>
                   <Input
@@ -901,7 +909,7 @@ export default function EditMix() {
                 {/* BPM & Key */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                    <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                       BPM
                     </label>
                     <Input
@@ -912,7 +920,7 @@ export default function EditMix() {
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                    <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                       Key
                     </label>
                     <Input
@@ -930,7 +938,7 @@ export default function EditMix() {
                 <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-black/30 border border-white/5">
                   <div>
                     <p className="text-xs font-semibold text-white">Show auto-generated BPM and Key</p>
-                    <p className="text-[10px] text-text-muted">Display detected BPM & harmonic key on waveform</p>
+                    <p className="text-[0.625rem] text-text-muted">Display detected BPM & harmonic key on waveform</p>
                   </div>
                   <Switch checked={showAutoBpmKey} onCheckedChange={setShowAutoBpmKey} />
                 </div>
@@ -938,7 +946,7 @@ export default function EditMix() {
                 <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-black/30 border border-white/5">
                   <div>
                     <p className="text-xs font-semibold text-white">Was this sound produced using AI?</p>
-                    <p className="text-[10px] text-text-muted">Declare AI assistance in stem production</p>
+                    <p className="text-[0.625rem] text-text-muted">Declare AI assistance in stem production</p>
                   </div>
                   <Switch checked={isAiProduced} onCheckedChange={setIsAiProduced} />
                 </div>
@@ -947,7 +955,7 @@ export default function EditMix() {
               {/* Release Date & License */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/5">
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     Release Date
                   </label>
                   <Input
@@ -959,7 +967,7 @@ export default function EditMix() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold uppercase text-text-muted block mb-1">
+                  <label className="text-[0.6875rem] font-bold uppercase text-text-muted block mb-1">
                     License
                   </label>
                   <select
@@ -1017,9 +1025,8 @@ export default function EditMix() {
             </p>
             <Link
               to="/dashboard/subscription"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#f4e059] text-black text-xs font-black uppercase tracking-wider shadow-md hover:brightness-110"
+              className="inline-flex items-center px-4 py-2.5 rounded-xl bg-[#f4e059] text-black text-xs font-black uppercase tracking-wider shadow-md hover:brightness-110"
             >
-              <Sparkles className="w-3.5 h-3.5" />
               Promote Mix with Boost
             </Link>
           </div>
@@ -1043,7 +1050,7 @@ export default function EditMix() {
       />
 
       {/* ─── BOTTOM STICKY ACTION BAR (Matching Hearthis Bottom Bar) ─── */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#0e0e0e]/95 backdrop-blur-xl border-t border-white/10 px-3 sm:px-6 py-2.5 shadow-2xl">
+      <div className="fixed fixed-bottom-cta-standalone left-0 right-0 z-[35] bg-[#0e0e0e]/95 backdrop-blur-xl border-t border-white/10 px-3 sm:px-6 pt-2.5 shadow-2xl">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
             {/* Primary Save Button */}
@@ -1061,7 +1068,7 @@ export default function EditMix() {
               type="button"
               disabled
               title="Audio cut/effects/gain processing is not available yet"
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 text-text-muted text-[11px] font-semibold opacity-50 cursor-not-allowed"
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 text-text-muted text-[0.6875rem] font-semibold opacity-50 cursor-not-allowed"
             >
               <Scissors className="w-3.5 h-3.5" />
               <span>Cut, Effects, Gain...</span>
@@ -1071,7 +1078,7 @@ export default function EditMix() {
             <button
               type="button"
               onClick={handleInsertTracklistTemplate}
-              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-text-secondary hover:text-white text-[11px] font-semibold transition-colors"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-text-secondary hover:text-white text-[0.6875rem] font-semibold transition-colors"
             >
               <ListOrdered className="w-3.5 h-3.5" />
               <span>Tracklist</span>
@@ -1082,7 +1089,7 @@ export default function EditMix() {
               type="button"
               onClick={() => audioInputRef.current?.click()}
               className={cn(
-                'inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors',
+                'inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-[0.6875rem] font-semibold transition-colors',
                 audioFileName
                   ? 'bg-[#f4e059]/20 text-[#f4e059] border border-[#f4e059]/40'
                   : 'bg-white/5 hover:bg-white/10 text-text-secondary hover:text-white'
@@ -1091,14 +1098,14 @@ export default function EditMix() {
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{audioFileName ? 'Audio Selected' : 'Replace File'}</span>
-              <span className="sm:hidden">{audioFileName ? 'Audio ✓' : 'Replace'}</span>
+              <span className="sm:hidden">{audioFileName ? 'Audio Ready' : 'Replace'}</span>
             </button>
 
             {/* Change Cover */}
             <button
               type="button"
               onClick={() => coverInputRef.current?.click()}
-              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-text-secondary hover:text-white text-[11px] font-semibold transition-colors"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-text-secondary hover:text-white text-[0.6875rem] font-semibold transition-colors"
             >
               <ImageIcon className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Cover</span>
@@ -1106,7 +1113,7 @@ export default function EditMix() {
             </button>
 
             {/* Streaming Bitrate Badge */}
-            <span className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded bg-black/50 border border-white/10 text-[10px] font-mono text-text-muted">
+            <span className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded bg-black/50 border border-white/10 text-[0.625rem] font-mono text-text-muted">
               <Zap className="w-3 h-3 text-[#f4e059]" />
               320kbps HD
             </span>
@@ -1116,7 +1123,7 @@ export default function EditMix() {
           <button
             type="button"
             onClick={() => setShowDeleteConfirm(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red/10 hover:bg-red/20 text-red hover:text-red-300 text-[11px] font-bold uppercase transition-colors shrink-0 ml-auto"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red/10 hover:bg-red/20 text-red hover:text-red-300 text-[0.6875rem] font-bold uppercase transition-colors shrink-0 ml-auto"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Delete Mix</span>
@@ -1127,7 +1134,7 @@ export default function EditMix() {
       {/* ─── DELETE CONFIRMATION DIALOG ─── */}
       <AnimatePresence>
         {showDeleteConfirm && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}

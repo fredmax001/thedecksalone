@@ -124,7 +124,7 @@ const uploadCover = multer({
 
 const uploadMixAudio = multer({
   storage: memoryStorage,
-  fileFilter: fileFilter(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/x-m4a', 'audio/aac']),
+  fileFilter: fileFilter(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/x-m4a', 'audio/mp4', 'audio/aac', 'audio/webm']),
   limits: { fileSize: MAX_AUDIO_UPLOAD_MB * MB },
 });
 
@@ -189,7 +189,7 @@ const uploadMix = multer({
   storage: memoryStorage,
   fileFilter: (req, file, cb) => {
     if (file.fieldname === 'audio') {
-      return fileFilter(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/x-m4a', 'audio/aac'])(req, file, cb);
+      return fileFilter(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/x-m4a', 'audio/mp4', 'audio/aac', 'audio/webm'])(req, file, cb);
     }
     if (file.fieldname === 'coverImage' || file.fieldname === 'cover' || file.fieldname === 'coverFile') {
       return imageFileFilter(req, file, cb);
@@ -230,7 +230,8 @@ async function resolveUploadUser(req) {
   const token = extractUploadToken(req);
   if (!token) return null;
   const decoded = verifyToken(token);
-  const userId = decoded && typeof decoded === 'object' ? decoded.id || decoded.userId : null;
+  if (!decoded || typeof decoded !== 'object' || decoded.role === 'onsite_staff') return null;
+  const userId = decoded.id || decoded.userId;
   if (!userId) return null;
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -300,21 +301,117 @@ async function gatedUploadsAuth(req, res, next) {
   }
 }
 
+// Allowed resize widths for performance & cache efficiency (prevents arbitrary thumbnail DOS)
+const ALLOWED_WIDTHS = [100, 200, 300, 400, 600, 800, 1000, 1200];
+const sharp = require('sharp');
+
+async function handleDynamicThumbnail(req: any, res: any, next: any) {
+  const widthParam = req.query?.w;
+  if (!widthParam) return next();
+
+  const requestedWidth = parseInt(String(widthParam), 10);
+  if (isNaN(requestedWidth) || requestedWidth <= 0) return next();
+
+  // Find the closest allowed width to prevent cache explosion
+  const targetWidth = ALLOWED_WIDTHS.reduce((prev, curr) =>
+    Math.abs(curr - requestedWidth) < Math.abs(prev - requestedWidth) ? curr : prev
+  );
+
+  const rawPath = req.path || '';
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(rawPath);
+  } catch {
+    return next();
+  }
+
+  // Prevent path traversal
+  if (decodedPath.split('/').includes('..')) {
+    return next();
+  }
+
+  // Only resize public image folders: covers, avatars, events, hall-of-fame, admin
+  const isEligiblePrefix = ['/covers/', '/avatars/', '/events/', '/hall-of-fame/', '/admin/'].some((p) =>
+    decodedPath.startsWith(p)
+  );
+  if (!isEligiblePrefix) return next();
+
+  // Check if file is an image by extension
+  const ext = path.extname(decodedPath).toLowerCase();
+  if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
+    return next();
+  }
+
+  const uploadsDir = getUploadsDir();
+  const sourceFilePath = path.join(uploadsDir, decodedPath);
+
+  // If source file does not exist, let express.static / 404 handler deal with it
+  if (!fs.existsSync(sourceFilePath)) {
+    return next();
+  }
+
+  // Cache directory: uploads/cache/
+  const cacheDir = path.join(uploadsDir, 'cache');
+  if (!fs.existsSync(cacheDir)) {
+    try {
+      fs.mkdirSync(cacheDir, { recursive: true });
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  // Generate safe cache filename based on path and target width
+  // e.g. /covers/abc.webp -> 400_covers_abc.webp
+  const sanitizedPath = decodedPath.replace(/^\//, '').replace(/[\/\\]/g, '_');
+  const cacheFileName = `${targetWidth}_${sanitizedPath}.webp`;
+  const cacheFilePath = path.join(cacheDir, cacheFileName);
+
+  try {
+    if (fs.existsSync(cacheFilePath)) {
+      res.setHeader('Content-Type', 'image/webp');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      return res.sendFile(cacheFilePath);
+    }
+
+    // Resize on the fly and save to cache
+    await sharp(sourceFilePath)
+      .resize({ width: targetWidth, withoutEnlargement: true })
+      .webp({ quality: 80, effort: 3 })
+      .toFile(cacheFilePath);
+
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    return res.sendFile(cacheFilePath);
+  } catch (err) {
+    // If sharp fails (e.g. corrupted image), fall through to next()
+    return next();
+  }
+}
+
 // Serve uploads statically (local fallback)
-function serveUploads(app) {
+function serveUploads(app: any) {
   const express = require('express');
   app.use(
     '/uploads',
     gatedUploadsAuth,
-    (req, res, next) => {
+    (req: any, res: any, next: any) => {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       next();
     },
+    handleDynamicThumbnail,
     express.static(getUploadsDir(), {
-      setHeaders: (res) => {
+      maxAge: '30d',
+      setHeaders: (res: any, filePath: string) => {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        if (!GATED_UPLOAD_PREFIXES.some((p) => filePath.includes(p))) {
+          res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+        }
       },
     })
   );

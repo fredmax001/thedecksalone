@@ -8,6 +8,8 @@ const { prisma } = require('../utils/prisma');
 const { signToken } = require('../utils/jwt');
 const { authMiddleware, invalidateUserAuthCache } = require('../middleware/auth');
 const { sendOtp, verifyOtp } = require('../utils/otp');
+const { formatPhoneNumber } = require('../utils/sms');
+const { getPlatformConfig } = require('../utils/platformConfig');
 const { authLimiter, loginRateLimiter, getClientIp } = require('../utils/rateLimiter');
 const { verifyTurnstile } = require('../middleware/turnstile');
 const { sendEmail, isEmailConfigured, sendWelcomeEmail, sendOtpEmail, sendPasswordResetEmail, isDeliverableEmailAddress } = require('../utils/email');
@@ -15,60 +17,109 @@ const { getFrontendUrl } = require('../utils/url');
 const { getCache, setCache, clearCache } = require('../utils/redis');
 const { RESERVED_USERNAMES, isValidUsername, generateUsername } = require('../utils/username');
 const { isAfricanCountry } = require('../utils/africanCountries');
-const { calculateTrialStatus } = require('../utils/trial');
+const { calculateTrialStatus, grantSignupTrialIfEligible } = require('../utils/trial');
+const { computeOnboardingStatus, normalizeUserRoles } = require('../utils/onboarding');
+const { calculateProfileCompletion } = require('../utils/profileCompletion');
+const { trackEvent } = require('../services/trackingService');
 const { asyncHandler } = require('../middleware/asyncHandler');
 const { ok, fail } = require('../utils/response');
 
 const router = express.Router();
 
 const GENDER_VALUES = ['MALE', 'FEMALE', 'NON_BINARY', 'OTHER', 'PREFER_NOT_TO_SAY'] as const;
+const optionalGenderSchema = z.preprocess(
+  (v) => (v === '' || v === null ? undefined : v),
+  z.enum(GENDER_VALUES).optional()
+);
 
 const registerSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
   password: z.string().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
     message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number',
   }),
   username: z.string().optional(),
+  name: z.string().max(200).optional(),
   phone: z.string().optional(),
   country: z.string().max(100).optional(),
-  role: z.enum(['USER', 'DJ']).optional(),
-  gender: z.enum(GENDER_VALUES).optional(),
+  city: z.string().max(100).optional(),
+  role: z.enum(['USER', 'DJ', 'EVENT_ORGANIZER']).optional(),
+  gender: optionalGenderSchema,
+  organizationName: z.string().max(150).optional(),
+  bio: z.string().max(2000).optional(),
+  eventTypes: z.array(z.string()).max(10).optional(),
+  website: z.string().max(500).optional().nullable().or(z.literal('')),
+  whatsappNumber: z.string().max(30).optional().nullable().or(z.literal('')),
   turnstileToken: z.string().optional(),
 });
 
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string(),
-});
+const loginSchema = z
+  .object({
+    email: z.string().trim().optional(),
+    username: z.string().trim().optional(),
+    phone: z.string().trim().optional(),
+    identifier: z.string().trim().optional(),
+    password: z.string().min(1, 'Password is required'),
+  })
+  .refine(
+    (data) => Boolean((data.email && data.email.length > 0) || (data.username && data.username.length > 0) || (data.phone && data.phone.length > 0) || (data.identifier && data.identifier.length > 0)),
+    { message: 'Email, username, or phone is required' }
+  );
 
 const phoneSchema = z.object({
-  phone: z.string().min(8).max(20),
+  phone: z.string().trim().min(8).max(20),
+  channel: z.enum(['whatsapp', 'sms', 'sent']).optional(),
+  intent: z.enum(['register', 'login']).optional(),
 });
 
 const phoneVerifySchema = z.object({
-  phone: z.string().min(8).max(20),
-  code: z.string().length(6),
+  phone: z.string().trim().min(8).max(20),
+  code: z.string().trim().length(6),
+  intent: z.enum(['register', 'login']).optional(),
+  name: z.string().max(200).optional(),
+  username: z.string().optional(),
+  password: z.string().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
+    message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number',
+  }).optional(),
+  country: z.string().max(100).optional(),
+  city: z.string().max(100).optional(),
+  community: z.string().max(100).nullable().optional(),
+  gender: z.enum(GENDER_VALUES).optional(),
+  role: z.enum(['USER', 'DJ', 'EVENT_ORGANIZER']).optional(),
+  stageName: z.string().max(100).optional(),
+  organizationName: z.string().max(150).optional(),
+  genres: z.array(z.string()).max(5).optional(),
+  eventTypes: z.array(z.string()).max(10).optional(),
+  startYear: z.number().int().min(1980).max(2099).optional(),
+  bio: z.string().max(2000).optional(),
+  website: z.string().max(500).optional().nullable().or(z.literal('')),
+  whatsappNumber: z.string().max(30).optional().nullable().or(z.literal('')),
 });
 
 const emailOtpSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
 });
 
 const emailOtpVerifySchema = z.object({
-  email: z.string().email(),
-  code: z.string().length(6),
+  email: z.string().trim().email(),
+  code: z.string().trim().length(6),
 });
 
 const passwordResetSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
 });
 
 const passwordResetConfirmSchema = z.object({
-  token: z.string(),
+  token: z.string().trim(),
   newPassword: z.string().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
     message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number',
   }),
 });
+
+// GET /api/auth/platform-config - Public platform registration & feature flags
+router.get('/platform-config', asyncHandler(async (_req, res) => {
+  const config = await getPlatformConfig();
+  return ok(res, config);
+}));
 
 // POST /api/auth/register
 router.post('/register', authLimiter, verifyTurnstile, asyncHandler(async (req, res) => {
@@ -77,10 +128,32 @@ router.post('/register', authLimiter, verifyTurnstile, asyncHandler(async (req, 
     return fail(res, 400, 'Invalid input', { details: parsed.error.flatten() });
   }
 
-  let { email, password, phone, role, gender, country } = parsed.data;
+  let {
+    email,
+    password,
+    phone,
+    role,
+    gender,
+    country,
+    city,
+    name,
+    organizationName,
+    bio,
+    eventTypes,
+    website,
+    whatsappNumber,
+  } = parsed.data;
   let { username } = parsed.data;
 
   email = email.toLowerCase();
+
+  // Check if Event Organizer role is enabled when requested
+  if (role === 'EVENT_ORGANIZER') {
+    const platformConfig = await getPlatformConfig();
+    if (!platformConfig.eventOrganizerEnabled) {
+      return fail(res, 403, 'Event Organizer registration is currently disabled by the administrator.');
+    }
+  }
 
   const emailCheck = await isDeliverableEmailAddress(email);
   if (!emailCheck.deliverable) {
@@ -97,8 +170,11 @@ router.post('/register', authLimiter, verifyTurnstile, asyncHandler(async (req, 
     return fail(res, 409, 'Email already registered');
   }
 
-  if (phone) {
-    const existingPhone = await prisma.user.findUnique({ where: { phone } });
+  const normalizedPhone = phone ? (formatPhoneNumber(phone) || phone.trim()) : null;
+  if (normalizedPhone) {
+    const existingPhone = await prisma.user.findFirst({
+      where: { OR: [{ phone: normalizedPhone }, { phone: phone.trim() }] },
+    });
     if (existingPhone) {
       return fail(res, 409, 'Phone number already registered');
     }
@@ -118,11 +194,69 @@ router.post('/register', authLimiter, verifyTurnstile, asyncHandler(async (req, 
   }
 
   const hashedPassword = await hashPassword(password);
-  const userRole = role === 'DJ' ? 'DJ' : 'USER';
+  const userRole =
+    role === 'DJ'
+      ? 'DJ'
+      : role === 'EVENT_ORGANIZER'
+      ? 'EVENT_ORGANIZER'
+      : 'USER';
+
+  const displayName = (name || organizationName || '').trim() || null;
+  const initialRoles = userRole === 'USER' ? ['USER'] : ['USER', userRole];
+  const regTimestamp = new Date();
+
   const user = await prisma.user.create({
-    data: { email, username, password: hashedPassword, phone: phone || null, role: userRole, gender: gender || undefined, location: country || null },
-    select: { id: true, email: true, username: true, role: true, gender: true, createdAt: true },
+    data: {
+      email,
+      username,
+      name: displayName,
+      password: hashedPassword,
+      phone: normalizedPhone,
+      role: userRole,
+      roles: initialRoles,
+      gender: gender || undefined,
+      location: country || null,
+      bio: bio || null,
+      onboardingStartedAt: regTimestamp,
+      onboardingState: {
+        roleSelectedAt: regTimestamp.toISOString(),
+        selectedRoles: initialRoles,
+        activeOnboardingRole: userRole,
+      },
+    },
+    select: { id: true, email: true, username: true, name: true, role: true, roles: true, gender: true, createdAt: true },
   });
+
+  let djProfile = null;
+  if (userRole === 'EVENT_ORGANIZER') {
+    const orgBrandName = (organizationName || name || username).trim();
+    const orgContactName = (name || organizationName || username).trim();
+    djProfile = await prisma.djProfile.create({
+      data: {
+        userId: user.id,
+        stageName: orgBrandName,
+        fullName: orgContactName,
+        country: country || 'Sierra Leone',
+        city: city || 'Freetown',
+        bio: bio || null,
+        eventTypes: Array.isArray(eventTypes) ? eventTypes : [],
+        whatsappNumber: (whatsappNumber || normalizedPhone || '').trim() || null,
+        website: (website || '').trim() || null,
+        isPublic: false, // Event Organizers do not appear in the public DJ directory
+        canReceivePayments: true,
+        canViewAnalytics: true,
+      },
+    }).catch((err: any) => {
+      console.error('[Auth] Failed to create Event Organizer profile:', err);
+      return null;
+    });
+  }
+
+  // Grant automatic 1-calendar-month free trial to newly registered eligible Listeners & Event Organizers.
+  // DJ accounts are explicitly skipped so their existing 14-day DJ trial stays untouched.
+  if (userRole === 'USER' || userRole === 'EVENT_ORGANIZER') {
+    await grantSignupTrialIfEligible(user.id, userRole);
+  }
 
   // Send welcome email and in-app notification asynchronously — don't block the response
   sendWelcomeEmail({ to: user.email, username: user.username, role: user.role }).catch((err) => {
@@ -133,14 +267,35 @@ router.post('/register', authLimiter, verifyTurnstile, asyncHandler(async (req, 
       userId: user.id,
       type: 'SYSTEM',
       title: 'Welcome to Deck Salone!',
-      body: 'Your account has been created. Explore mixes, follow DJs, and book events.',
+      body:
+        userRole === 'EVENT_ORGANIZER'
+          ? 'Your Event Organizer Studio is ready. Create events, sell tickets, and book DJs.'
+          : 'Your account has been created. Explore mixes, follow DJs, and book events.',
     },
   }).catch((err) => {
     console.error('[Auth] Failed to create welcome notification:', err);
   });
 
-  const token = signToken({ id: user.id, email: user.email, role: user.role, tokenVersion: user.tokenVersion ?? 0 });
-  return res.status(201).json({ success: true, data: { user, token } });
+  const token = signToken({ id: user.id, email: user.email, role: user.role, tokenVersion: (user as any).tokenVersion ?? 0 });
+  trackEvent({
+    userId: user.id,
+    eventType: 'user_onboarding_started',
+    entityType: 'ONBOARDING',
+    metadata: { role: user.role, method: 'email' },
+  }).catch(() => {});
+  trackEvent({
+    userId: user.id,
+    eventType: 'user_role_selected',
+    entityType: 'ONBOARDING',
+    metadata: { role: user.role, roles: user.role === 'USER' ? ['USER'] : ['USER', user.role] },
+  }).catch(() => {});
+  return res.status(201).json({
+    success: true,
+    data: {
+      user: djProfile ? { ...user, djProfile } : user,
+      token,
+    },
+  });
 }));
 
 // GET /api/auth/login - Gracefully handle browser navigation or invalid GET calls
@@ -162,13 +317,26 @@ router.post('/login', loginRateLimiter, asyncHandler(async (req, res) => {
     return fail(res, 400, 'Invalid input');
   }
 
-  const { email, password } = parsed.data;
+  // Normalize identifier: strip zero-width spaces, BOM, fullwidth CJK symbols, and trim
+  const rawIdentifier = (
+    parsed.data.email ||
+    parsed.data.username ||
+    parsed.data.phone ||
+    parsed.data.identifier ||
+    ''
+  )
+    .toString()
+    .replace(/[\u200B-\u200F\uFEFF\u00AD\u2060\u200E\u200F]/g, '')
+    .normalize('NFKC')
+    .trim();
+  const { password } = parsed.data;
+  const identifier = rawIdentifier.toLowerCase();
   // INFRA-16: use the rightmost-trusted XFF entry — req.ip is the spoofable
   // leftmost XFF entry when trusting proxies, which defeats the lockout.
   const clientIp = getClientIp(req);
 
   // Check account lockout / progressive delay
-  const { isLocked, delayMs } = checkAccountLockout(email, clientIp);
+  const { isLocked, delayMs } = checkAccountLockout(identifier, clientIp);
   if (isLocked) {
     return fail(res, 429, 'Account temporarily locked due to too many failed attempts. Try again in 15 minutes.');
   }
@@ -176,23 +344,50 @@ router.post('/login', loginRateLimiter, asyncHandler(async (req, res) => {
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
 
-  const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+  const cleanPhone = rawIdentifier.replace(/[\s\-\(\)\.\/\+]/g, '');
+  const digitsOnly = cleanPhone.replace(/^0+/, '');
+  const withPlus = `+${cleanPhone}`;
+  const formattedPhone = cleanPhone.length >= 7 ? formatPhoneNumber(cleanPhone) : '';
+  const user = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { email: { equals: identifier, mode: 'insensitive' } },
+        { username: { equals: identifier, mode: 'insensitive' } },
+        { username: { equals: `${identifier}_`, mode: 'insensitive' } },
+        { djProfile: { stageName: { equals: rawIdentifier, mode: 'insensitive' } } },
+        ...(cleanPhone.length >= 7
+          ? [
+              { phone: rawIdentifier },
+              { phone: cleanPhone },
+              { phone: withPlus },
+              { phone: { endsWith: cleanPhone } },
+              ...(digitsOnly.length >= 6 ? [{ phone: { endsWith: digitsOnly } }] : []),
+              ...(formattedPhone ? [{ phone: formattedPhone }] : []),
+            ]
+          : []),
+      ],
+    },
+    include: {
+      djProfile: true,
+    },
+  });
+
   if (!user || !user.password) {
-    await recordFailedAttempt(email, clientIp);
+    await recordFailedAttempt(identifier, clientIp);
     return fail(res, 401, 'Invalid credentials');
   }
 
   const valid = await verifyAndMigratePassword(password, user);
   if (!valid) {
-    await recordFailedAttempt(email, clientIp);
+    await recordFailedAttempt(user.email || identifier, clientIp);
     return fail(res, 401, 'Invalid credentials');
   }
 
-  if (user.status === 'SUSPENDED') {
+  if (user.status && user.status !== 'ACTIVE') {
     return fail(res, 403, 'Account suspended. Contact support.');
   }
 
-  recordSuccessfulLogin(email, clientIp);
+  recordSuccessfulLogin(user.email || identifier, clientIp);
 
   const token = signToken({ id: user.id, email: user.email, role: user.role, tokenVersion: user.tokenVersion ?? 0 });
   return ok(res, {
@@ -201,66 +396,251 @@ router.post('/login', loginRateLimiter, asyncHandler(async (req, res) => {
     });
 }));
 
-// POST /api/auth/phone/send-otp - Send OTP to phone
+// POST /api/auth/phone/send-otp - Send OTP to phone via Sent.dm (WhatsApp / SMS)
 router.post('/phone/send-otp', authLimiter, asyncHandler(async (req, res) => {
   const parsed = phoneSchema.safeParse(req.body);
   if (!parsed.success) {
     return fail(res, 400, 'Invalid phone number');
   }
 
-  const { phone } = parsed.data;
-  const result = await sendOtp(phone);
+  const { phone, channel, intent } = parsed.data;
+  const normalizedPhone = formatPhoneNumber(phone) || phone.trim();
+
+  if (intent === 'register') {
+    const platformConfig = await getPlatformConfig();
+    if (!platformConfig.phoneOtpSignupEnabled) {
+      return fail(res, 403, 'Mobile OTP sign-up is currently disabled.');
+    }
+    const existing = await prisma.user.findFirst({
+      where: { OR: [{ phone: normalizedPhone }, { phone: phone.trim() }] },
+      select: { id: true },
+    });
+    if (existing) {
+      return fail(res, 409, 'Phone number is already registered. Please sign in instead.');
+    }
+  } else if (intent === 'login') {
+    const existing = await prisma.user.findFirst({
+      where: { OR: [{ phone: normalizedPhone }, { phone: phone.trim() }] },
+      select: { id: true },
+    });
+    if (!existing) {
+      return fail(res, 404, 'No account found with this phone number. Please sign up first.');
+    }
+  }
+
+  const result = await sendOtp(normalizedPhone, { channel });
 
   return ok(res, {
-      phone: result.phone,
-      sent: result.sent,
-      ...(result.devCode && { devCode: result.devCode }), // Only in development
-    });
+    phone: result.phone,
+    sent: result.sent,
+    ...(result.devCode && { devCode: result.devCode }), // Only in development
+  });
 }));
 
-// POST /api/auth/phone/verify - Verify OTP and login/register
+// POST /api/auth/phone/verify - Verify OTP and login/register (supports full mobile sign-up without email)
 router.post('/phone/verify', authLimiter, asyncHandler(async (req, res) => {
   const parsed = phoneVerifySchema.safeParse(req.body);
   if (!parsed.success) {
-    return fail(res, 400, 'Invalid input');
+    return fail(res, 400, 'Invalid input', { details: parsed.error.flatten() });
   }
 
-  const { phone, code } = parsed.data;
-  const otpResult = await verifyOtp(phone, code);
+  const {
+    phone,
+    code,
+    intent,
+    name,
+    username: requestedUsername,
+    password,
+    country,
+    city,
+    community,
+    gender,
+    role,
+    stageName,
+    organizationName,
+    genres,
+    eventTypes,
+    startYear,
+    bio,
+    website,
+    whatsappNumber,
+  } = parsed.data;
+
+  const normalizedPhone = formatPhoneNumber(phone) || phone.trim();
+  const otpResult = await verifyOtp(normalizedPhone, code);
 
   if (!otpResult.valid) {
     return fail(res, 400, otpResult.error);
   }
 
-  // Find or create user by phone
-  let user = await prisma.user.findUnique({ where: { phone } });
+  // Look up existing user by normalized or raw phone
+  let user: any = prisma.user?.findFirst
+    ? await prisma.user.findFirst({
+        where: { OR: [{ phone: normalizedPhone }, { phone: phone.trim() }] },
+        include: { djProfile: true },
+      })
+    : await prisma.user.findUnique({ where: { phone: normalizedPhone } });
+
+  let isNewUser = false;
 
   if (!user) {
-    // Create new user with phone — generate a real username and use correct brand domain
-    const phoneUsername = await generateUsername(`phone${Date.now()}@decksalone.com`);
+    if (intent === 'login') {
+      return fail(res, 404, 'No account found with this phone number. Please sign up first.');
+    }
+
+    const platformConfig = await getPlatformConfig();
+    if (!platformConfig.phoneOtpSignupEnabled) {
+      return fail(res, 403, 'Mobile OTP sign-up is currently disabled.');
+    }
+
+    if (role === 'EVENT_ORGANIZER' && !platformConfig.eventOrganizerEnabled) {
+      return fail(res, 403, 'Event Organizer registration is currently disabled by the administrator.');
+    }
+
+    if (country && !isAfricanCountry(country)) {
+      return fail(res, 400, 'Deck Salone is currently available in Africa only.');
+    }
+
+    const userRole =
+      role === 'DJ'
+        ? 'DJ'
+        : role === 'EVENT_ORGANIZER'
+        ? 'EVENT_ORGANIZER'
+        : 'USER';
+
+    if (userRole === 'DJ' && !stageName?.trim()) {
+      return fail(res, 400, 'DJ Stage Name is required for DJ accounts.');
+    }
+
+    const digits = normalizedPhone.replace(/\D/g, '') || String(Date.now());
+    const syntheticEmail = `phone_${digits}_${Date.now().toString(36)}@phone.decksalone.com`;
+
+    let finalUsername = requestedUsername ? requestedUsername.toLowerCase().trim() : '';
+    if (finalUsername) {
+      if (!isValidUsername(finalUsername)) {
+        return fail(res, 400, 'Invalid or reserved username');
+      }
+      const existingUsername = await prisma.user.findUnique({ where: { username: finalUsername } });
+      if (existingUsername) {
+        return fail(res, 409, 'Username already taken');
+      }
+    } else {
+      const baseSeed = stageName || organizationName || name || `user${digits.slice(-6)}`;
+      finalUsername = await generateUsername(`${baseSeed}@decksalone.com`);
+    }
+
+    const hashedPassword = password
+      ? await hashPassword(password)
+      : await hashPassword(`OtpAuth!${crypto.randomBytes(12).toString('hex')}9aA`);
+
+    const displayName = (name || stageName || organizationName || '').trim() || null;
+
     user = await prisma.user.create({
       data: {
-        email: `phone_${Date.now()}@decksalone.com`, // Temporary email — user can update in settings
-        username: phoneUsername,
-        phone,
+        email: syntheticEmail,
+        username: finalUsername,
+        name: displayName,
+        password: hashedPassword,
+        phone: normalizedPhone,
         phoneVerified: true,
-        role: 'USER',
+        emailVerified: true,
+        role: userRole,
+        gender: gender || undefined,
+        location: country || 'Sierra Leone',
+        bio: bio || null,
       },
     });
+
+    if (userRole === 'DJ') {
+      const djProfile = await prisma.djProfile.create({
+        data: {
+          userId: user.id,
+          stageName: (stageName || displayName || finalUsername).trim(),
+          fullName: (name || stageName || finalUsername).trim(),
+          country: country || 'Sierra Leone',
+          city: city || 'Freetown',
+          community: community || null,
+          genres: Array.isArray(genres) && genres.length > 0 ? genres : ['Afrobeats'],
+          startYear: startYear || new Date().getFullYear(),
+          bio: bio || null,
+          whatsappNumber: (whatsappNumber || normalizedPhone).trim(),
+          isPublic: true,
+        },
+      }).catch((err: any) => {
+        console.error('[Auth] Failed to create DJ profile during phone signup:', err);
+        return null;
+      });
+      user.djProfile = djProfile;
+    } else if (userRole === 'EVENT_ORGANIZER') {
+      const orgBrand = (organizationName || stageName || name || finalUsername).trim();
+      const orgContact = (name || organizationName || finalUsername).trim();
+      const djProfile = await prisma.djProfile.create({
+        data: {
+          userId: user.id,
+          stageName: orgBrand,
+          fullName: orgContact,
+          country: country || 'Sierra Leone',
+          city: city || 'Freetown',
+          bio: bio || null,
+          eventTypes: Array.isArray(eventTypes) ? eventTypes : [],
+          whatsappNumber: (whatsappNumber || normalizedPhone).trim(),
+          website: (website || '').trim() || null,
+          isPublic: false,
+          canReceivePayments: true,
+          canViewAnalytics: true,
+        },
+      }).catch((err: any) => {
+        console.error('[Auth] Failed to create Event Organizer profile during phone signup:', err);
+        return null;
+      });
+      user.djProfile = djProfile;
+    }
+
+    // Automatic 1-calendar-month free trial for newly registered Listeners & Event Organizers (DJs keep 14-day trial)
+    if (userRole === 'USER' || userRole === 'EVENT_ORGANIZER') {
+      await grantSignupTrialIfEligible(user.id, userRole);
+    }
+
+    isNewUser = true;
+    trackEvent({
+      userId: user.id,
+      eventType: 'user_onboarding_started',
+      entityType: 'ONBOARDING',
+      metadata: { role: user.role, method: 'phone_otp' },
+    }).catch(() => {});
+    trackEvent({
+      userId: user.id,
+      eventType: 'user_role_selected',
+      entityType: 'ONBOARDING',
+      metadata: { role: user.role, roles: user.role === 'USER' ? ['USER'] : ['USER', user.role] },
+    }).catch(() => {});
   } else {
-    // Mark phone as verified
+    if (user.status && user.status !== 'ACTIVE') {
+      return fail(res, 403, 'Account suspended. Contact support.');
+    }
+    // Mark phone as verified & normalize
     user = await prisma.user.update({
       where: { id: user.id },
-      data: { phoneVerified: true },
+      data: { phoneVerified: true, phone: normalizedPhone },
+      include: { djProfile: true },
     });
   }
 
   const token = signToken({ id: user.id, email: user.email, role: user.role, tokenVersion: user.tokenVersion ?? 0 });
   return ok(res, {
-      user: { id: user.id, email: user.email, phone: user.phone, role: user.role },
-      token,
-      isNewUser: !user.updatedAt || user.createdAt.getTime() === user.updatedAt.getTime(),
-    });
+    user: {
+      id: user.id,
+      email: user.email,
+      username: user.username,
+      name: user.name,
+      phone: user.phone,
+      phoneVerified: true,
+      role: user.role,
+      djProfile: user.djProfile || null,
+    },
+    token,
+    isNewUser,
+  });
 }));
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -657,6 +1037,14 @@ router.get('/google/callback', async (req, res, next) => {
         return res.redirect(`${FRONTEND_URL}/login?error=${encodeURIComponent(message)}`);
       }
 
+      if (user.status && user.status !== 'ACTIVE') {
+        const msg = 'account_suspended';
+        if (isMobile) {
+          return res.redirect(mobileErrorUrl(msg));
+        }
+        return res.redirect(`${FRONTEND_URL}/login?error=${msg}`);
+      }
+
       console.log('[Google OAuth] User authenticated:', { id: user.id, email: user.email, role: user.role, isMobile });
 
       const token = signToken({ id: user.id, email: user.email, role: user.role, tokenVersion: user.tokenVersion ?? 0 });
@@ -692,6 +1080,8 @@ router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
       bio: true,
       location: true,
       role: true,
+      roles: true,
+      emailVerified: true,
       phone: true,
       phoneVerified: true,
       gender: true,
@@ -703,6 +1093,13 @@ router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
       subscriptionExpiresAt: true,
       notificationPreferences: true,
       privacyPreferences: true,
+      onboardingVersion: true,
+      onboardingState: true,
+      onboardingStartedAt: true,
+      onboardingCompletedAt: true,
+      listenerActivatedAt: true,
+      djFirstMixPublishedAt: true,
+      organiserProfileCompletedAt: true,
       djProfile: {
         select: {
           id: true,
@@ -715,6 +1112,9 @@ router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
           community: true,
           country: true,
           genres: true,
+          eventTypes: true,
+          website: true,
+          socialLinks: true,
           verified: true,
           isPublic: true,
           isPro: true,
@@ -741,8 +1141,40 @@ router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
   if (!user) {
     return fail(res, 404, 'User not found');
   }
+  if (user.role === 'EVENT_ORGANIZER' && !user.djProfile && prisma.djProfile?.create) {
+    try {
+      const createdOrgProfile = await prisma.djProfile.create({
+        data: {
+          userId: user.id,
+          stageName: (user.name || user.username || 'Event Organizer').trim(),
+          fullName: (user.name || user.username || 'Event Organizer').trim(),
+          country: user.location || 'Sierra Leone',
+          city: 'Freetown',
+          bio: user.bio || null,
+          whatsappNumber: user.phone || null,
+          isPublic: false,
+          canReceivePayments: true,
+          canViewAnalytics: true,
+        },
+      });
+      (user as any).djProfile = createdOrgProfile;
+    } catch {
+      // Ignore if already created concurrently
+    }
+  }
   const trialStatus = calculateTrialStatus(user, user.djProfile);
-  return ok(res, { ...user, trialStatus });
+  const mixCount = user.djProfile?.totalMixes || 0;
+  const onboardingStatus = computeOnboardingStatus(user, user.djProfile, {
+    publishedMixCount: mixCount,
+  });
+  const profileCompletion = calculateProfileCompletion(user, user.djProfile, mixCount);
+  return ok(res, {
+    ...user,
+    roles: normalizeUserRoles(user, user.djProfile),
+    trialStatus,
+    onboardingStatus,
+    profileCompletion,
+  });
 }));
 
 const updateProfileSchema = z.object({
@@ -785,7 +1217,18 @@ router.put('/me', authMiddleware, asyncHandler(async (req, res) => {
   }
 
   if (phone !== undefined) {
-    updateData.phone = phone ? phone.trim() : null;
+    const trimmedPhone = phone ? phone.trim() : null;
+    if (trimmedPhone && prisma.user?.findFirst) {
+      const existingPhone = await prisma.user.findFirst({
+        where: { phone: trimmedPhone, NOT: { id: req.user.id } },
+        select: { id: true },
+      });
+      if (existingPhone) {
+        return fail(res, 409, 'Phone number already in use');
+      }
+    }
+    updateData.phone = trimmedPhone;
+    updateData.phoneVerified = false;
   }
 
   if (dateOfBirth !== undefined) {
@@ -874,7 +1317,18 @@ router.post('/confirm-email-change', authMiddleware, asyncHandler(async (req, re
   const cacheKey = `email_change:${req.user.id}`;
   const pending = await getCache(cacheKey);
 
-  if (!pending || pending.code !== code || Date.now() > pending.expiry) {
+  if (!pending || Date.now() > pending.expiry) {
+    if (pending) await clearCache(cacheKey);
+    return fail(res, 400, 'Invalid or expired verification code');
+  }
+
+  if (pending.code !== code) {
+    const attempts = (pending.attempts || 0) + 1;
+    if (attempts >= 3) {
+      await clearCache(cacheKey);
+      return fail(res, 400, 'Too many failed attempts. Please request a new verification code.');
+    }
+    await setCache(cacheKey, { ...pending, attempts }, Math.max(1, Math.ceil((pending.expiry - Date.now()) / 1000)));
     return fail(res, 400, 'Invalid or expired verification code');
   }
 

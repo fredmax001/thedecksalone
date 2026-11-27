@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Code2, Copy, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { getEmbedMixUrl } from '@/lib/publicUrl';
 
 interface EmbedMixModalProps {
   isOpen: boolean;
@@ -19,7 +20,7 @@ export function EmbedMixModal({ isOpen, onClose, mix }: EmbedMixModalProps) {
 
   if (!isOpen) return null;
 
-  const embedUrl = `${window.location.origin}/embed/mix/${mix.id}`;
+  const embedUrl = getEmbedMixUrl(mix.id);
   const iframeCode = `<iframe width="100%" height="180" src="${embedUrl}" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
 
   const handleCopy = () => {
@@ -31,12 +32,12 @@ export function EmbedMixModal({ isOpen, onClose, mix }: EmbedMixModalProps) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="relative w-full max-w-lg rounded-3xl bg-[#111] border border-white/10 shadow-2xl overflow-hidden p-6 text-text-primary"
+          className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-[#111] border border-white/10 shadow-2xl p-6 text-text-primary"
         >
           {/* Close Button */}
           <button
@@ -52,7 +53,7 @@ export function EmbedMixModal({ isOpen, onClose, mix }: EmbedMixModalProps) {
               <Code2 className="w-6 h-6 text-[#f4e059]" />
             </div>
             <div>
-              <span className="text-[10px] uppercase font-bold tracking-widest text-[#f4e059]">
+              <span className="text-[0.625rem] uppercase font-bold tracking-widest text-[#f4e059]">
                 Shareable Audio Widget
               </span>
               <h3 className="font-display text-lg font-bold uppercase tracking-tight text-white mt-0.5">

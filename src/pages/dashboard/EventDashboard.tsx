@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/formatting';
 import { formatDateTime, formatEventDate } from '@/lib/dateTime';
 import { getApiErrorMessage } from '@/lib/apiErrors';
+import { getEventOnsiteUrl } from '@/lib/publicUrl';
 import { DashboardSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 
@@ -34,7 +35,7 @@ function KPICard({ icon: Icon, label, value, subtext, color = 'gold' }: any) {
         </div>
         <p className="text-xs text-text-muted uppercase tracking-wider mt-3">{label}</p>
         <p className="text-xl font-bold text-text-primary font-display">{value}</p>
-        {subtext && <p className="text-[10px] text-text-muted mt-1">{subtext}</p>}
+        {subtext && <p className="text-[0.625rem] text-text-muted mt-1">{subtext}</p>}
       </CardContent>
     </Card>
   );
@@ -88,8 +89,8 @@ export default function EventDashboard() {
   };
 
   const copyOnsiteLink = () => {
-    const link = `${window.location.origin}/events/${eventId}/onsite`;
-    const inviteText = `Sound It Salone Gate Staff Access:\nEvent: ${event?.title || 'Event'}\nEvent Code: ${event?.eventCode || eventId}\nEvent Link: ${link}\nUsername: ${staffUsername || 'staff'}\nPassword: ${staffPassword || '(Set separately in the dashboard)'}`;
+    const link = getEventOnsiteUrl(eventId || '');
+    const inviteText = `Deck Salone Gate Staff Access:\nEvent: ${event?.title || 'Event'}\nEvent Code: ${event?.eventCode || eventId}\nEvent Link: ${link}\nUsername: ${staffUsername || 'staff'}\nPassword: ${staffPassword || '(Set separately in the dashboard)'}`;
     navigator.clipboard.writeText(inviteText);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -197,7 +198,7 @@ export default function EventDashboard() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-[11px] text-text-secondary uppercase font-semibold block mb-1">Staff Username</label>
+                <label className="text-[0.6875rem] text-text-secondary uppercase font-semibold block mb-1">Staff Username</label>
                 <input
                   type="text"
                   value={staffUsername}
@@ -208,7 +209,7 @@ export default function EventDashboard() {
               </div>
 
               <div>
-                <label className="text-[11px] text-text-secondary uppercase font-semibold block mb-1">Staff Password / PIN</label>
+                <label className="text-[0.6875rem] text-text-secondary uppercase font-semibold block mb-1">Staff Password / PIN</label>
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -324,7 +325,7 @@ export default function EventDashboard() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-text-primary truncate">{sale.user?.name || sale.user?.username}</p>
-                      <p className="text-[10px] text-text-muted">{sale.ticketType?.name} · {formatDateTime(sale.createdAt)}</p>
+                      <p className="text-[0.625rem] text-text-muted">{sale.ticketType?.name} · {formatDateTime(sale.createdAt)}</p>
                     </div>
                     <Badge className={sale.status === 'approved' || sale.status === 'checked_in' ? 'bg-green text-black' : sale.status === 'pending' ? 'bg-orange text-black' : 'bg-text-muted text-black'}>
                       {sale.status}

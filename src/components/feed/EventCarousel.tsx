@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CarouselApi } from '@/components/ui/carousel';
 import { Carousel, CarouselContent, CarouselItem } from '@/components/ui/carousel';
 import SectionHeader from '@/components/home/SectionHeader';
@@ -24,7 +24,7 @@ export default function EventCarousel({
   if (!events || events.length === 0) {
     return (
       <section className="space-y-1">
-        <SectionHeader title={title} subtitle={subtitle} action={action} icon={<Calendar className="w-4 h-4" />} />
+        <SectionHeader title={title} subtitle={subtitle} action={action} />
         <div className="rounded-2xl border border-dark-gray bg-black-surface p-8 text-center text-text-secondary text-sm">
           No events available yet.
         </div>
@@ -35,7 +35,7 @@ export default function EventCarousel({
   return (
     <section className="space-y-1">
       <div className="flex items-center justify-between gap-4">
-        <SectionHeader title={title} subtitle={subtitle} action={action} icon={<Calendar className="w-4 h-4" />} />
+        <SectionHeader title={title} subtitle={subtitle} action={action} />
         <div className="hidden sm:flex items-center gap-1.5 mb-4 sm:mb-5">
           <button
             type="button"

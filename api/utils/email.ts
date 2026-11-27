@@ -2,6 +2,14 @@ const nodemailer = require('nodemailer');
 const dns = require('dns').promises;
 const { getFrontendUrl } = require('./url');
 import logger from './logger';
+import {
+  type UnsubscribeCategory,
+  buildUnsubscribeUrl,
+  buildOneClickUnsubscribeApiUrl,
+  isEmailSuppressedByPreferences,
+  appendUnsubscribeToText,
+  appendUnsubscribeToHtml,
+} from './emailUnsubscribe';
 
 /**
  * Known fake, test, dummy, and disposable email domain blocklist.
@@ -168,6 +176,12 @@ interface SendEmailOptions {
   subject: string;
   text: string;
   html?: string;
+  /** Set true for essential security/account/ticket emails that must not be suppressed or include an unsubscribe footer. */
+  transactional?: boolean;
+  /** Email category used for preference suppression & unsubscribe token scoping. Defaults to 'notifications'. */
+  category?: UnsubscribeCategory;
+  /** Optional recipient userId to speed up preference lookup and embed in unsubscribe token. */
+  userId?: string;
 }
 
 let transporter: any = null;
@@ -210,7 +224,7 @@ function getTransporter() {
   }
 }
 
-export async function sendEmail(options: SendEmailOptions): Promise<{ success: boolean; error?: string }> {
+export async function sendEmail(options: SendEmailOptions): Promise<{ success: boolean; suppressed?: boolean; error?: string }> {
   if (!options || !options.to) {
     return { success: false, error: 'Recipient email address missing' };
   }
@@ -220,6 +234,77 @@ export async function sendEmail(options: SendEmailOptions): Promise<{ success: b
   if (!check.deliverable) {
     logger.warn(`[Email] Dropped undeliverable email to ${options.to} (${check.reason}). Skipping SMTP relay to avoid bounce notifications.`);
     return { success: false, error: check.reason };
+  }
+
+  const isTransactional = options.transactional === true;
+  const category: UnsubscribeCategory = options.category || 'notifications';
+  let resolvedUserId = options.userId;
+
+  // Enforce email unsubscribe & notification preferences for non-transactional emails
+  if (!isTransactional) {
+    try {
+      const { prisma } = require('./prisma');
+      if (prisma?.user?.findUnique || prisma?.user?.findFirst) {
+        const normalizedTo = String(options.to).trim().toLowerCase();
+        const recipient = resolvedUserId && prisma.user.findUnique
+          ? await prisma.user.findUnique({
+              where: { id: resolvedUserId },
+              select: { id: true, status: true, deletedAt: true, notificationPreferences: true },
+            })
+          : prisma.user.findFirst
+          ? await prisma.user.findFirst({
+              where: { email: { equals: normalizedTo, mode: 'insensitive' } },
+              select: { id: true, status: true, deletedAt: true, notificationPreferences: true },
+            })
+          : null;
+
+        if (recipient) {
+          resolvedUserId = resolvedUserId || recipient.id;
+          if (recipient.deletedAt || (recipient.status && recipient.status !== 'ACTIVE')) {
+            logger.info(`[Email] Suppressed non-transactional email to inactive/deleted account ${options.to}`);
+            return { success: false, suppressed: true, error: 'Recipient account is inactive' };
+          }
+          if (isEmailSuppressedByPreferences(recipient.notificationPreferences, category)) {
+            logger.info(`[Email] Suppressed ${category} email to unsubscribed recipient ${options.to}`);
+            return { success: false, suppressed: true, error: 'Recipient unsubscribed from emails' };
+          }
+        }
+      }
+    } catch {
+      // Non-blocking: if DB lookup is unavailable in isolated contexts, continue sending
+    }
+  }
+
+  let finalText = options.text;
+  let finalHtml = options.html;
+  let extraHeaders: Record<string, string> | undefined;
+
+  if (!isTransactional) {
+    try {
+      const frontendUrl = String(getFrontendUrl() || 'https://decksalone.com').replace(/\/+$/, '');
+      const unsubscribeUrl = buildUnsubscribeUrl({
+        email: options.to,
+        userId: resolvedUserId,
+        category,
+      });
+      const oneClickApiUrl = buildOneClickUnsubscribeApiUrl({
+        email: options.to,
+        userId: resolvedUserId,
+        category,
+      });
+      const settingsUrl = `${frontendUrl}/user/settings`;
+
+      finalText = appendUnsubscribeToText(finalText, unsubscribeUrl);
+      if (finalHtml) {
+        finalHtml = appendUnsubscribeToHtml(finalHtml, unsubscribeUrl, settingsUrl);
+      }
+      extraHeaders = {
+        'List-Unsubscribe': `<${oneClickApiUrl}>, <${unsubscribeUrl}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      };
+    } catch (unsubErr: any) {
+      logger.warn('[Email] Could not attach unsubscribe metadata:', unsubErr?.message);
+    }
   }
 
   const from = process.env.EMAIL_FROM;
@@ -236,8 +321,9 @@ export async function sendEmail(options: SendEmailOptions): Promise<{ success: b
       from,
       to: options.to,
       subject: options.subject,
-      text: options.text,
-      html: options.html,
+      text: finalText,
+      html: finalHtml,
+      ...(extraHeaders ? { headers: extraHeaders } : {}),
     });
     logger.info(`[Email] Successfully sent email to ${options.to}: "${options.subject}"`);
     return { success: true };
@@ -374,7 +460,7 @@ If you have any questions, contact us at support@decksalone.com or WhatsApp +232
 </body>
 </html>`;
 
-  return sendEmail({ to: options.to, subject, text, html });
+  return sendEmail({ to: options.to, subject, text, html, category: 'notifications' });
 }
 
 export async function sendOtpEmail(options: { to: string; code: string; username?: string }): Promise<{ success: boolean; error?: string }> {
@@ -437,7 +523,7 @@ If you did not request this code, please ignore this email.
 </body>
 </html>`;
 
-  return sendEmail({ to: options.to, subject, text, html });
+  return sendEmail({ to: options.to, subject, text, html, transactional: true });
 }
 
 export async function sendPasswordResetEmail(options: { to: string; username: string; resetUrl: string }): Promise<{ success: boolean; error?: string }> {
@@ -502,7 +588,7 @@ This link will expire in 15 minutes. If you did not request a password reset, pl
 </body>
 </html>`;
 
-  return sendEmail({ to: options.to, subject, text, html });
+  return sendEmail({ to: options.to, subject, text, html, transactional: true });
 }
 
 export async function sendAdminEmail(options: { to: string; subject: string; message: string; fromName?: string }): Promise<{ success: boolean; error?: string }> {
@@ -556,7 +642,7 @@ support@decksalone.com | +232 72 011 156`;
 </body>
 </html>`;
 
-  return sendEmail({ to: options.to, subject: options.subject, text, html });
+  return sendEmail({ to: options.to, subject: options.subject, text, html, category: 'marketing' });
 }
 
 export function isEmailConfigured(): boolean {
@@ -586,20 +672,19 @@ export async function sendWeeklyTop3RankingEmail(options: {
   const safeStageName = escapeHtml(options.stageName);
   const safeAvatarUrl = escapeHtml(avatarUrl);
 
-  const positionTitles: Record<number, { title: string; badgeColor: string; badgeBorder: string; medalEmoji: string }> = {
-    1: { title: '#1 DJ of the Week', badgeColor: '#f4e059', badgeBorder: '#f4e059', medalEmoji: '🥇' },
-    2: { title: '#2 DJ of the Week', badgeColor: '#C0C0C0', badgeBorder: '#C0C0C0', medalEmoji: '🥈' },
-    3: { title: '#3 DJ of the Week', badgeColor: '#CD7F32', badgeBorder: '#CD7F32', medalEmoji: '🥉' },
+  const positionTitles: Record<number, { title: string; badgeColor: string; badgeBorder: string }> = {
+    1: { title: '#1 DJ of the Week', badgeColor: '#f4e059', badgeBorder: '#f4e059' },
+    2: { title: '#2 DJ of the Week', badgeColor: '#C0C0C0', badgeBorder: '#C0C0C0' },
+    3: { title: '#3 DJ of the Week', badgeColor: '#CD7F32', badgeBorder: '#CD7F32' },
   };
 
   const posInfo = positionTitles[options.position] || {
     title: `Top 3 DJ of the Week (#${options.position})`,
     badgeColor: '#f4e059',
     badgeBorder: '#f4e059',
-    medalEmoji: '🏆',
   };
 
-  const subject = `${posInfo.medalEmoji} Congratulations ${options.stageName}! You are the ${posInfo.title} on Deck Salone!`;
+  const subject = `Congratulations ${options.stageName}! You are the ${posInfo.title} on Deck Salone!`;
   const safeSubject = escapeHtml(subject);
 
   const text = `Congratulations ${options.stageName}!
@@ -634,7 +719,7 @@ View Live Rankings: ${frontendUrl}/rankings
             <td style="background:linear-gradient(180deg, #1f1a0e 0%, #121212 100%);padding:36px 30px 24px;text-align:center;border-bottom:1px solid #222;">
               <img src="${logoUrl}" alt="Deck Salone" style="height:48px;width:auto;display:block;margin:0 auto 16px;" />
               <div style="display:inline-block;padding:6px 16px;background-color:rgba(244, 224, 89,0.15);border:1px solid ${posInfo.badgeBorder};border-radius:30px;color:${posInfo.badgeColor};font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">
-                ${posInfo.medalEmoji} ${posInfo.title}
+                ${posInfo.title}
               </div>
             </td>
           </tr>
@@ -707,7 +792,7 @@ View Live Rankings: ${frontendUrl}/rankings
 </body>
 </html>`;
 
-  return sendEmail({ to: options.to, subject, text, html });
+  return sendEmail({ to: options.to, subject, text, html, category: 'rankings' });
 }
 
 export async function sendAdminViolationAlertEmail(options: {
@@ -721,7 +806,7 @@ export async function sendAdminViolationAlertEmail(options: {
   contentId?: string;
 }): Promise<{ success: boolean; error?: string }> {
   const adminEmail = process.env.ADMIN_EMAIL || process.env.EMAIL_FROM || 'support@decksalone.com';
-  const subject = `⚠️ [URGENT VIOLATION ALERT] Terms & Privacy Report #${options.reportId.slice(-6)}`;
+  const subject = `[URGENT VIOLATION ALERT] Terms & Privacy Report #${options.reportId.slice(-6)}`;
   const frontendUrl = getFrontendUrl();
   const safeReportId = escapeHtml(options.reportId);
   const safeReason = escapeHtml(options.reason);
@@ -734,7 +819,7 @@ export async function sendAdminViolationAlertEmail(options: {
   const html = `
     <div style="font-family: Arial, sans-serif; background-color: #0f0f0f; color: #ffffff; padding: 24px;">
       <div style="max-width: 600px; margin: 0 auto; background: #1a1a1a; border: 1px solid #ff4444; border-radius: 12px; padding: 24px;">
-        <h2 style="color: #ff4444; margin-top: 0;">⚠️ Terms & Policy Violation Reported</h2>
+        <h2 style="color: #ff4444; margin-top: 0;">Terms & Policy Violation Reported</h2>
         <p>A new violation report has been submitted on <strong>Deck Salone</strong> and requires administrator review.</p>
         
         <table style="width: 100%; border-collapse: collapse; margin: 16px 0; color: #ddd; font-size: 14px;">
@@ -760,6 +845,7 @@ export async function sendAdminViolationAlertEmail(options: {
     subject,
     text: `Violation Report #${options.reportId}: ${safeReason} - ${options.details}`,
     html,
+    transactional: true,
   });
 }
 
@@ -798,6 +884,7 @@ export async function sendAccountSuspensionEmail(options: {
     subject,
     text: `Your Deck Salone account has been ${actionText}. Reason: ${safeReason}`,
     html,
+    transactional: true,
   });
 }
 
@@ -808,7 +895,7 @@ export async function sendBirthdayEmail(options: {
 }): Promise<{ success: boolean; error?: string }> {
   const frontendUrl = getFrontendUrl();
   const logoUrl = `${frontendUrl}/logo-web.png`;
-  const subject = `🎂 Happy Birthday ${options.name}! Best Wishes from Deck Salone 🎉`;
+  const subject = `Happy Birthday ${options.name}! Best Wishes from Deck Salone`;
   const safeName = escapeHtml(options.name);
   const safeSubject = escapeHtml(subject);
   
@@ -836,7 +923,7 @@ ${frontendUrl}`;
           <td style="background:linear-gradient(180deg, #2a1f0a 0%, #121212 100%);padding:40px 30px 24px;text-align:center;border-bottom:1px solid #222;">
             <img src="${logoUrl}" alt="Deck Salone" style="height:48px;width:auto;display:block;margin:0 auto 16px;" />
             <div style="display:inline-block;padding:6px 18px;background:rgba(244, 224, 89,0.15);border:1px solid #f4e059;border-radius:30px;color:#f4e059;font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;">
-              🎂 Birthday Celebration
+              Birthday Celebration
             </div>
           </td>
         </tr>
@@ -844,10 +931,9 @@ ${frontendUrl}`;
         <!-- Main Body -->
         <tr>
           <td style="padding:40px 32px;text-align:center;">
-            <div style="font-size:64px;line-height:1;margin-bottom:20px;">🎉</div>
             <h1 style="color:#ffffff;margin:0 0 10px;font-size:28px;font-weight:800;letter-spacing:-0.5px;">Happy Birthday, ${safeName}!</h1>
             <p style="color:#f4e059;margin:0 0 24px;font-size:16px;font-weight:600;">
-              Wishing you an incredible day filled with music, joy, and celebration! 🎵
+              Wishing you an incredible day filled with music, joy, and celebration!
             </p>
 
             <div style="background-color:#181818;border-radius:14px;border:1px solid #282828;padding:24px;margin-bottom:28px;text-align:left;">
@@ -856,7 +942,7 @@ ${frontendUrl}`;
               </p>
               ${options.isDj ? `
               <div style="margin-top:16px;padding-top:16px;border-top:1px solid #282828;color:#f4e059;font-size:13px;font-weight:700;">
-                🎧 Keep dropping the hottest mixes & climbing the weekly rankings!
+                Keep dropping the hottest mixes &amp; climbing the weekly rankings!
               </div>` : ''}
             </div>
 
@@ -881,7 +967,7 @@ ${frontendUrl}`;
 </body>
 </html>`;
 
-  return sendEmail({ to: options.to, subject, text, html });
+  return sendEmail({ to: options.to, subject, text, html, category: 'marketing' });
 }
 
 export async function sendDeveloperApplicationEmails(options: {
@@ -936,7 +1022,7 @@ https://decksalone.com/developers`;
           <td style="padding:32px 24px;background:linear-gradient(180deg,#201808 0%,#141414 100%);text-align:center;border-bottom:1px solid #222;">
             <img src="${logoUrl}" alt="Deck Salone" style="height:42px;margin-bottom:12px;" />
             <div style="display:inline-block;padding:4px 14px;background:rgba(244,224,89,0.15);border:1px solid #f4e059;border-radius:20px;color:#f4e059;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;">
-              ⚡ Developer Platform
+              Developer Platform
             </div>
           </td>
         </tr>
@@ -953,7 +1039,7 @@ https://decksalone.com/developers`;
                 <tr><td style="padding:4px 0;color:#777;">Project:</td><td style="font-weight:600;color:#fff;">${safeProject} (${safeType})</td></tr>
                 <tr><td style="padding:4px 0;color:#777;">Organization:</td><td>${safeCompany}</td></tr>
                 <tr><td style="padding:4px 0;color:#777;">Expected Volume:</td><td>${safeVolume}</td></tr>
-                <tr><td style="padding:4px 0;color:#777;">Status:</td><td style="color:#f4e059;font-weight:700;">Under Review ⏳</td></tr>
+                <tr><td style="padding:4px 0;color:#777;">Status:</td><td style="color:#f4e059;font-weight:700;">Under Review</td></tr>
               </table>
             </div>
             <p style="color:#999999;font-size:13px;line-height:1.6;margin:0;">
@@ -972,12 +1058,12 @@ https://decksalone.com/developers`;
 </body>
 </html>`;
 
-  await sendEmail({ to: options.email, subject: userSubject, text: userText, html: userHtml }).catch((err) => {
+  await sendEmail({ to: options.email, subject: userSubject, text: userText, html: userHtml, transactional: true }).catch((err) => {
     logger.warn('Failed to send applicant developer acknowledgment email', { err });
   });
 
   // 2. Send Alert to Admin
-  const adminSubject = `🚨 New Developer API Application: ${options.projectName} (${options.name})`;
+  const adminSubject = `New Developer API Application: ${options.projectName} (${options.name})`;
   const adminText = `A new Developer API Application has been submitted on Deck Salone:
 
 Reference: ${options.referenceId}
@@ -990,7 +1076,7 @@ Expected Volume: ${options.expectedVolume}
 Use Case:
 ${options.useCase}`;
 
-  await sendEmail({ to: adminEmail, subject: adminSubject, text: adminText }).catch((err) => {
+  await sendEmail({ to: adminEmail, subject: adminSubject, text: adminText, transactional: true }).catch((err) => {
     logger.warn('Failed to send admin developer application notification email', { err });
   });
 }
@@ -1009,18 +1095,14 @@ export async function sendAccountDeletionEmail(options: { to: string; username: 
 
   const text = `Hi ${options.username},
 
-We received a request to delete your Deck Salone account.
+Your Deck Salone account has been deleted and deactivated.
 
-Your account and all associated personal data are scheduled for permanent deletion on ${deletionDate} (30 days from today).
+What happens now:
+- Your profile, personal details, and content have been immediately anonymized and hidden from other users.
+- All remaining account records are scheduled for permanent purge on ${deletionDate} (30 days from today).
+- After ${deletionDate}, all remaining data will be permanently removed and cannot be recovered.
 
-During this 30-day window:
-- Your profile and content will no longer be visible to other users.
-- You can log back in at any time to reactivate your account and cancel the deletion.
-- After ${deletionDate}, all data will be permanently removed and cannot be recovered.
-
-If you did not request this deletion, please log in immediately to cancel it: ${frontendUrl}/login
-
-For questions, contact support@decksalone.com.
+If you did not request this deletion or need assistance, please contact support@decksalone.com immediately.
 
 — The Deck Salone Team`;
 
@@ -1044,30 +1126,26 @@ For questions, contact support@decksalone.com.
           </tr>
           <tr>
             <td style="padding:40px 30px;">
-              <h2 style="color:#fff;margin:0 0 16px;font-size:22px;font-weight:600;">Account Deletion Requested</h2>
+              <h2 style="color:#fff;margin:0 0 16px;font-size:22px;font-weight:600;">Account Deleted</h2>
               <p style="color:#aaa;margin:0 0 24px;font-size:15px;line-height:1.6;">
-                Hi <strong>${safeUsername}</strong>, we received a request to delete your Deck Salone account.
+                Hi <strong>${safeUsername}</strong>, your Deck Salone account has been deactivated and anonymized as requested.
               </p>
               <div style="background-color:#1a1a1a;border-radius:12px;padding:24px;margin-bottom:24px;border:1px solid #333;">
                 <p style="color:#aaa;margin:0 0 12px;font-size:14px;line-height:1.6;">
-                  Your account and all associated personal data are scheduled for permanent deletion on:
+                  Remaining account records are scheduled for permanent purge on:
                 </p>
                 <p style="color:#d4af37;margin:0;font-size:20px;font-weight:700;">${deletionDate}</p>
               </div>
               <div style="background-color:#1a1a1a;border-radius:12px;padding:24px;margin-bottom:24px;border:1px solid #333;">
-                <p style="color:#aaa;margin:0 0 12px;font-size:14px;line-height:1.6;">During this 30-day window:</p>
+                <p style="color:#aaa;margin:0 0 12px;font-size:14px;line-height:1.6;">What happens next:</p>
                 <ul style="color:#aaa;margin:0;padding-left:20px;font-size:14px;line-height:1.8;">
-                  <li>Your profile and content will no longer be visible to other users.</li>
-                  <li>You can log back in at any time to reactivate your account and cancel the deletion.</li>
-                  <li>After <strong>${deletionDate}</strong>, all data will be permanently removed and cannot be recovered.</li>
+                  <li>Your profile, login credentials, and public content have been immediately removed from view.</li>
+                  <li>All active sessions and notifications have been disabled.</li>
+                  <li>After <strong>${deletionDate}</strong>, all remaining records will be permanently purged and cannot be recovered.</li>
                 </ul>
               </div>
-              <div style="text-align:center;margin:32px 0;">
-                <a href="${frontendUrl}/login" style="display:inline-block;padding:14px 32px;background:#d4af37;color:#000;text-decoration:none;border-radius:50px;font-weight:700;font-size:15px;letter-spacing:0.5px;">Log In to Cancel Deletion</a>
-              </div>
               <p style="color:#666;margin:24px 0 0;font-size:13px;line-height:1.6;text-align:center;">
-                If you did not request this deletion, please log in immediately to cancel it.<br>
-                Need help? Contact us at <a href="mailto:support@decksalone.com" style="color:#d4af37;text-decoration:none;">support@decksalone.com</a>
+                If you did not request this deletion, please contact us immediately at <a href="mailto:support@decksalone.com" style="color:#d4af37;text-decoration:none;">support@decksalone.com</a>
               </p>
             </td>
           </tr>
@@ -1086,7 +1164,7 @@ For questions, contact support@decksalone.com.
 </body>
 </html>`;
 
-  return sendEmail({ to: options.to, subject, text, html });
+  return sendEmail({ to: options.to, subject, text, html, transactional: true });
 }
 
 export async function sendTicketApprovedEmail(options: {
@@ -1117,7 +1195,7 @@ export async function sendTicketApprovedEmail(options: {
     minute: '2-digit',
   });
 
-  const subject = `🎟️ Ticket Confirmed: ${options.eventTitle}`;
+  const subject = `Ticket Confirmed: ${options.eventTitle}`;
   const ticketsUrl = `${frontendUrl}/user/tickets`;
 
   const text = `Hi ${options.buyerName || 'there'},
@@ -1154,7 +1232,7 @@ We look forward to seeing you there!
             <td style="background:linear-gradient(135deg,#1a1a1a 0%,#0a0a0a 100%);padding:30px;text-align:center;border-bottom:1px solid #333;">
               <img src="${logoUrl}" alt="Deck Salone" width="64" height="64" style="border-radius:50%;border:2px solid #d4af37;display:block;margin:0 auto 15px;" />
               <h1 style="color:#d4af37;margin:0;font-size:24px;font-weight:700;letter-spacing:1px;">DECK SALONE</h1>
-              <p style="color:#22c55e;margin:10px 0 0;font-size:14px;font-weight:700;letter-spacing:0.5px;">✅ TICKET CONFIRMED &amp; APPROVED</p>
+              <p style="color:#22c55e;margin:10px 0 0;font-size:14px;font-weight:700;letter-spacing:0.5px;">TICKET CONFIRMED &amp; APPROVED</p>
             </td>
           </tr>
           <tr>
@@ -1212,5 +1290,5 @@ We look forward to seeing you there!
 </body>
 </html>`;
 
-  return sendEmail({ to: options.to, subject, text, html });
+  return sendEmail({ to: options.to, subject, text, html, transactional: true });
 }

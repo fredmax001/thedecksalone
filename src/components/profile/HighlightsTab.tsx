@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
-import { Play, Sparkles } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { formatCompactNumber } from '@/lib/formatting';
+import { getMediaUrl } from '@/lib/api';
 
 import { ReupButton } from '@/components/ReupButton';
 
@@ -32,7 +33,6 @@ export function HighlightsTab({ highlights }: HighlightsTabProps) {
         transition={{ duration: 0.5 }}
         className="text-center py-20 text-text-muted"
       >
-        <Sparkles size={48} className="mx-auto mb-4 opacity-50" />
         <p className="text-lg font-medium">No highlights yet</p>
         <p className="text-sm mt-2">DJs can highlight up to 4 mixes here.</p>
       </motion.div>
@@ -66,7 +66,7 @@ export function HighlightsTab({ highlights }: HighlightsTabProps) {
           >
             <div className="relative aspect-square overflow-hidden">
               <img
-                src={item.mix.coverImage || '/mix-placeholder.jpg'}
+                src={getMediaUrl(item.mix.coverImage) || '/mix-placeholder.jpg'}
                 alt={item.mix.title}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-400"
               />

@@ -4,10 +4,12 @@ import {
   Calendar, Loader2, Plus, X, MapPin, Ticket, Trash2, Edit3, ImageIcon,
   ScanLine, Crown, Share2, LayoutDashboard, Users, Eye, EyeOff, Lock,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { formatEventDate } from '@/lib/dateTime';
 import { useFeatureAccess } from '@/hooks/useFeatureAccess';
+import { useOnboardingStatus } from '@/hooks/useOnboarding';
+import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import api from '@/lib/api';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -21,6 +23,7 @@ import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import TicketTypeBuilder, { type TicketTypeInput } from '@/components/events/TicketTypeBuilder';
 import { getApiErrorMessage } from '@/lib/apiErrors';
+import { getEventShareUrl } from '@/lib/publicUrl';
 import { useUserRole } from '@/hooks/useUserRole';
 import { DashboardSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
@@ -117,10 +120,28 @@ export default function DjEvents() {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [shareEvent, setShareEvent] = useState<DJEvent | null>(null);
 
-  const { isStaff, isDj } = useUserRole();
+  const { isStaff, isDj, isOrganizer } = useUserRole();
+  const navigate = useNavigate();
+  const { data: onboardingStatus } = useOnboardingStatus();
   const djId = user?.djProfile?.id;
   const subscriptionTier = user?.djProfile?.subscriptionTier || 'free';
-  const isProPlus = subscriptionTier === 'pro' || subscriptionTier === 'legend' || isStaff;
+  const isProPlus = subscriptionTier === 'pro' || subscriptionTier === 'legend' || isStaff || isOrganizer;
+  const isOrganiserOnboardingIncomplete =
+    isOrganizer && !isStaff && onboardingStatus && !onboardingStatus.canCreateEvents;
+
+  const handleOpenCreateEvent = () => {
+    if (isOrganiserOnboardingIncomplete) {
+      const missing = onboardingStatus?.organiserValidation?.missingFieldLabels || [];
+      toast.error('Complete your mandatory Event Organiser profile before creating events.', {
+        description: missing.length > 0 ? `Missing: ${missing.join(', ')}` : undefined,
+      });
+      navigate('/onboarding/setup?role=EVENT_ORGANIZER');
+      return;
+    }
+    if (!isStaff && !isOrganizer && !checkFeature('pro', 'Create Events')) return;
+    resetForm();
+    setIsFormOpen(true);
+  };
 
   const [form, setForm] = useState(emptyForm);
 
@@ -319,6 +340,11 @@ export default function DjEvents() {
         toast.error(res.data.error || 'Save failed');
       }
     } catch (err: any) {
+      if (err?.response?.data?.code === 'ORGANISER_ONBOARDING_INCOMPLETE') {
+        toast.error(err.response.data.error || 'Complete your organiser profile before creating events.');
+        navigate(err.response.data.redirectTo || '/onboarding/setup?role=EVENT_ORGANIZER');
+        return;
+      }
       console.error('Failed to save event:', err);
       const detailMsg = err.response?.data?.details
         ? Object.entries(err.response.data.details)
@@ -361,7 +387,7 @@ export default function DjEvents() {
   const statusBadge = (event: DJEvent) => {
     const isPublished = event.publishStatus === 'published';
     return (
-      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${isPublished ? 'bg-green/15 text-green border-green/30' : 'bg-text-muted/15 text-text-muted border-white/10'}`}>
+      <span className={`text-[0.625rem] px-2 py-0.5 rounded-full font-bold border ${isPublished ? 'bg-green/15 text-green border-green/30' : 'bg-text-muted/15 text-text-muted border-white/10'}`}>
         {isPublished ? 'Published' : event.publishStatus === 'draft' ? 'Draft' : 'Cancelled'}
       </span>
     );
@@ -389,17 +415,31 @@ export default function DjEvents() {
         {isDj && (
           <Button
             className="bg-gold-gradient text-black hover:opacity-90"
-            onClick={() => {
-              if (!isStaff && !checkFeature('pro', 'Create Events')) return;
-              resetForm();
-              setIsFormOpen(true);
-            }}
+            onClick={handleOpenCreateEvent}
           >
             <Plus className="w-4 h-4 mr-2" />
             Create Event
           </Button>
         )}
       </div>
+
+      {isOrganiserOnboardingIncomplete && (
+        <Alert variant="warning">
+          <Lock className="w-4 h-4 text-[#FFF559] flex-shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <AlertTitle>Complete Your Organiser Profile to Unlock Event Creation</AlertTitle>
+            <AlertDescription>
+              Please finish your mandatory Event Organiser setup ({(onboardingStatus?.organiserValidation?.missingFieldLabels || []).join(', ') || 'organisation details & contact verification'}) before creating or publishing events. All previously entered details are saved.
+            </AlertDescription>
+            <Link
+              to="/onboarding/setup?role=EVENT_ORGANIZER"
+              className="mt-2.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#FFF559] text-black text-xs font-bold hover:brightness-105"
+            >
+              <span>Resume Organiser Setup Wizard</span>
+            </Link>
+          </div>
+        </Alert>
+      )}
 
       {/* Events Grid */}
       {events.length === 0 ? (
@@ -409,7 +449,7 @@ export default function DjEvents() {
             <p className="text-text-secondary mb-2">No events yet</p>
             <p className="text-sm text-text-muted mb-4">Create your first event to let fans know where you're playing next.</p>
             {isDj && (
-              <Button className="bg-gold-gradient text-black" onClick={() => { if (!isStaff && !checkFeature('pro', 'Create Events')) return; resetForm(); setIsFormOpen(true); }}>
+              <Button className="bg-gold-gradient text-black" onClick={handleOpenCreateEvent}>
                 <Plus className="w-4 h-4 mr-2" /> Create Your First Event
               </Button>
             )}
@@ -430,10 +470,10 @@ export default function DjEvents() {
                 <div className="relative aspect-[16/9] overflow-hidden">
                   <img src={event.image || '/placeholder.jpg'} alt={event.title} className="w-full h-full object-cover" />
                   <div className="absolute top-3 left-3 flex gap-1.5 flex-wrap">
-                    <Badge className="bg-gold text-black border-0 text-[10px] uppercase">{event.type}</Badge>
+                    <Badge className="bg-gold text-black border-0 text-[0.625rem] uppercase">{event.type}</Badge>
                     {statusBadge(event)}
                     {event.isTicketed && (
-                      <Badge className="bg-black/60 backdrop-blur border border-white/20 text-white text-[10px] uppercase flex items-center gap-1">
+                      <Badge className="bg-black/60 backdrop-blur border border-white/20 text-white text-[0.625rem] uppercase flex items-center gap-1">
                         <Ticket className="w-2.5 h-2.5" /> Ticketed
                       </Badge>
                     )}
@@ -458,7 +498,7 @@ export default function DjEvents() {
                       </button>
                       <button
                         onClick={() => {
-                          const shareUrl = `${window.location.origin}/events/${event.id}`;
+                          const shareUrl = getEventShareUrl(event.id);
                           const shareData = { title: event.title, text: `${event.title} — ${date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${event.venue || event.location}`, url: shareUrl };
                           if (navigator.share) navigator.share(shareData).catch(() => setShareEvent(event));
                           else setShareEvent(event);
@@ -536,13 +576,13 @@ export default function DjEvents() {
         {isFormOpen && (
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+            className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
             onClick={() => setIsFormOpen(false)}
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
               onClick={e => e.stopPropagation()}
-              className="bg-black-surface border border-dark-gray rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-hidden flex flex-col"
+              className="bg-black-surface border border-dark-gray rounded-2xl w-full max-w-3xl max-h-[92dvh] overflow-hidden overscroll-contain flex flex-col"
             >
               <div className="p-5 border-b border-dark-gray flex items-center justify-between sticky top-0 bg-black-surface z-10">
                 <h3 className="text-lg font-display font-bold text-text-primary uppercase">
@@ -661,7 +701,7 @@ export default function DjEvents() {
                           {isProPlus ? (
                             <Switch checked={form.isTicketed} onCheckedChange={(checked) => setForm(f => ({ ...f, isTicketed: checked }))} />
                           ) : (
-                            <span className="text-[10px] px-2 py-1 bg-gold/15 text-gold rounded-full font-bold">Pro+ Only</span>
+                            <span className="text-[0.625rem] px-2 py-1 bg-gold/15 text-gold rounded-full font-bold">Pro+ Only</span>
                           )}
                         </div>
 
@@ -754,7 +794,7 @@ export default function DjEvents() {
                   </div>
                 </Tabs>
 
-                <div className="p-5 border-t border-dark-gray flex gap-3 sticky bottom-0 bg-black-surface">
+                <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t border-dark-gray flex gap-3 sticky bottom-0 z-10 bg-black-surface">
                   <Button type="button" variant="outline" className="flex-1 border-dark-gray text-text-secondary" onClick={() => setIsFormOpen(false)}>Cancel</Button>
                   <Button type="submit" disabled={submitLoading} className="flex-1 bg-gold-gradient text-black hover:opacity-90">
                     {submitLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : isEditing ? 'Save Changes' : 'Save Draft'}
@@ -771,13 +811,13 @@ export default function DjEvents() {
         {shareEvent && (
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+            className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/80 backdrop-blur-sm"
             onClick={() => setShareEvent(null)}
           >
             <motion.div
               initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
               onClick={e => e.stopPropagation()}
-              className="w-full max-w-sm bg-black-surface border border-dark-gray rounded-2xl p-5"
+              className="w-full max-w-sm max-h-[85dvh] overflow-y-auto overscroll-contain bg-black-surface border border-dark-gray rounded-2xl p-5"
             >
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-display font-bold text-text-primary">Share Event</h3>
@@ -785,7 +825,7 @@ export default function DjEvents() {
               </div>
               <p className="text-sm text-text-secondary mb-3">{shareEvent.title}</p>
               <button
-                onClick={async () => { try { await navigator.clipboard.writeText(`${window.location.origin}/events/${shareEvent.id}`); toast.success('Link copied'); setShareEvent(null); } catch { toast.error('Failed to copy'); } }}
+                onClick={async () => { try { await navigator.clipboard.writeText(getEventShareUrl(shareEvent.id)); toast.success('Link copied'); setShareEvent(null); } catch { toast.error('Failed to copy'); } }}
                 className="w-full py-3 bg-gold-gradient text-black font-bold rounded-xl"
               >
                 Copy Link

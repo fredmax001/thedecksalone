@@ -167,7 +167,7 @@ jest.mock('../services/smartPlaylist.service', () => ({
 
 jest.mock('../utils/prisma', () => ({
   prisma: {
-    user: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn(), update: jest.fn() },
+    user: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn(), update: jest.fn() },
     djProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
     mix: { findUnique: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn() },
     eventTicket: { findFirst: jest.fn() },
@@ -384,6 +384,7 @@ describe('4b. INFRA-16: login lockout keys on getClientIp (rightmost trusted XFF
     jest.clearAllMocks();
     mockCheckAccountLockout.mockReturnValue({ isLocked: false, delayMs: 0 });
     prismaMock().user.findUnique.mockResolvedValue(null); // unknown user -> 401 path
+    prismaMock().user.findFirst.mockResolvedValue(null); // unknown user -> 401 path
   });
 
   it('failed login records the lockout against the rightmost XFF entry, not the spoofable leftmost', async () => {

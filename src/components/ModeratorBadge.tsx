@@ -28,7 +28,7 @@ export function ModeratorBadge({
   };
 
   const textSizes = {
-    sm: 'text-[10px] px-1.5 py-0.5',
+    sm: 'text-[0.625rem] px-1.5 py-0.5',
     md: 'text-xs px-2 py-0.5',
     lg: 'text-xs px-2.5 py-1',
   };
@@ -39,7 +39,7 @@ export function ModeratorBadge({
       className={`inline-flex items-center gap-1.5 bg-gradient-to-r from-amber-500/20 via-gold/20 to-amber-500/20 text-gold border border-gold/40 rounded-full font-semibold ${textSizes[size]} ${className}`}
     >
       <Settings className={`${iconSizes[size]} text-gold animate-spin-slow shrink-0`} />
-      {showText && <span>⚙️ Moderator</span>}
+      {showText && <span>Moderator</span>}
     </span>
   );
 }

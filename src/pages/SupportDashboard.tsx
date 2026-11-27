@@ -92,7 +92,7 @@ function PriorityBadge({ priority }: { priority: string }) {
     high: 'bg-orange-500/20 text-orange-400',
     urgent: 'bg-red-500/20 text-red-400',
   };
-  return <Badge className={`${map[priority] || map.medium} border-0 capitalize text-[10px]`}>{priority}</Badge>;
+  return <Badge className={`${map[priority] || map.medium} border-0 capitalize text-[0.625rem]`}>{priority}</Badge>;
 }
 
 function formatTime(value?: string | null) {
@@ -194,9 +194,9 @@ export default function SupportDashboard() {
   const mutationPending = replyMutation.isPending || statusMutation.isPending;
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] text-text-primary flex">
+    <div className="min-h-dvh bg-[#0A0A0A] text-text-primary flex">
       {/* ─── Sidebar ─── */}
-      <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-black-surface border-r border-dark-gray transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0 md:relative md:translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-[140] md:z-40 w-64 bg-black-surface border-r border-dark-gray transform transition-transform duration-300 pt-[env(safe-area-inset-top,0px)] md:pt-0 ${sidebarOpen ? 'translate-x-0 md:relative md:translate-x-0' : '-translate-x-full'}`}>
         <div className="h-full flex flex-col">
           <div className="p-6 border-b border-dark-gray">
             <h1 className="text-xl font-bold text-gold flex items-center gap-2">
@@ -216,7 +216,7 @@ export default function SupportDashboard() {
                   <Icon className="w-4 h-4" />
                   <span className="flex-1 text-left">{item.label}</span>
                   {count !== undefined && (
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isActive ? 'bg-gold/20 text-gold' : 'bg-white/5 text-text-muted'}`}>
+                    <span className={`text-[0.625rem] font-bold px-1.5 py-0.5 rounded-full ${isActive ? 'bg-gold/20 text-gold' : 'bg-white/5 text-text-muted'}`}>
                       {count}
                     </span>
                   )}
@@ -229,7 +229,7 @@ export default function SupportDashboard() {
               <div className="w-8 h-8 rounded-full bg-gold/20 flex items-center justify-center text-gold text-xs font-bold">{user?.email?.slice(0, 2).toUpperCase() || 'SA'}</div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-medium truncate">{user?.email || 'Support Admin'}</p>
-                <p className="text-[10px] text-gold uppercase">Support Admin</p>
+                <p className="text-[0.625rem] text-gold uppercase">Support Admin</p>
               </div>
             </div>
             <button onClick={handleLogout} className="w-full mt-3 flex items-center gap-2 px-4 py-2 text-xs text-red hover:bg-red/10 rounded-lg transition-colors">
@@ -239,11 +239,11 @@ export default function SupportDashboard() {
         </div>
       </aside>
 
-      {sidebarOpen && <div className="fixed inset-0 bg-black/60 z-30 md:hidden" onClick={() => setSidebarOpen(false)} />}
+      {sidebarOpen && <div className="fixed inset-0 bg-black/60 z-[135] md:hidden" onClick={() => setSidebarOpen(false)} />}
 
       {/* ─── Main ─── */}
       <main className="flex-1 min-w-0">
-        <header className="sticky top-0 z-20 bg-[#0A0A0A]/90 backdrop-blur-md border-b border-dark-gray px-4 sm:px-6 py-4 flex items-center gap-4">
+        <header className="sticky top-0 z-20 bg-[#0A0A0A]/90 backdrop-blur-md border-b border-dark-gray px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-4 flex items-center gap-4">
           <button
             onClick={() => setSidebarOpen((o) => !o)}
             className="p-2 rounded-lg text-text-secondary hover:text-gold hover:bg-white/5 transition-colors"
@@ -270,7 +270,7 @@ export default function SupportDashboard() {
           </div>
         </header>
 
-        <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+        <div className="p-4 sm:p-6 pb-[max(6rem,calc(var(--mini-player-height,0px)+env(safe-area-inset-bottom,0px)+3rem))] max-w-7xl mx-auto">
           {/* ─── TICKET DETAIL VIEW ─── */}
           {selectedTicketId ? (
             detailLoading ? (
@@ -310,7 +310,7 @@ export default function SupportDashboard() {
                         <div className="max-w-[80%] rounded-2xl px-4 py-3 bg-white/5 text-text-primary">
                           <p className="text-xs font-medium text-gold mb-1">{detail.ticket.user?.username || 'User'}</p>
                           <p className="text-sm whitespace-pre-wrap">{detail.ticket.message}</p>
-                          <p className="text-[10px] text-text-muted mt-1">{formatTime(detail.ticket.createdAt)}</p>
+                          <p className="text-[0.625rem] text-text-muted mt-1">{formatTime(detail.ticket.createdAt)}</p>
                         </div>
                       </div>
                     )}
@@ -319,7 +319,7 @@ export default function SupportDashboard() {
                         <div className={`max-w-[80%] rounded-2xl px-4 py-3 ${reply.isStaff ? 'bg-gold/10 border border-gold/20 text-text-primary' : 'bg-white/5 text-text-primary'}`}>
                           <p className="text-xs font-medium text-gold mb-1">{reply.isStaff ? 'Support' : (reply.author?.username || 'User')}</p>
                           <p className="text-sm whitespace-pre-wrap">{reply.message}</p>
-                          <p className="text-[10px] text-text-muted mt-1">{formatTime(reply.createdAt)}</p>
+                          <p className="text-[0.625rem] text-text-muted mt-1">{formatTime(reply.createdAt)}</p>
                         </div>
                       </div>
                     ))}
@@ -400,7 +400,7 @@ export default function SupportDashboard() {
                               <TableCell className="font-mono text-xs">#{t.id.slice(0, 8)}</TableCell>
                               <TableCell className="text-text-primary text-sm">
                                 {t.user?.username || '—'}
-                                <span className="block text-[10px] text-text-muted">{t.user?.email}</span>
+                                <span className="block text-[0.625rem] text-text-muted">{t.user?.email}</span>
                               </TableCell>
                               <TableCell className="text-text-primary text-sm max-w-[220px] truncate">{t.subject}</TableCell>
                               <TableCell><PriorityBadge priority={t.priority} /></TableCell>

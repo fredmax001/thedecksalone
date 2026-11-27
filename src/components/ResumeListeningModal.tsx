@@ -130,7 +130,7 @@ export default function ResumeListeningModal() {
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -143,7 +143,7 @@ export default function ResumeListeningModal() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
             transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-            className="relative w-full max-w-sm bg-gradient-to-b from-[#1a1914] to-[#0d0d0c] border border-gold/30 rounded-3xl p-6 shadow-2xl shadow-gold/10"
+            className="relative w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain bg-gradient-to-b from-[#1a1914] to-[#0d0d0c] border border-gold/30 rounded-3xl p-6 shadow-2xl shadow-gold/10"
           >
             {/* Close */}
             <button
@@ -180,13 +180,13 @@ export default function ResumeListeningModal() {
                 </div>
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-gold text-[9px] font-black uppercase tracking-widest mb-0.5">
+                <p className="text-gold text-[0.5625rem] font-black uppercase tracking-widest mb-0.5">
                   Resume Mix
                 </p>
                 <h4 className="font-display font-bold text-xs uppercase text-white truncate">
                   {track.title}
                 </h4>
-                <p className="text-[10px] text-text-muted truncate">
+                <p className="text-[0.625rem] text-text-muted truncate">
                   {track.dj} • {formatTime(currentTime)} / {formatTime(duration)}
                 </p>
               </div>
@@ -200,7 +200,7 @@ export default function ResumeListeningModal() {
                   style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
                 />
               </div>
-              <div className="flex justify-between text-[10px] text-text-muted mt-1.5 font-mono">
+              <div className="flex justify-between text-[0.625rem] text-text-muted mt-1.5 font-mono">
                 <span>{formatTime(currentTime)}</span>
                 <span>{formatTime(duration)}</span>
               </div>
@@ -226,7 +226,7 @@ export default function ResumeListeningModal() {
             </div>
 
             {/* Suppression Preferences */}
-            <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between text-[11px] text-text-muted">
+            <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between text-[0.6875rem] text-text-muted">
               <button
                 type="button"
                 onClick={handleDismissThisMix}

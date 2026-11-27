@@ -33,6 +33,9 @@ export function updateGoogleConsent(preferences: CookiePreferences) {
   }
 }
 
+import { isCapacitorNative } from '@/lib/api';
+import { Capacitor } from '@capacitor/core';
+
 export function getCookieConsent(): CookiePreferences | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -44,6 +47,11 @@ export function getCookieConsent(): CookiePreferences | null {
 }
 
 export default function CookieConsent() {
+  const isNativeApp =
+    typeof window !== 'undefined' &&
+    (isCapacitorNative() || Capacitor.isNativePlatform() || Boolean((window as any).Capacitor?.isNativePlatform?.()));
+  if (isNativeApp) return null;
+
   const [isOpen, setIsOpen] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [analytics, setAnalytics] = useState(false);
@@ -112,7 +120,7 @@ export default function CookieConsent() {
 
   return (
     <AnimatePresence>
-      <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 z-50 max-w-lg">
+      <div className="fixed bottom-[calc(var(--bottom-nav-height,0px)+var(--mini-player-height,0px)+env(safe-area-inset-bottom,0px)+0.75rem)] md:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-[140] max-w-lg">
         <motion.div
           initial={{ opacity: 0, y: 30, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -128,7 +136,7 @@ export default function CookieConsent() {
                 <h3 className="font-display text-sm sm:text-base font-bold uppercase tracking-wide text-white">
                   Privacy & Cookie Preferences
                 </h3>
-                <p className="text-[11px] text-text-muted">
+                <p className="text-[0.6875rem] text-text-muted">
                   We respect your privacy and honor Global Privacy Control (GPC).
                 </p>
               </div>
@@ -156,16 +164,16 @@ export default function CookieConsent() {
                   <Lock className="w-4 h-4 text-gold" />
                   <div>
                     <p className="font-semibold text-white">Strictly Necessary</p>
-                    <p className="text-[10px] text-text-muted">Authentication, security, audio streaming</p>
+                    <p className="text-[0.625rem] text-text-muted">Authentication, security, audio streaming</p>
                   </div>
                 </div>
-                <span className="text-[10px] font-bold text-gold uppercase px-2 py-0.5 rounded bg-gold/10">Required</span>
+                <span className="text-[0.625rem] font-bold text-gold uppercase px-2 py-0.5 rounded bg-gold/10">Required</span>
               </div>
 
               <label className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] cursor-pointer">
                 <div>
                   <p className="font-semibold text-white">Analytics & Performance</p>
-                  <p className="text-[10px] text-text-muted">Help us improve platform streaming & search</p>
+                  <p className="text-[0.625rem] text-text-muted">Help us improve platform streaming & search</p>
                 </div>
                 <input
                   type="checkbox"
@@ -178,7 +186,7 @@ export default function CookieConsent() {
               <label className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] cursor-pointer">
                 <div>
                   <p className="font-semibold text-white">Marketing & Advertising</p>
-                  <p className="text-[10px] text-text-muted">Personalized event & DJ recommendations</p>
+                  <p className="text-[0.625rem] text-text-muted">Personalized event & DJ recommendations</p>
                 </div>
                 <input
                   type="checkbox"

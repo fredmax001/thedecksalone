@@ -1,5 +1,5 @@
-import { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useMemo, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
@@ -11,14 +11,17 @@ import {
   LayoutGrid,
   Music,
   Loader2,
+  Ticket,
+  Users,
 } from 'lucide-react';
 import { useEvents, useEventTypes } from '@/hooks/useEvents';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import { PageSkeleton } from '@/components/ui/page-skeletons';
 import { useAuthStore } from '@/stores/authStore';
-import { api } from '@/lib/api';
+import { api, getMediaUrl } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import SEOHead from '@/components/SEOHead';
+import { useLocationStore } from '@/stores/locationStore';
 
 const fadeUp = {
   hidden: { opacity: 0, y: 30 },
@@ -55,21 +58,6 @@ function formatEventDate(dateStr: string) {
   };
 }
 
-function DJAvatar({ name, size = 24 }: { name: string; size?: number }) {
-  const initial = name.charAt(0);
-  const colors = ['#f4e059', '#8B5CF6', '#22C55E', '#3B82F6', '#EF4444', '#F97316'];
-  const color = colors[name.length % colors.length];
-  return (
-    <div
-      className="rounded-full flex items-center justify-center text-[8px] font-bold text-black uppercase flex-shrink-0 border border-black"
-      style={{ width: size, height: size, backgroundColor: color }}
-      title={name}
-    >
-      {initial}
-    </div>
-  );
-}
-
 function toEventItem(event: any): EventItem {
   const { date, month, dayName, time } = formatEventDate(event.date);
   return {
@@ -83,7 +71,7 @@ function toEventItem(event: any): EventItem {
     venue: event.venue || event.location?.split(',')[0] || 'TBA',
     city: event.city || 'Unknown',
     type: event.type || 'Event',
-    image: event.image || event.poster || event.banner || '/og-banner.png',
+    image: getMediaUrl(event.image || event.poster || event.banner, 600) || '/og-banner.png',
     djs: event.dj ? [event.dj.stageName] : (event.organizerName ? [event.organizerName] : ['Deck Salone']),
     djCount: event.slots || 0,
     ticketUrl: event.ticketUrl || null,
@@ -111,29 +99,75 @@ interface EventItem {
 
 export default function Events() {
   const navigate = useNavigate();
-  const [activeType, setActiveType] = useState('All Types');
-  const [activeCity, setActiveCity] = useState('All Cities');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedCity = useLocationStore((s) => s.selectedCity);
+  const setSelectedCity = useLocationStore((s) => s.setSelectedCity);
+
+  const [activeType, setActiveType] = useState(searchParams.get('type') || 'All Types');
+  const [activeCity, setActiveCity] = useState(searchParams.get('city') || selectedCity || 'All Cities');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
-  const [sortBy, setSortBy] = useState('Soonest');
+  const [sortBy, setSortBy] = useState(searchParams.get('sortBy') || 'Soonest');
   const [showCalendar, setShowCalendar] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(new Date().getMonth());
+
+  // Sync city changes to global location store & URL search params
+  const handleCityChange = (nextCity: string) => {
+    setActiveCity(nextCity);
+    setSelectedCity(nextCity);
+  };
+
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    if (activeCity && activeCity !== 'All Cities') {
+      next.set('city', activeCity);
+    } else {
+      next.delete('city');
+    }
+    if (activeType && activeType !== 'All Types') {
+      next.set('type', activeType);
+    } else {
+      next.delete('type');
+    }
+    if (sortBy && sortBy !== 'Soonest') {
+      next.set('sortBy', sortBy);
+    } else {
+      next.delete('sortBy');
+    }
+    setSearchParams(next, { replace: true });
+  }, [activeCity, activeType, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cityFilterParam = activeCity !== 'All Cities' ? activeCity : undefined;
 
   const { data: eventsData, isLoading, error } = useEvents({
     limit: 100,
     status: 'upcoming',
-    city: activeCity !== 'All Cities' ? activeCity : undefined,
-    type: activeType !== 'All Types' ? activeType : undefined,
+    city: cityFilterParam,
   });
   const { data: typesData = [] } = useEventTypes();
-  const { data: openSlotsData } = useEvents({ isOpenSlot: true, limit: 6 });
+  const { data: openSlotsData } = useEvents({
+    isOpenSlot: true,
+    limit: 6,
+    city: cityFilterParam,
+  });
 
-  const eventTypes = useMemo(() => ['All Types', ...typesData.map((t: any) => t.name || t)], [typesData]);
+  const eventTypes = useMemo(() => {
+    const base = ['All Types', 'Parties', 'Concerts', 'Festivals'];
+    const dynamic = typesData.map((t: any) => t.name || t).filter((n: string) => !base.includes(n));
+    return [...base, ...dynamic];
+  }, [typesData]);
 
   const events = useMemo(() => {
     let result = (eventsData?.data || []);
 
     if (activeType !== 'All Types') {
-      result = result.filter((e: any) => e.type?.toLowerCase() === activeType.toLowerCase());
+      const target = activeType.toLowerCase();
+      result = result.filter((e: any) => {
+        const et = (e.type || '').toLowerCase();
+        if (target === 'parties') return et.includes('party') || et.includes('parties') || et.includes('club');
+        if (target === 'concerts') return et.includes('concert');
+        if (target === 'festivals') return et.includes('festival');
+        return et === target;
+      });
     }
     if (activeCity !== 'All Cities') {
       const normalizedTarget = activeCity.trim().toLowerCase();
@@ -186,7 +220,7 @@ export default function Events() {
         <div className="max-w-container mx-auto px-4 sm:px-6">
           <div className="flex flex-col lg:flex-row items-center gap-6 lg:gap-10">
             <motion.div className="flex-1" initial="hidden" animate="visible" variants={{ hidden: {}, visible: { transition: { staggerChildren: 0.1 } } }}>
-              <motion.span variants={fadeUp} className="text-gold text-[11px] font-bold uppercase tracking-widest">EVENTS</motion.span>
+              <motion.span variants={fadeUp} className="text-gold text-[0.6875rem] font-bold uppercase tracking-widest">EVENTS</motion.span>
               <motion.h1 variants={fadeUp} className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-text-primary uppercase tracking-tight mt-1.5">
                 WHAT&apos;S HAPPENING IN SIERRA LEONE
               </motion.h1>
@@ -206,7 +240,7 @@ export default function Events() {
                     <Music size={36} className="text-gold/40" />
                   </div>
                 )}
-                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 bg-gold text-black text-[10px] font-extrabold uppercase rounded-md shadow">
+                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 bg-gold text-black text-[0.625rem] font-extrabold uppercase rounded-md shadow">
                   UPCOMING
                 </div>
               </motion.div>
@@ -216,43 +250,41 @@ export default function Events() {
       </section>
 
       {/* Filters */}
-      <section className="max-w-container mx-auto px-6 pt-6">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.2 }} className="bg-black-elevated rounded-xl p-4 lg:p-5">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {eventTypes.map((type) => (
-                <button
-                  key={type}
-                  onClick={() => setActiveType(type)}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition-all duration-150 ${
-                    activeType === type
-                      ? 'bg-gold/10 text-gold border border-gold/50 scale-100'
-                      : 'text-text-muted border border-dark-gray hover:text-text-primary'
-                  }`}
-                >
-                  {type}
-                </button>
-              ))}
-            </div>
-            <div className="w-px h-6 bg-dark-gray hidden sm:block" />
-            <select
-              id="city-filter"
-              name="city"
-              data-testid="city-filter"
-              aria-label="Filter events by city"
-              value={activeCity}
-              onChange={(e) => setActiveCity(e.target.value)}
-              className="h-8 px-3 bg-black-surface border border-dark-gray rounded-lg text-xs text-text-primary focus:outline-none focus:border-gold cursor-pointer"
+      <section className="max-w-container mx-auto px-4 sm:px-6 pt-5">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2">
+          {eventTypes.map((type) => (
+            <button
+              key={type}
+              onClick={() => setActiveType(type)}
+              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-150 ${
+                activeType === type
+                  ? 'bg-[#FFF559] text-black shadow-[0_0_16px_rgba(255,245,89,0.2)]'
+                  : 'bg-[#111111] text-[#999999] border border-white/10 hover:text-white'
+              }`}
             >
-              {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="h-8 px-3 bg-black-surface border border-dark-gray rounded-lg text-xs text-text-primary focus:outline-none focus:border-gold cursor-pointer">
-              {SORT_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-            <button onClick={() => setShowCalendar((v) => !v)} className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium transition-all ${showCalendar ? 'bg-gold/10 text-gold border border-gold/50' : 'text-text-muted border border-dark-gray hover:text-text-primary'}`}>
-              <Calendar size={12} /> Calendar
+              {type === 'All Types' ? 'All' : type}
             </button>
-          </div>
+          ))}
+        </div>
+
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.1 }} className="mt-3 flex flex-wrap items-center gap-2.5">
+          <select
+            id="city-filter"
+            name="city"
+            data-testid="city-filter"
+            aria-label="Filter events by city"
+            value={activeCity}
+            onChange={(e) => handleCityChange(e.target.value)}
+            className="h-9 px-3 bg-[#111111] border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-[#FFF559] cursor-pointer"
+          >
+            {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="h-9 px-3 bg-[#111111] border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-[#FFF559] cursor-pointer">
+            {SORT_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <button onClick={() => setShowCalendar((v) => !v)} className={`ml-auto flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${showCalendar ? 'bg-[#FFF559] text-black' : 'bg-[#111111] text-[#999999] border border-white/10 hover:text-white'}`}>
+            <Calendar size={13} /> Calendar
+          </button>
         </motion.div>
       </section>
 
@@ -274,7 +306,7 @@ export default function Events() {
                 <img src={ev.image} alt={ev.title} className="w-full h-full object-cover group-hover:scale-[1.01] transition-transform duration-300" />
                 <div className="absolute inset-0 bg-hero-overlay" />
                 <div className="absolute bottom-0 left-0 right-0 p-5 lg:p-6">
-                  <span className="inline-block px-2 py-0.5 bg-gold-gradient text-black text-[9px] font-bold uppercase rounded-full mb-2">FEATURED</span>
+                  <span className="inline-block px-2 py-0.5 bg-gold-gradient text-black text-[0.5625rem] font-bold uppercase rounded-full mb-2">FEATURED</span>
                   <h3 className="font-display text-lg lg:text-xl font-semibold text-text-primary uppercase tracking-tight">{ev.title}</h3>
                   <p className="text-xs font-mono text-gold mt-1">{ev.dayName}, {ev.month} {ev.date} &bull; {ev.time}</p>
                   <p className="text-xs text-text-muted flex items-center gap-1 mt-1"><MapPin size={10} /> {ev.venue}, {ev.city}</p>
@@ -318,7 +350,7 @@ export default function Events() {
         <div className="max-w-container mx-auto px-6">
           <div className="flex items-center justify-between mb-8">
             <div>
-              <div className="flex items-center gap-2"><Music size={14} className="text-gold" /><span className="text-gold text-[10px] font-semibold uppercase tracking-wider">OPEN DJ SLOTS</span></div>
+              <div className="flex items-center gap-2"><Music size={14} className="text-gold" /><span className="text-gold text-[0.625rem] font-semibold uppercase tracking-wider">OPEN DJ SLOTS</span></div>
               <h2 className="font-display text-2xl lg:text-3xl font-semibold text-text-primary uppercase tracking-tight mt-1">DJs WANTED</h2>
             </div>
           </div>
@@ -342,24 +374,49 @@ export default function Events() {
 
 function EventListRow({ event, index, onClick }: { event: EventItem; index: number; onClick?: () => void }) {
   return (
-    <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} transition={{ delay: index * 0.08 }} onClick={onClick} className="group flex items-center gap-4 bg-black-elevated rounded-xl p-4 border border-white/5 hover:bg-medium-gray hover:translate-x-1 transition-all duration-200 cursor-pointer">
-      <div className="flex flex-col items-center justify-center w-16 flex-shrink-0">
-        <span className="text-[10px] font-semibold text-gold uppercase tracking-wider">{event.month}</span>
-        <span className="font-mono text-2xl font-bold text-text-primary leading-none mt-0.5">{event.date}</span>
-        <span className="text-[10px] text-text-muted mt-0.5">{event.dayName}</span>
+    <motion.div
+      variants={fadeUp}
+      initial="hidden"
+      whileInView="visible"
+      viewport={{ once: true }}
+      transition={{ delay: index * 0.05 }}
+      onClick={onClick}
+      className="group flex items-center gap-3.5 bg-[#111111] rounded-2xl p-3 border border-white/5 hover:border-[#FFF559]/40 transition-all duration-200 cursor-pointer"
+    >
+      {/* Yellow Date Badge matching Screen 10 */}
+      <div className="flex flex-col items-center justify-center w-14 h-14 rounded-xl bg-[#FFF559] text-black flex-shrink-0 shadow-sm">
+        <span className="text-[0.625rem] font-extrabold uppercase tracking-wider leading-none">{event.month}</span>
+        <span className="font-display text-lg font-extrabold leading-tight mt-0.5">{event.date}</span>
       </div>
-      <img src={event.image} alt={event.title} className="w-[100px] h-[70px] rounded-lg object-cover flex-shrink-0 hidden sm:block" />
+
+      {/* Event Thumbnail */}
+      <img
+        src={event.image}
+        alt={event.title}
+        className="w-16 h-14 sm:w-20 sm:h-16 rounded-xl object-cover flex-shrink-0 bg-[#1B1B1B]"
+      />
+
+      {/* Event Info */}
       <div className="flex-1 min-w-0">
-        <h4 className="font-display text-sm font-semibold text-text-primary uppercase truncate">{event.title}</h4>
-        <p className="text-xs text-text-muted flex items-center gap-1 mt-0.5"><MapPin size={10} /> {event.venue}, {event.city}</p>
-        <p className="text-xs text-text-muted flex items-center gap-1 mt-0.5"><Clock size={10} /> {event.time}</p>
-        <div className="flex items-center gap-2 mt-1.5">
-          <div className="flex -space-x-1">
-            {event.djs.slice(0, 3).map((dj, di) => <DJAvatar key={di} name={dj} size={20} />)}
-          </div>
-          <span className="inline-block px-2 py-0.5 text-[9px] font-medium text-gold border border-gold/30 rounded-full">{event.type}</span>
+        <h4 className="font-display text-sm font-bold text-white truncate group-hover:text-[#FFF559] transition-colors">
+          {event.title}
+        </h4>
+        <p className="text-xs text-[#999999] flex items-center gap-1 mt-0.5 truncate">
+          <MapPin size={11} className="text-[#999999] shrink-0" /> {event.venue}, {event.city}
+        </p>
+        <div className="flex items-center gap-3 mt-1 text-[0.6875rem] text-[#999999]">
+          <span className="flex items-center gap-1">
+            <Clock size={11} /> {event.time}
+          </span>
+          {event.djs.length > 0 && (
+            <span className="flex items-center gap-1 truncate">
+              <Users size={11} /> {event.djs[0]}
+            </span>
+          )}
         </div>
       </div>
+
+      {/* Ticket Icon CTA */}
       <div className="flex items-center gap-2 flex-shrink-0">
         {event.ticketUrl ? (
           <a
@@ -367,15 +424,14 @@ function EventListRow({ event, index, onClick }: { event: EventItem; index: numb
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="hidden sm:block px-3 py-1.5 bg-gold-gradient text-black text-[10px] font-bold uppercase rounded-full hover:scale-[1.02] transition-transform"
+            className="hidden sm:inline-flex px-3.5 py-2 bg-[#FFF559] text-black text-xs font-bold rounded-full hover:bg-[#E6DC45] transition-colors"
           >
             Get Tickets
           </a>
-        ) : (
-          <span className="hidden sm:block px-3 py-1.5 bg-white/10 text-text-muted text-[10px] font-bold uppercase rounded-full cursor-not-allowed">
-            No Tickets
-          </span>
-        )}
+        ) : null}
+        <div className="w-9 h-9 rounded-xl bg-[#1B1B1B] border border-[#FFF559]/30 flex items-center justify-center text-[#FFF559] group-hover:bg-[#FFF559] group-hover:text-black transition-colors">
+          <Ticket size={16} />
+        </div>
       </div>
     </motion.div>
   );
@@ -387,7 +443,7 @@ function EventGridCard({ event, index, onClick }: { event: EventItem; index: num
       <div className="relative aspect-[16/9] overflow-hidden">
         <img src={event.image} alt={event.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
-        <div className="absolute top-3 left-3 px-2 py-0.5 bg-gold text-black text-[9px] font-bold uppercase rounded-full">{event.type}</div>
+        <div className="absolute top-3 left-3 px-2 py-0.5 bg-gold text-black text-[0.5625rem] font-bold uppercase rounded-full">{event.type}</div>
       </div>
       <div className="p-4">
         <h4 className="font-display text-sm font-semibold text-text-primary uppercase truncate">{event.title}</h4>
@@ -399,12 +455,12 @@ function EventGridCard({ event, index, onClick }: { event: EventItem; index: num
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="mt-3 block text-center w-full py-1.5 bg-gold-gradient text-black text-[10px] font-bold uppercase rounded-full hover:scale-[1.02] transition-transform"
+            className="mt-3 block text-center w-full py-1.5 bg-gold-gradient text-black text-[0.625rem] font-bold uppercase rounded-full hover:scale-[1.02] transition-transform"
           >
             Get Tickets
           </a>
         ) : (
-          <span className="mt-3 block text-center w-full py-1.5 bg-white/10 text-text-muted text-[10px] font-bold uppercase rounded-full cursor-not-allowed">
+          <span className="mt-3 block text-center w-full py-1.5 bg-white/10 text-text-muted text-[0.625rem] font-bold uppercase rounded-full cursor-not-allowed">
             No Tickets
           </span>
         )}
@@ -457,9 +513,9 @@ function DJSlotCard({ slot, index }: { slot: EventItem; index: number }) {
       <p className="text-xs text-text-muted mt-0.5 flex items-center gap-1"><MapPin size={10} /> {slot.venue}, {slot.city}</p>
       <p className="text-xs text-text-primary mt-2"><span className="text-text-muted">Open slots:</span> {slot.djCount}</p>
       <div className="flex items-center justify-between mt-3">
-        <span className="text-[10px] text-text-muted">Apply to DJ</span>
+        <span className="text-[0.625rem] text-text-muted">Apply to DJ</span>
         <motion.button
-          className="px-4 py-1.5 bg-gold-gradient text-black text-[10px] font-bold uppercase rounded-full disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-1.5 bg-gold-gradient text-black text-[0.625rem] font-bold uppercase rounded-full disabled:opacity-50 disabled:cursor-not-allowed"
           animate={isApplying ? {} : { scale: [1, 1.03, 1] }}
           transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
           onClick={handleApply}
@@ -473,7 +529,7 @@ function DJSlotCard({ slot, index }: { slot: EventItem; index: number }) {
         </motion.button>
       </div>
       {showMessage && (
-        <p className="mt-2 text-[10px] text-gold">
+        <p className="mt-2 text-[0.625rem] text-gold">
           {isAuthenticated && user?.djProfile
             ? 'Application submitted. The organizer will review your profile.'
             : isAuthenticated
@@ -515,7 +571,7 @@ function CalendarView({ month, onChangeMonth, events, onEventClick }: { month: n
         <button onClick={() => onChangeMonth(Math.min(11, month + 1))} className="p-2 text-text-muted hover:text-text-primary transition-colors"><ChevronRight size={16} /></button>
       </div>
       <div className="grid grid-cols-7 gap-px">
-        {dayHeaders.map((d) => <div key={d} className="text-center py-2 text-[11px] font-semibold text-text-muted uppercase">{d}</div>)}
+        {dayHeaders.map((d) => <div key={d} className="text-center py-2 text-[0.6875rem] font-semibold text-text-muted uppercase">{d}</div>)}
       </div>
       <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3 }} className="grid grid-cols-7 gap-px">
         {Array.from({ length: firstDayOfWeek }).map((_, i) => <div key={`empty-${i}`} className="min-h-[80px] lg:min-h-[100px] bg-black-elevated/30 p-1.5" />)}
@@ -525,7 +581,7 @@ function CalendarView({ month, onChangeMonth, events, onEventClick }: { month: n
           return (
             <motion.div key={day} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.01 }} className={`min-h-[80px] lg:min-h-[100px] p-1.5 border border-white/[0.03] transition-colors hover:bg-black-elevated ${dayEvents.length ? 'bg-gold/[0.02]' : 'bg-black/50'}`}>
               <div className="flex items-center justify-center w-6 h-6 mx-auto">
-                {isToday(day) ? <span className="w-6 h-6 rounded-full bg-gold text-black text-[11px] font-bold flex items-center justify-center">{day}</span> : <span className="text-[11px] font-mono text-text-primary">{day}</span>}
+                {isToday(day) ? <span className="w-6 h-6 rounded-full bg-gold text-black text-[0.6875rem] font-bold flex items-center justify-center">{day}</span> : <span className="text-[0.6875rem] font-mono text-text-primary">{day}</span>}
               </div>
               <div className="mt-1 space-y-0.5">
                 {dayEvents.slice(0, 2).map((ev) => (
@@ -535,10 +591,10 @@ function CalendarView({ month, onChangeMonth, events, onEventClick }: { month: n
                     className="flex items-center gap-1 px-1 py-0.5 rounded bg-black-surface/50 cursor-pointer hover:bg-gold/10 transition-colors"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-gold flex-shrink-0" />
-                    <span className="text-[9px] text-gold truncate hidden lg:block">{ev.title}</span>
+                    <span className="text-[0.5625rem] text-gold truncate hidden lg:block">{ev.title}</span>
                   </div>
                 ))}
-                {dayEvents.length > 2 && <p className="text-[9px] text-text-muted pl-1">+{dayEvents.length - 2} more</p>}
+                {dayEvents.length > 2 && <p className="text-[0.5625rem] text-text-muted pl-1">+{dayEvents.length - 2} more</p>}
               </div>
             </motion.div>
           );

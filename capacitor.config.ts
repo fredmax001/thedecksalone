@@ -8,21 +8,24 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
     allowNavigation: [
       'https://decksalone.com',
-      'https://*.decksalone.com'
+      'https://*.decksalone.com',
+      'https://img.hearthis.at',
+      'https://*.hearthis.at',
+      'https://*.googleusercontent.com',
+      'https://images.unsplash.com'
     ],
   },
   ios: {
     contentInset: 'never',
     backgroundColor: '#000000',
     preferredContentMode: 'mobile',
-    scheme: 'Deck Salone',
     handleApplicationURL: true,
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 3000,
+      launchShowDuration: 800,
       launchAutoHide: true,
-      launchFadeOutDuration: 400,
+      launchFadeOutDuration: 300,
       backgroundColor: '#000000',
       androidSplashResourceName: 'splash',
       androidScaleType: 'CENTER_INSIDE',
@@ -35,9 +38,10 @@ const config: CapacitorConfig = {
       backgroundColor: '#000000',
     },
     Keyboard: {
-      resize: 'body',
+      resize: 'native',
       style: 'DARK',
       resizeOnFullScreen: true,
+      autoBackdropColor: 'auto',
     },
   },
 };

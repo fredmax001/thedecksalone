@@ -517,7 +517,7 @@ router.post('/capture-ticket', authMiddleware, asyncHandlerCompat(async (req: an
   await notifyUserQuiet(
     req.user.id,
     'TICKET_APPROVED',
-    '🎟️ Tickets Confirmed',
+    'Tickets Confirmed',
     `Your ${meta.quantity}x ${ticketType.name} ticket(s) for "${event.title}" are paid and approved.`,
     '/user/tickets'
   );
@@ -737,7 +737,7 @@ router.post('/capture-support', authMiddleware, asyncHandlerCompat(async (req: a
     await notifyUserQuiet(
       dj.userId,
       'PAYMENT_RECEIVED',
-      `💛 You received a tip!`,
+      `You received a tip!`,
       `${req.user.name || req.user.username} sent you a SLE ${record.amountSle} tip via PayPal.`,
       '/dashboard/earnings'
     );

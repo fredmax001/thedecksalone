@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import {
+  ArrowLeft,
   Send,
   Loader2,
   Search,
@@ -277,7 +278,7 @@ export default function Messages() {
   };
 
   return (
-    <div className="h-[calc(100vh-8rem)] flex flex-col">
+    <div className="h-[calc(100dvh-13rem-env(safe-area-inset-bottom,0px))] md:h-[calc(100dvh-8rem)] min-h-[20rem] flex flex-col">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
         <div>
           <h1 className="text-2xl font-display font-bold text-text-primary uppercase tracking-wide">
@@ -294,7 +295,7 @@ export default function Messages() {
 
       <div className="flex-1 flex gap-4 min-h-0">
         {/* Conversation List */}
-        <Card className="w-full md:w-80 flex-shrink-0 bg-black-surface border-dark-gray flex flex-col">
+        <Card className={cn('w-full md:w-80 flex-shrink-0 bg-black-surface border-dark-gray flex-col', activeConversation ? 'hidden md:flex' : 'flex')}>
           <div className="p-3 border-b border-dark-gray">
             <div className="flex items-center gap-2 mb-2">
               <Button
@@ -351,7 +352,7 @@ export default function Messages() {
                       )}
                     </div>
                     <p className="text-xs text-text-secondary truncate">{conv.lastMessage}</p>
-                    <p className="text-[10px] text-text-muted mt-0.5">{formatDate(conv.lastMessageAt)}</p>
+                    <p className="text-[0.625rem] text-text-muted mt-0.5">{formatDate(conv.lastMessageAt)}</p>
                   </div>
                 </button>
               ))
@@ -360,10 +361,19 @@ export default function Messages() {
         </Card>
 
         {/* Chat Thread */}
-        <Card className="flex-1 bg-black-surface border-dark-gray flex flex-col min-w-0 hidden md:flex">
+        <Card className={cn('flex-1 bg-black-surface border-dark-gray flex-col min-w-0', activeConversation ? 'flex' : 'hidden md:flex')}>
           {activeConversation && partner ? (
             <>
               <div className="p-4 border-b border-dark-gray flex items-center gap-3">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="md:hidden -ml-2 text-text-muted hover:text-text-primary"
+                  onClick={() => setActiveConversation(null)}
+                  aria-label="Back to conversations"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </Button>
                 <Avatar className="w-8 h-8">
                   <AvatarImage src={getMediaUrl(partner.avatar) || undefined} />
                   <AvatarFallback className="bg-gold/20 text-gold text-xs font-bold">
@@ -397,7 +407,7 @@ export default function Messages() {
                           )}
                         >
                           <p>{msg.content}</p>
-                          <div className={cn('flex items-center gap-1 mt-1 text-[10px]', isMe ? 'text-black/60' : 'text-text-muted')}>
+                          <div className={cn('flex items-center gap-1 mt-1 text-[0.625rem]', isMe ? 'text-black/60' : 'text-text-muted')}>
                             <span>{formatTime(msg.createdAt)}</span>
                             {isMe && (
                               msg.readAt ? <CheckCheck className="w-3 h-3" /> : <Check className="w-3 h-3" />

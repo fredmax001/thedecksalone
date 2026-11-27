@@ -57,7 +57,7 @@ function ActivityRow({ item, index }: { item: ActivityItem; index: number }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-sm font-medium text-text-primary">{item.title}</p>
-            <Badge className="bg-black-surface text-text-muted border-dark-gray text-[10px]">
+            <Badge className="bg-black-surface text-text-muted border-dark-gray text-[0.625rem]">
               {config.label}
             </Badge>
           </div>
@@ -66,7 +66,7 @@ function ActivityRow({ item, index }: { item: ActivityItem; index: number }) {
           )}
           <div className="flex items-center gap-2 mt-2">
             <Clock className="w-3 h-3 text-text-muted" />
-            <span className="text-[11px] text-text-muted">
+            <span className="text-[0.6875rem] text-text-muted">
               {formatDate(item.createdAt)} at{' '}
               {formatTime(item.createdAt)}
             </span>

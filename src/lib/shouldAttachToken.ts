@@ -11,7 +11,11 @@ export const shouldAttachToken = (url: string, origin: string): boolean => {
   } else {
     try {
       const parsed = new URL(url, origin);
-      if (parsed.origin !== origin) return false;
+      const isAllowedOrigin =
+        parsed.origin === origin ||
+        parsed.origin === 'https://decksalone.com' ||
+        parsed.origin === 'https://www.decksalone.com';
+      if (!isAllowedOrigin) return false;
       pathname = parsed.pathname;
     } catch {
       return false;

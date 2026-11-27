@@ -2,7 +2,6 @@ import { motion } from 'framer-motion';
 import type { ChangeEvent, ElementType } from 'react';
 import {
   Check,
-  Star,
   Zap,
   Crown,
   Music,
@@ -251,7 +250,7 @@ export default function Subscription() {
           setRequestSent(false);
           setSelectedPlanId(nextStatus.activePlan || 'pro');
           await fetchMe();
-          toast.success('🎉 Active now! Your subscription has been confirmed by admin.');
+          toast.success('Active now! Your subscription has been confirmed by admin.');
         }
       } catch (err) {
         console.error('Poll error:', err);
@@ -332,7 +331,7 @@ export default function Subscription() {
         setNote('');
         setRequestSent(true);
         await fetchMe();
-        toast.success('✓ Request sent! Your subscription is pending admin confirmation.');
+        toast.success('Request sent! Your subscription is pending admin confirmation.');
       } else {
         toast.error('Failed to process request. Please try again.');
       }
@@ -543,16 +542,15 @@ export default function Subscription() {
             >
               <Calendar className="w-3.5 h-3.5" />
               Annual
-              <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+              <span className={`text-[0.625rem] px-1.5 py-0.5 rounded font-bold ${
                 billingPeriod === 'annual' ? 'bg-black/20' : 'bg-gold/20 text-gold'
               }`}>SAVE</span>
             </button>
           </div>
           <Badge
             variant="outline"
-            className="border-gold/30 text-gold bg-gold/5 px-3 py-1 text-sm"
+            className="border-gold/30 text-gold bg-gold/5 px-3 py-1 text-sm font-semibold"
           >
-            <Star className="w-3.5 h-3.5 mr-1.5" />
             Current: {PLANS.find((p) => p.id === currentPlan)?.name || 'Free'}
           </Badge>
           {currentPlan !== 'free' && expiresAt && !inGrace && (
@@ -614,14 +612,14 @@ export default function Subscription() {
                 <div className="space-y-3 text-sm text-text-secondary">
                   {isSelectedCurrentPaidPlan ? (
                     <div className="rounded-xl border border-green/20 bg-green/10 p-4">
-                      <p className="text-sm font-semibold text-green">✓ Active Now</p>
+                      <p className="text-sm font-semibold text-green">Active Now</p>
                       <p className="text-xs text-green/80 mt-1">Your {selectedPlan?.name || 'subscription'} has been confirmed by admin.</p>
                     </div>
                   ) : sierraLeonePayer ? (
                     <>
                       <p className="text-sm font-semibold text-text-primary">Pay to this Orange Money Number:</p>
                       <div className="rounded-xl bg-black-elevated border border-white/10 p-4">
-                        <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">
+                        <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">
                           {paymentConfig.paymentMethod} Number
                         </p>
                         <p className="font-mono text-2xl text-text-primary mt-1">{paymentConfig.paymentNumber}</p>
@@ -661,10 +659,10 @@ export default function Subscription() {
                     </p>
                   </div>
                   {isSelectedCurrentPaidPlan ? (
-                    <Badge variant="outline" className="border-green/30 text-green">✓ Active</Badge>
+                    <Badge variant="outline" className="border-green/30 text-green">Active</Badge>
                   ) : latestRequest?.plan === selectedPlanId ? (
                     <Badge variant="outline" className={`border-${latestRequest.status === 'pending' ? 'orange' : latestRequest.status === 'approved' ? 'green' : 'red'}/30 text-${latestRequest.status === 'pending' ? 'orange' : latestRequest.status === 'approved' ? 'green' : 'red'}`}>
-                      {latestRequest.status === 'pending' ? '⏳ Pending' : latestRequest.status === 'approved' ? '✓ Approved' : '✗ Rejected'}
+                      {latestRequest.status === 'pending' ? 'Pending' : latestRequest.status === 'approved' ? 'Approved' : 'Rejected'}
                     </Badge>
                   ) : null}
                 </div>
@@ -673,7 +671,6 @@ export default function Subscription() {
                   <div className="mb-4 rounded-lg border border-orange/20 bg-orange/10 p-3 text-xs text-orange">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-2">
-                        <span className="text-lg">⏳</span>
                         <div>
                           <p className="font-semibold">Request Sent!</p>
                           <p>Your subscription is pending admin confirmation. We'll check within 24 hours and notify you via email.</p>
@@ -707,7 +704,7 @@ export default function Subscription() {
                 )}
                 {isSelectedCurrentPaidPlan && (
                   <div className="mb-4 rounded-lg border border-green/20 bg-green/10 p-3 text-xs text-green">
-                    <p className="font-semibold">✓ Subscription Active</p>
+                    <p className="font-semibold">Subscription Active</p>
                     <p className="mt-1">Enjoy unlimited access to premium features!</p>
                   </div>
                 )}
@@ -757,14 +754,14 @@ export default function Subscription() {
                       {loading === 'pro-proof' ? 'Submitting...' : hasPendingRequest && latestRequest?.plan === selectedPlanId ? 'Replace Proof & Resubmit' : 'Submit for Admin Review'}
                     </Button>
                     {hasPendingRequest && latestRequest?.plan === selectedPlanId && (
-                      <p className="text-[11px] text-text-muted mt-2">
+                      <p className="text-[0.6875rem] text-text-muted mt-2">
                         You already have a pending request. You can resubmit with a new proof to replace it.
                       </p>
                     )}
 
                     <div className="flex items-center gap-3 my-4">
                       <div className="flex-1 h-px bg-white/10" />
-                      <span className="text-[11px] uppercase tracking-wider text-text-muted font-semibold">or pay instantly</span>
+                      <span className="text-[0.6875rem] uppercase tracking-wider text-text-muted font-semibold">or pay instantly</span>
                       <div className="flex-1 h-px bg-white/10" />
                     </div>
                     </>
@@ -772,7 +769,7 @@ export default function Subscription() {
                     {selectedPlanId === 'pro' || selectedPlanId === 'legend' ? (
                       <PayPalButton
                         label={`Pay with PayPal — instant activation`}
-                        successMessage="🎉 Payment confirmed! Your subscription is now active."
+                        successMessage="Payment confirmed! Your subscription is now active."
                         createOrder={async () => {
                           const res = await api.post('/payments/paypal/create-order', {
                             plan: selectedPlanId,
@@ -786,7 +783,7 @@ export default function Subscription() {
                         }}
                       />
                     ) : (
-                      <p className="text-[11px] text-text-muted text-center">PayPal checkout is available for Pro and Pro+ plans.</p>
+                      <p className="text-[0.6875rem] text-text-muted text-center">PayPal checkout is available for Pro and Pro+ plans.</p>
                     )}
                   </>
                 )}
@@ -835,7 +832,7 @@ export default function Subscription() {
                       <div className="flex items-center gap-2">
                         <h3 className="font-semibold text-text-primary">{plan.name}</h3>
                         {savings > 0 && billingPeriod === 'annual' && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-green/15 text-green font-bold">
+                          <span className="text-[0.625rem] px-1.5 py-0.5 rounded bg-green/15 text-green font-bold">
                             SAVE {formatCurrency(savings)}
                           </span>
                         )}

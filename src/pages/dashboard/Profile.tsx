@@ -1,19 +1,14 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Link, Navigate } from 'react-router-dom';
 import {
   Loader2,
   Camera,
   Save,
-  Check,
-  Shield,
   ShieldCheck,
   Upload,
   FileText,
   User,
-  Headphones,
-  DollarSign,
   ShoppingBag,
-  Link as LinkIcon,
   ChevronRight,
   ArrowLeft,
   Crown,
@@ -22,12 +17,17 @@ import {
   Plus,
   Trash2,
   AlertCircle,
-  Clock,
   X,
+  Share2,
+  Music,
+  Calendar,
+  CalendarCheck,
+  LayoutDashboard,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import api, { getMediaUrl } from '@/lib/api';
+import { getDjShareUrl } from '@/lib/publicUrl';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -104,7 +104,7 @@ export default function Profile() {
   const { user } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasChanges, setHasChanges] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>(null);
@@ -252,66 +252,6 @@ export default function Profile() {
     setHasChanges(true);
   };
 
-  // Dynamic Profile Completion Calculation
-  const completionStats = useMemo(() => {
-    let score = 0;
-    const remaining: { label: string; section: SectionId }[] = [];
-
-    // Avatar
-    if (avatarPreview || avatarFile || djData?.avatar) {
-      score += 15;
-    } else {
-      remaining.push({ label: 'Add profile photo', section: 'photos' });
-    }
-
-    // Stage name & Full name
-    if (form.stageName.trim() && form.fullName.trim()) {
-      score += 15;
-    } else {
-      remaining.push({ label: 'Add stage and full name', section: 'about' });
-    }
-
-    // Bio
-    if (form.bio.trim().length >= 20) {
-      score += 15;
-    } else {
-      remaining.push({ label: 'Write your DJ biography', section: 'about' });
-    }
-
-    // Genres
-    if (form.genres.length > 0) {
-      score += 15;
-    } else {
-      remaining.push({ label: 'Select music genres', section: 'genres' });
-    }
-
-    // Rates / Pricing
-    if (form.bookingFeeMin || form.hourlyRate || form.fullDayRate) {
-      score += 15;
-    } else {
-      remaining.push({ label: 'Set your booking rates', section: 'pricing' });
-    }
-
-    // Cover Banner
-    if (coverPreview || coverFile || djData?.coverBanner) {
-      score += 10;
-    } else {
-      remaining.push({ label: 'Upload cover banner', section: 'photos' });
-    }
-
-    // Verification
-    if (djData?.verificationStatus === 'verified') {
-      score += 15;
-    } else {
-      remaining.push({ label: 'Verify your identity', section: 'verification' });
-    }
-
-    return {
-      percentage: Math.min(100, Math.max(25, score)),
-      remaining,
-    };
-  }, [avatarPreview, avatarFile, form, coverPreview, coverFile, djData]);
-
   const buildFormData = () => {
     const formData = new FormData();
     const appendArray = (key: string, value: string[]) => {
@@ -409,6 +349,24 @@ export default function Profile() {
     }
   };
 
+  const handleShare = async () => {
+    const url = getDjShareUrl(djId || user?.username || 'me');
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: form.stageName || 'DJ Profile',
+          text: `Check out ${form.stageName || 'DJ'} on Deck Salone`,
+          url,
+        });
+      } catch {
+        // user canceled share
+      }
+    } else {
+      await navigator.clipboard.writeText(url);
+      toast.success('Profile link copied to clipboard!');
+    }
+  };
+
   const toggleArray = (field: 'genres' | 'eventTypes' | 'equipment' | 'languages', value: string) => {
     updateForm((prev) => {
       const current = prev[field] as string[];
@@ -490,73 +448,15 @@ export default function Profile() {
     );
   }
 
-  // Fallback for non-DJ fan users
+  // If non-DJ user accesses /dashboard/profile, seamlessly redirect to regular user profile
   if (!isDj) {
-    return (
-      <div className="space-y-6 max-w-2xl mx-auto py-4">
-        <div>
-          <h1 className="text-2xl font-display font-bold text-text-primary uppercase tracking-wide">
-            Fan Profile
-          </h1>
-        </div>
-        <Card className="bg-[#121212] border-[#262626]">
-          <CardContent className="p-6 space-y-6">
-            <div>
-              <Label className="text-text-secondary mb-3 block">Avatar</Label>
-              <div className="flex items-center gap-4">
-                <Avatar className="w-20 h-20 border-2 border-gold/30">
-                  <AvatarImage src={avatarPreview || getMediaUrl(user?.avatar) || undefined} />
-                  <AvatarFallback className="bg-gold/20 text-gold text-xl font-bold">
-                    {(user?.name || user?.username || 'U').slice(0, 2).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <div>
-                  <input
-                    ref={avatarInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        setAvatarFile(file);
-                        const reader = new FileReader();
-                        reader.onloadend = () => setAvatarPreview(reader.result as string);
-                        reader.readAsDataURL(file);
-                        const formData = new FormData();
-                        formData.append('avatar', file);
-                        try {
-                          await api.put('/users/avatar', formData);
-                          await useAuthStore.getState().fetchMe();
-                          toast.success('Avatar updated successfully!');
-                        } catch (err: any) {
-                          toast.error(getApiErrorMessage(err, 'Failed to update avatar'));
-                        }
-                      }
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="bg-black-elevated border-dark-gray hover:border-gold/50 text-text-primary"
-                    onClick={() => avatarInputRef.current?.click()}
-                  >
-                    <Camera className="w-4 h-4 mr-2" />
-                    Change Avatar
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
+    return <Navigate to="/user/profile" replace />;
   }
 
   // ─── Render Sub-Section Editor if a section is active ───
   if (activeSection) {
     return (
-      <div className="space-y-6 max-w-4xl mx-auto pb-24">
+      <div className="space-y-6 max-w-4xl mx-auto pb-sticky-cta-safe md:pb-12">
         {/* Back Navigation Bar */}
         <div className="flex items-center justify-between gap-4 pb-2 border-b border-[#222222]">
           <button
@@ -564,7 +464,7 @@ export default function Profile() {
             className="inline-flex items-center gap-2 text-sm font-bold text-text-primary hover:text-gold transition-colors py-1 px-2 rounded-lg hover:bg-white/5"
           >
             <ArrowLeft className="w-4 h-4 text-gold" />
-            <span>Back to Profile Settings</span>
+            <span>Back to Profile</span>
           </button>
           <div className="flex items-center gap-2">
             <Button
@@ -577,6 +477,31 @@ export default function Profile() {
               {saving ? 'Saving...' : 'Save Changes'}
             </Button>
           </div>
+        </div>
+
+        {/* Edit Sub-Section Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none">
+          {[
+            { id: 'about', label: 'About' },
+            { id: 'photos', label: 'Photos & Branding' },
+            { id: 'genres', label: 'Genres & Skills' },
+            { id: 'pricing', label: 'Rates & Availability' },
+            { id: 'marketplace', label: 'Marketplace' },
+            { id: 'social', label: 'Social & Links' },
+            { id: 'verification', label: 'Verification' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveSection(tab.id as SectionId)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                activeSection === tab.id
+                  ? 'bg-[#FFF559] text-black shadow-sm'
+                  : 'bg-[#141414] text-neutral-400 hover:text-white border border-[#262626]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {/* Section 1: About You */}
@@ -616,7 +541,7 @@ export default function Profile() {
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
                     <Label className="text-xs font-semibold text-text-secondary">Bio</Label>
-                    <span className="text-[11px] font-mono text-text-muted">
+                    <span className="text-[0.6875rem] font-mono text-text-muted">
                       {form.bio.length}/2000 characters
                     </span>
                   </div>
@@ -782,7 +707,7 @@ export default function Profile() {
                         <Camera className="w-3.5 h-3.5 mr-1.5 text-gold" />
                         Upload New Photo
                       </Button>
-                      <p className="text-[11px] text-text-muted mt-1.5">
+                      <p className="text-[0.6875rem] text-text-muted mt-1.5">
                         Recommended: Square image, at least 500x500px (JPG, PNG, WebP)
                       </p>
                     </div>
@@ -821,7 +746,7 @@ export default function Profile() {
                     </div>
                   </div>
                   <div className="flex justify-between items-center mt-2">
-                    <p className="text-[11px] text-text-muted">
+                    <p className="text-[0.6875rem] text-text-muted">
                       Recommended: 1920x600px wide image for crisp display across all devices
                     </p>
                     <Button
@@ -857,7 +782,7 @@ export default function Profile() {
                 <div>
                   <div className="flex justify-between items-center mb-2">
                     <Label className="text-xs font-semibold text-text-secondary">Music Genres (Select up to 5)</Label>
-                    <span className="text-[11px] font-mono text-gold">{form.genres.length}/5 selected</span>
+                    <span className="text-[0.6875rem] font-mono text-gold">{form.genres.length}/5 selected</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {GENRES.map((g) => {
@@ -1176,7 +1101,7 @@ export default function Profile() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {['instagram', 'twitter', 'tiktok', 'youtube', 'facebook'].map((net) => (
                       <div key={net} className="space-y-1">
-                        <Label className="text-[11px] font-semibold text-text-muted uppercase">{net}</Label>
+                        <Label className="text-[0.6875rem] font-semibold text-text-muted uppercase">{net}</Label>
                         <Input
                           value={form.socialLinks[net] || ''}
                           onChange={(e) => {
@@ -1199,7 +1124,7 @@ export default function Profile() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {['audiomack', 'soundcloud', 'mixcloud', 'spotify', 'appleMusic', 'hearthis'].map((platform) => (
                       <div key={platform} className="space-y-1">
-                        <Label className="text-[11px] font-semibold text-text-muted uppercase">{platform}</Label>
+                        <Label className="text-[0.6875rem] font-semibold text-text-muted uppercase">{platform}</Label>
                         <Input
                           value={form.streamingLinks[platform] || ''}
                           onChange={(e) => {
@@ -1303,7 +1228,7 @@ export default function Profile() {
                         <span className="text-xs font-semibold text-text-primary block">
                           {idDocFile ? idDocFile.name : 'Click to select ID photo or PDF'}
                         </span>
-                        <span className="text-[10px] text-text-muted">JPG, PNG, PDF up to 10MB</span>
+                        <span className="text-[0.625rem] text-text-muted">JPG, PNG, PDF up to 10MB</span>
                       </div>
                     </div>
 
@@ -1336,7 +1261,7 @@ export default function Profile() {
 
   // ─── Main Hub View (Matching Image 3) ───
   return (
-    <div className="space-y-6 max-w-4xl mx-auto pb-24">
+    <div className="space-y-6 max-w-4xl mx-auto pb-sticky-cta-safe md:pb-12">
       {/* Hidden file inputs for avatar and cover */}
       <input
         ref={avatarInputRef}
@@ -1393,323 +1318,240 @@ export default function Profile() {
         </div>
       )}
 
-      {/* ═══════════ Hero Header Card ═══════════ */}
+      {/* ═══════════ Screen 9: DJ Profile Card & Banner ═══════════ */}
       <div className="relative rounded-2xl overflow-hidden bg-[#0d0d0d] border border-[#222222] shadow-2xl">
         {/* Cover Banner Area */}
-        <div className="relative h-32 sm:h-36 w-full overflow-hidden bg-black group">
+        <div className="relative h-36 sm:h-44 w-full overflow-hidden bg-black group">
           <img
             src={getMediaUrl(coverPreview || djData?.coverBanner) || '/images/battle-arena.jpg'}
             alt="DJ Cover"
-            className="w-full h-full object-cover opacity-75"
+            className="w-full h-full object-cover opacity-80"
             onError={(e) => {
               (e.target as HTMLImageElement).src = '/images/battle-arena.jpg';
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0d0d0d] via-[#0d0d0d]/50 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0d0d0d] via-black/40 to-transparent" />
           <button
             type="button"
             onClick={() => coverInputRef.current?.click()}
-            className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-black/75 hover:bg-black/90 border border-gold/40 text-gold text-xs font-bold flex items-center gap-1.5 shadow-lg backdrop-blur-sm cursor-pointer hover:scale-105 active:scale-95 transition-all"
+            className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-black/80 hover:bg-black border border-[#FFF559]/40 text-[#FFF559] text-xs font-bold flex items-center gap-1.5 shadow-lg backdrop-blur-sm cursor-pointer hover:scale-105 active:scale-95 transition-all"
             title="Change Cover Banner"
           >
             <Camera className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Change Cover</span>
+            <span>Edit Cover</span>
           </button>
         </div>
 
-        {/* User Info Content Overlapping Banner */}
-        <div className="relative px-4 sm:px-6 pb-5 pt-0 -mt-12 sm:-mt-14">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="flex items-end gap-4">
-              {/* Large Circular Avatar with Camera Badge */}
-              <div className="relative shrink-0">
-                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-[3.5px] border-white/90 bg-black overflow-hidden shadow-2xl">
-                  <img
-                    src={avatarPreview || getAvatarImageUrl(djData?.avatar || user?.avatar)}
-                    alt={form.stageName || 'DJ Avatar'}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                {/* Camera Edit Badge */}
-                <button
-                  type="button"
-                  onClick={() => avatarInputRef.current?.click()}
-                  className="absolute bottom-0 right-0 p-2 rounded-full bg-gold text-black hover:scale-110 active:scale-95 transition-transform shadow-lg border-2 border-[#0d0d0d] cursor-pointer"
-                  title="Change Profile Picture"
-                >
-                  <Camera className="w-3.5 h-3.5 stroke-[2.5]" />
-                </button>
-              </div>
-
-              {/* Names & Tags */}
-              <div className="space-y-1 mb-1">
-                {/* Verified Pill */}
-                {isVerified && (
-                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold/15 border border-gold/30 text-gold text-[10px] font-extrabold uppercase tracking-wide">
-                    <Check className="w-3 h-3 text-gold" />
-                    <span>Verified</span>
-                  </div>
-                )}
-
-                {/* Stage Name + Badge */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="font-display text-xl sm:text-2xl font-black text-text-primary uppercase tracking-tight">
-                    {form.stageName || user?.name || 'Deck Salone'}
-                  </h1>
-                  {isVerified && (
-                    <svg width="18" height="18" viewBox="0 0 16 16" fill="none">
-                      <circle cx="8" cy="8" r="8" fill="#F4E059" />
-                      <path d="M5 8L7 10L11 6" stroke="#000000" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  )}
-                </div>
-
-                {/* Location */}
-                <div className="flex items-center gap-1 text-xs text-text-muted">
-                  <MapPin className="w-3.5 h-3.5 text-text-secondary" />
-                  <span>{form.city ? `${form.city}${form.country ? `, ${form.country}` : ''}` : form.country || ''}</span>
-                </div>
-
-                {/* Genres */}
-                {form.genres.length > 0 && (
-                  <p className="text-xs text-text-secondary font-medium">
-                    {form.genres.join(' • ')}
-                  </p>
-                )}
-              </div>
+        {/* DJ Profile Information Overlapping Banner */}
+        <div className="relative px-4 sm:px-6 pb-6 pt-0 -mt-16 sm:-mt-20">
+          {/* Centered DJ Avatar with Gold Border & Yellow DJ Badge */}
+          <div className="relative w-28 h-28 sm:w-32 sm:h-32 mx-auto">
+            <div className="w-full h-full rounded-full border-[3.5px] border-[#FFF559] bg-black overflow-hidden shadow-2xl">
+              <img
+                src={avatarPreview || getAvatarImageUrl(djData?.avatar || user?.avatar)}
+                alt={form.stageName || 'DJ Avatar'}
+                className="w-full h-full object-cover"
+              />
             </div>
-
-            {/* Preview Public Profile Button */}
-            <div className="sm:self-start sm:mt-14">
-              <Link
-                to={`/dj/${djId || user?.username || 'me'}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-text-primary text-xs font-semibold transition-colors"
-              >
-                <span>Preview Public Profile</span>
-                <ExternalLink className="w-3.5 h-3.5 text-text-muted" />
-              </Link>
-            </div>
+            {/* Camera Edit Badge */}
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              className="absolute bottom-0 right-0 p-2 rounded-full bg-[#FFF559] text-black hover:scale-110 active:scale-95 transition-transform shadow-lg border-2 border-black cursor-pointer"
+              title="Change Profile Picture"
+            >
+              <Camera className="w-3.5 h-3.5 stroke-[2.5]" />
+            </button>
           </div>
 
-          {/* Profile Completion Card Widget — ONLY shown if NOT verified and profile is under 100% */}
-          {!isVerified && completionStats.percentage < 100 && (
-            <div className="mt-5 pt-4 border-t border-[#222222] grid grid-cols-1 sm:grid-cols-2 gap-4 items-center bg-[#141414]/70 rounded-xl p-3.5 border border-[#222222]/80">
-              {/* Left: Completion % */}
-              <div>
-                <span className="text-xs text-text-muted font-semibold uppercase tracking-wider">Profile Completion</span>
-                <div className="text-2xl font-black text-gold mt-0.5">
-                  {completionStats.percentage}%
-                </div>
-                <div className="w-full h-2 rounded-full bg-[#2a2a2a] overflow-hidden mt-2">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-gold via-amber-300 to-gold transition-all duration-500"
-                    style={{ width: `${completionStats.percentage}%` }}
-                  />
-                </div>
-              </div>
+          {/* Names, Role & Location */}
+          <div className="mt-3.5 text-center">
+            {/* Stage Name + Verified Badge */}
+            <div className="flex items-center justify-center gap-1.5">
+              <h1 className="font-display text-xl sm:text-2xl font-black text-white uppercase tracking-tight">
+                {form.stageName || user?.name || 'Deck Salone'}
+              </h1>
+              {isVerified && (
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none">
+                  <circle cx="8" cy="8" r="8" fill="#FFF559" />
+                  <path d="M5 8L7 10L11 6" stroke="#000000" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
+            </div>
 
-              {/* Right: Remaining Checklist Items */}
-              <div
-                onClick={() => {
-                  if (completionStats.remaining.length > 0) {
-                    setActiveSection(completionStats.remaining[0].section);
-                  }
-                }}
-                className="sm:border-l sm:border-[#2a2a2a] sm:pl-4 cursor-pointer group"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-gold">
-                    {completionStats.remaining.length > 0
-                      ? `${completionStats.remaining.length} things remaining`
-                      : 'Profile 100% Complete!'}
+            {/* Username Handle */}
+            <p className="text-xs text-neutral-400 font-medium mt-0.5">
+              @{user?.username || djData?.slug || 'fredmax'}
+            </p>
+
+            {/* DJ Role Subtitle */}
+            <p className="text-xs text-neutral-300 font-semibold mt-1">
+              DJ | Curator | Producer
+            </p>
+
+            {/* Location */}
+            <div className="flex items-center justify-center gap-1 text-xs text-neutral-400 mt-1">
+              <MapPin className="w-3.5 h-3.5 text-[#FFF559]" />
+              <span>{form.city ? `${form.city}, ` : ''}{form.country || 'Sierra Leone'}</span>
+            </div>
+
+            {/* Music Genre Pills */}
+            {form.genres.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2.5">
+                {form.genres.map((g) => (
+                  <span
+                    key={g}
+                    className="px-2.5 py-0.5 rounded-full bg-[#181818] border border-[#2a2a2a] text-[#FFF559] text-[0.6875rem] font-semibold"
+                  >
+                    {g}
                   </span>
-                  <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-gold group-hover:translate-x-0.5 transition-transform" />
-                </div>
-                {completionStats.remaining.length > 0 ? (
-                  <ul className="mt-1.5 space-y-0.5">
-                    {completionStats.remaining.slice(0, 3).map((item, idx) => (
-                      <li key={idx} className="text-xs text-text-secondary flex items-center gap-1.5">
-                        <span className="w-1 h-1 rounded-full bg-gold shrink-0" />
-                        <span className="truncate">{item.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-xs text-green-400 mt-1 flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5" /> All essential profile details are filled out.
-                  </p>
-                )}
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 3 Action Buttons: Edit Profile, Preview, Share */}
+          <div className="grid grid-cols-3 gap-2.5 mt-5 max-w-md mx-auto">
+            <button
+              type="button"
+              onClick={() => setActiveSection('about')}
+              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#FFF559] text-black font-extrabold text-xs uppercase tracking-wide hover:opacity-95 active:scale-[0.98] transition-all shadow-md"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Edit Profile</span>
+            </button>
+            <Link
+              to={`/dj/${djId || user?.username || 'me'}`}
+              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#181818] border border-[#2c2c2c] hover:border-[#FFF559]/50 text-white font-bold text-xs uppercase tracking-wide hover:bg-[#202020] active:scale-[0.98] transition-all"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-neutral-400" />
+              <span>Preview</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleShare}
+              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#181818] border border-[#2c2c2c] hover:border-[#FFF559]/50 text-white font-bold text-xs uppercase tracking-wide hover:bg-[#202020] active:scale-[0.98] transition-all"
+            >
+              <Share2 className="w-3.5 h-3.5 text-neutral-400" />
+              <span>Share</span>
+            </button>
+          </div>
+
+          {/* 3-Column Stats Row: Sets, Followers, Following */}
+          <div className="mt-5 rounded-2xl bg-[#121212] border border-[#222222] p-4 grid grid-cols-3 divide-x divide-[#222222] text-center max-w-md mx-auto">
+            <div>
+              <div className="text-xl font-black text-white">
+                {djData?.mixesCount ?? djData?._count?.mixes ?? 0}
+              </div>
+              <div className="text-[0.6875rem] text-neutral-400 font-semibold uppercase tracking-wider mt-0.5">
+                Sets
               </div>
             </div>
-          )}
+            <div>
+              <div className="text-xl font-black text-white">
+                {djData?.followerCount ?? djData?._count?.followers ?? 0}
+              </div>
+              <div className="text-[0.6875rem] text-neutral-400 font-semibold uppercase tracking-wider mt-0.5">
+                Followers
+              </div>
+            </div>
+            <div>
+              <div className="text-xl font-black text-white">
+                {djData?._count?.following ?? 0}
+              </div>
+              <div className="text-[0.6875rem] text-neutral-400 font-semibold uppercase tracking-wider mt-0.5">
+                Following
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* ═══════════ Section: PROFILE SETTINGS ═══════════ */}
-      <div>
-        <h3 className="text-xs font-extrabold text-text-muted uppercase tracking-[0.15em] mb-3 px-1">
-          PROFILE SETTINGS
+      {/* ═══════════ Creator Management Links ═══════════ */}
+      <div className="space-y-2.5">
+        <h3 className="text-xs font-extrabold text-neutral-400 uppercase tracking-[0.15em] px-1">
+          Creator Management
         </h3>
 
-        <div className="space-y-2.5">
-          {/* 1. About You */}
-          <div
-            onClick={() => setActiveSection('about')}
-            className="bg-[#121212] border border-[#242424] hover:border-gold/50 rounded-xl p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all duration-200 group hover:bg-[#161616]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-full border border-gold/30 bg-gold/10 flex items-center justify-center text-gold group-hover:border-gold group-hover:scale-105 transition-all shrink-0">
-                <User className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  About You
-                </h4>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Stage name, bio, location &amp; languages
-                </p>
-              </div>
+        <Link
+          to="/dashboard/sets"
+          className="flex items-center justify-between p-3.5 rounded-xl bg-[#121212] border border-[#222222] hover:border-[#FFF559]/50 hover:bg-[#161616] transition-all group"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#FFF559]/10 border border-[#FFF559]/25 flex items-center justify-center text-[#FFF559] shrink-0">
+              <Music className="w-5 h-5" />
             </div>
-            <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-gold group-hover:translate-x-0.5 transition-all" />
+            <div>
+              <h4 className="text-sm font-bold text-white group-hover:text-[#FFF559] transition-colors">
+                My Sets
+              </h4>
+              <p className="text-xs text-neutral-400">
+                Manage uploaded sets, tracklists and audio
+              </p>
+            </div>
           </div>
+          <ChevronRight className="w-4 h-4 text-neutral-500 group-hover:text-[#FFF559] group-hover:translate-x-0.5 transition-transform" />
+        </Link>
 
-          {/* 2. Photos & Branding */}
-          <div
-            onClick={() => setActiveSection('photos')}
-            className="bg-[#121212] border border-[#242424] hover:border-gold/50 rounded-xl p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all duration-200 group hover:bg-[#161616]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-full border border-gold/30 bg-gold/10 flex items-center justify-center text-gold group-hover:border-gold group-hover:scale-105 transition-all shrink-0">
-                <Camera className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  Photos &amp; Branding
-                </h4>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Profile picture, cover image &amp; gallery
-                </p>
-              </div>
+        <Link
+          to="/dashboard/events"
+          className="flex items-center justify-between p-3.5 rounded-xl bg-[#121212] border border-[#222222] hover:border-[#FFF559]/50 hover:bg-[#161616] transition-all group"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#FFF559]/10 border border-[#FFF559]/25 flex items-center justify-center text-[#FFF559] shrink-0">
+              <Calendar className="w-5 h-5" />
             </div>
-            <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-gold group-hover:translate-x-0.5 transition-all" />
+            <div>
+              <h4 className="text-sm font-bold text-white group-hover:text-[#FFF559] transition-colors">
+                My Events
+              </h4>
+              <p className="text-xs text-neutral-400">
+                Upcoming gigs, ticketing and schedules
+              </p>
+            </div>
           </div>
+          <ChevronRight className="w-4 h-4 text-neutral-500 group-hover:text-[#FFF559] group-hover:translate-x-0.5 transition-transform" />
+        </Link>
 
-          {/* 3. Genres & Skills */}
-          <div
-            onClick={() => setActiveSection('genres')}
-            className="bg-[#121212] border border-[#242424] hover:border-gold/50 rounded-xl p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all duration-200 group hover:bg-[#161616]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-full border border-gold/30 bg-gold/10 flex items-center justify-center text-gold group-hover:border-gold group-hover:scale-105 transition-all shrink-0">
-                <Headphones className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  Genres &amp; Skills
-                </h4>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Music genres, DJ styles &amp; specialties
-                </p>
-              </div>
+        <Link
+          to="/dashboard/bookings"
+          className="flex items-center justify-between p-3.5 rounded-xl bg-[#121212] border border-[#222222] hover:border-[#FFF559]/50 hover:bg-[#161616] transition-all group"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#FFF559]/10 border border-[#FFF559]/25 flex items-center justify-center text-[#FFF559] shrink-0">
+              <CalendarCheck className="w-5 h-5" />
             </div>
-            <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-gold group-hover:translate-x-0.5 transition-all" />
+            <div>
+              <h4 className="text-sm font-bold text-white group-hover:text-[#FFF559] transition-colors">
+                Booking Requests
+              </h4>
+              <p className="text-xs text-neutral-400">
+                Client inquiries, dates and fees
+              </p>
+            </div>
           </div>
+          <ChevronRight className="w-4 h-4 text-neutral-500 group-hover:text-[#FFF559] group-hover:translate-x-0.5 transition-transform" />
+        </Link>
 
-          {/* 4. Rates & Availability */}
-          <div
-            onClick={() => setActiveSection('pricing')}
-            className="bg-[#121212] border border-[#242424] hover:border-gold/50 rounded-xl p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all duration-200 group hover:bg-[#161616]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-full border border-gold/30 bg-gold/10 flex items-center justify-center text-gold group-hover:border-gold group-hover:scale-105 transition-all shrink-0">
-                <DollarSign className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  Rates &amp; Availability
-                </h4>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Set your booking rates &amp; availability
-                </p>
-              </div>
+        <Link
+          to="/dashboard"
+          className="flex items-center justify-between p-3.5 rounded-xl bg-[#121212] border border-[#222222] hover:border-[#FFF559]/50 hover:bg-[#161616] transition-all group"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#FFF559]/10 border border-[#FFF559]/25 flex items-center justify-center text-[#FFF559] shrink-0">
+              <LayoutDashboard className="w-5 h-5" />
             </div>
-            <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-gold group-hover:translate-x-0.5 transition-all" />
-          </div>
-
-          {/* 5. Marketplace */}
-          <div
-            onClick={() => setActiveSection('marketplace')}
-            className="bg-[#121212] border border-[#242424] hover:border-gold/50 rounded-xl p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all duration-200 group hover:bg-[#161616]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-full border border-gold/30 bg-gold/10 flex items-center justify-center text-gold group-hover:border-gold group-hover:scale-105 transition-all shrink-0">
-                <ShoppingBag className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  Marketplace
-                </h4>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Services, equipment &amp; products
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-gold group-hover:translate-x-0.5 transition-all" />
-          </div>
-
-          {/* 6. Social & Links */}
-          <div
-            onClick={() => setActiveSection('social')}
-            className="bg-[#121212] border border-[#242424] hover:border-gold/50 rounded-xl p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all duration-200 group hover:bg-[#161616]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-full border border-gold/30 bg-gold/10 flex items-center justify-center text-gold group-hover:border-gold group-hover:scale-105 transition-all shrink-0">
-                <LinkIcon className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  Social &amp; Links
-                </h4>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Connect your social platforms
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-gold group-hover:translate-x-0.5 transition-all" />
-          </div>
-
-          {/* 7. Verification */}
-          <div
-            onClick={() => setActiveSection('verification')}
-            className="bg-[#121212] border border-[#242424] hover:border-gold/50 rounded-xl p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all duration-200 group hover:bg-[#161616]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-full border border-gold/30 bg-gold/10 flex items-center justify-center text-gold group-hover:border-gold group-hover:scale-105 transition-all shrink-0">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  Verification
-                </h4>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Verify your identity &amp; professional status
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {isVerified ? (
-                <span className="px-2.5 py-0.5 rounded-full bg-green/15 border border-green/30 text-green text-[11px] font-extrabold flex items-center gap-1">
-                  <Check className="w-3 h-3" /> Verified
-                </span>
-              ) : djData?.verificationStatus === 'pending' ? (
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-400 text-[11px] font-extrabold flex items-center gap-1">
-                  <Clock className="w-3 h-3" /> In Review
-                </span>
-              ) : null}
-              <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-gold group-hover:translate-x-0.5 transition-all" />
+            <div>
+              <h4 className="text-sm font-bold text-white group-hover:text-[#FFF559] transition-colors">
+                DJ Dashboard
+              </h4>
+              <p className="text-xs text-neutral-400">
+                Performance overview, stats and analytics
+              </p>
             </div>
           </div>
-        </div>
+          <ChevronRight className="w-4 h-4 text-neutral-500 group-hover:text-[#FFF559] group-hover:translate-x-0.5 transition-transform" />
+        </Link>
       </div>
 
       {/* ═══════════ Upgrade to Pro Card — only shown for Free tier ═══════════ */}
@@ -1743,27 +1585,16 @@ export default function Profile() {
       })()}
 
       {/* ═══════════ Bottom Sticky Action Bar ═══════════ */}
-      <div className="sticky bottom-4 z-40 bg-[#121212]/95 backdrop-blur-md border border-[#2a2a2a] rounded-2xl p-3 sm:p-3.5 flex items-center justify-between shadow-2xl">
-        <div className="flex items-center gap-2">
-          {hasChanges ? (
+      {hasChanges && (
+        <div className="sticky sticky-bottom-action z-[35] bg-[#121212]/95 backdrop-blur-md border border-[#2a2a2a] rounded-2xl p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2 shadow-2xl">
+          <div className="flex items-center gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-400">
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
               Unsaved changes
             </span>
-          ) : saved ? (
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-green-400">
-              <Check className="w-3.5 h-3.5" />
-              Profile updated
-            </span>
-          ) : (
-            <span className="text-xs text-text-muted font-medium">
-              Profile up to date
-            </span>
-          )}
-        </div>
+          </div>
 
-        <div className="flex items-center gap-3">
-          {hasChanges && (
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={handleDiscard}
@@ -1771,24 +1602,24 @@ export default function Profile() {
             >
               Discard
             </button>
-          )}
-          <Button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="px-5 py-2 rounded-xl bg-gold-gradient text-black font-extrabold text-xs uppercase tracking-wider hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-lg"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                Saving...
-              </>
-            ) : (
-              'Save Changes'
-            )}
-          </Button>
+            <Button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className="px-5 py-2 rounded-xl bg-gold-gradient text-black font-extrabold text-xs uppercase tracking-wider hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-lg"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                'Save Changes'
+              )}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

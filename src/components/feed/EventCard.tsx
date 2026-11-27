@@ -39,11 +39,11 @@ export default function EventCard({ event, index = 0 }: EventCardProps) {
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-gold/15 to-black">
                 <Calendar className="w-10 h-10 text-gold mb-1" />
-                <span className="text-[10px] text-gold font-bold uppercase">Event</span>
+                <span className="text-[0.625rem] text-gold font-bold uppercase">Event</span>
               </div>
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-            <span className="absolute bottom-2 left-2 text-[10px] font-black uppercase px-2 py-0.5 rounded bg-gold text-black">
+            <span className="absolute bottom-2 left-2 text-[0.625rem] font-black uppercase px-2 py-0.5 rounded bg-gold text-black">
               {eventDate ? eventDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Upcoming'}
             </span>
           </div>
@@ -57,7 +57,7 @@ export default function EventCard({ event, index = 0 }: EventCardProps) {
               {event.venue || event.city || 'Sierra Leone'}
             </p>
             <div className="pt-3 mt-auto border-t border-white/[0.04] flex items-center justify-between">
-              <span className="text-[10px] font-bold text-gold uppercase flex items-center gap-1">
+              <span className="text-[0.625rem] font-bold text-gold uppercase flex items-center gap-1">
                 <Ticket className="w-3 h-3" /> Get Tickets
               </span>
             </div>

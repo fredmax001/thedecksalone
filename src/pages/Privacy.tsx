@@ -711,13 +711,13 @@ export default function Privacy() {
             transition={{ duration: 0.6, delay: 0.2 }}
           >
             <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10">
-              📅 Effective: 15th July 2026
+              Effective: 15th July 2026
             </span>
             <span className="px-3 py-1 rounded-full bg-gold/10 border border-gold/30 text-gold">
-              ⚡ Last Updated: 20th August 2026
+              Last Updated: 20th August 2026
             </span>
             <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10">
-              📍 10 UN Driver, Freetown
+              10 UN Driver, Freetown
             </span>
           </motion.div>
 
@@ -823,10 +823,10 @@ export default function Privacy() {
                       For any questions regarding this Privacy Policy, your personal information, or to exercise your privacy rights, please reach out to us:
                     </p>
                     <div className="mt-4 p-4 rounded-xl bg-black/60 border border-white/10 text-xs font-mono text-gold flex flex-col sm:flex-row gap-2 sm:gap-6 flex-wrap">
-                      <span>📧 Privacy: contact@decksalone.com</span>
-                      <span>🛡️ Support: support@decksalone.com</span>
-                      <span>👤 Entity: Leroy Sawyer</span>
-                      <span>📍 10 UN Driver, Freetown, Sierra Leone</span>
+                      <span>Privacy: contact@decksalone.com</span>
+                      <span>Support: support@decksalone.com</span>
+                      <span>Entity: Leroy Sawyer</span>
+                      <span>10 UN Driver, Freetown, Sierra Leone</span>
                     </div>
                   </div>
                 </div>

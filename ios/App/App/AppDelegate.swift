@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import Capacitor
 
 @UIApplicationMain
@@ -7,8 +8,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Configure native iOS playback audio session immediately at launch so
+        // background audio, lock-screen playback, Bluetooth/AirPlay routing,
+        // and mute-switch playback work reliably across app transitions.
+        configurePlaybackAudioSession()
+        application.beginReceivingRemoteControlEvents()
         return true
+    }
+
+    private func configurePlaybackAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+        } catch {
+            CAPLog.print("DeckAudioSession: Failed to configure AVAudioSession at launch: \(error.localizedDescription)")
+        }
     }
 
     func applicationWillResignActive(_ application: UIApplication) {

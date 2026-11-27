@@ -8,7 +8,22 @@ module.exports = {
   testMatch: ['**/?(*.)+(spec|test).ts?(x)'],
   transform: {
     '^.+\\.tsx?$': ['ts-jest', {
-      tsconfig: 'api/tsconfig.json'
+      tsconfig: {
+        target: 'ES2020',
+        module: 'commonjs',
+        lib: ['ES2020', 'DOM'],
+        baseUrl: '.',
+        paths: {
+          '@/*': ['src/*'],
+        },
+        strict: false,
+        esModuleInterop: true,
+        skipLibCheck: true,
+        resolveJsonModule: true,
+      },
+      diagnostics: {
+        ignoreCodes: [1343],
+      },
     }]
   },
   coverageDirectory: 'coverage',

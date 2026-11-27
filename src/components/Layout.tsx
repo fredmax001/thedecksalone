@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
+import { useSyncAppHeaderHeight } from '@/lib/scrollManager';
 import {
   BarChart3,
   BookOpen,
@@ -30,19 +31,19 @@ import { useUserRole } from '@/hooks/useUserRole';
 
 const browseItems = [
   { label: 'Home', path: '/', icon: Home },
-  { label: 'Discover', path: '/discover', icon: Flame },
+  { label: 'Explore', path: '/discover', icon: Flame },
   { label: 'Ranking', path: '/rankings', icon: BarChart3 },
-  { label: 'Mix Hub', path: '/mixes', icon: ListMusic },
+  { label: 'Sets', path: '/mixes', icon: ListMusic },
   { label: 'Playlists', path: '/playlists', icon: Radio },
   { label: 'Feed', path: '/feed', icon: Rss },
   { label: 'Events', path: '/events', icon: Calendar },
   { label: 'My Library', path: '/library', icon: Library },
-  { label: 'Request DJ', path: '/request-dj', icon: Users },
+  { label: 'Book a DJ', path: '/booking', icon: Users },
 ];
 
 const studioItems = [
   { label: 'DJ Dashboard', path: '/dashboard', icon: Headphones },
-  { label: 'Upload Mix', path: '/dashboard/mixes', icon: Upload },
+  { label: 'Upload Set', path: '/dashboard/mixes', icon: Upload },
   { label: 'Bookings', path: '/dashboard/bookings', icon: Library },
   { label: 'Sets', path: '/dashboard/sets', icon: Radio },
 ];
@@ -78,10 +79,11 @@ export default function Layout() {
   const subscriptionTier = user?.djProfile?.subscriptionTier || 'free';
   const shouldShowGetPro = isDj && subscriptionTier === 'free';
   const [searchOpen, setSearchOpen] = useState(false);
+  const headerRef = useRef<HTMLElement | null>(null);
+  useSyncAppHeaderHeight(headerRef);
 
-  // Scroll to top on route change & set fallback title
+  // Set fallback document title on route change (scroll reset handled globally by GlobalScrollManager)
   useEffect(() => {
-    window.scrollTo(0, 0);
     if (!document.title.startsWith('▶ ')) {
       const routeTitle = ROUTE_TITLE_MAP[location.pathname];
       if (routeTitle) {
@@ -101,13 +103,18 @@ export default function Layout() {
     <div className="min-h-[100dvh] bg-bg-page text-text-primary">
       <PWAInstallPrompt />
       {/* Sidebar — shown on md+ (tablet and desktop) */}
-      <aside className="hidden md:flex fixed left-0 top-0 z-40 h-screen w-[260px] lg:w-[300px] flex-col border-r border-gold/10 bg-black/95 backdrop-blur-2xl px-5 py-7 lg:px-7 shadow-[1px_0_30px_rgba(0,0,0,0.6)]">
+      <aside className="hidden md:flex fixed left-0 top-0 z-40 h-dvh w-[260px] lg:w-[300px] flex-col border-r border-gold/10 bg-black/95 backdrop-blur-2xl px-5 py-7 lg:px-7 shadow-[1px_0_30px_rgba(0,0,0,0.6)]">
         <Link to="/" className="flex h-14 items-center">
-          <img
-            src="/logo-web.png?v=2"
-            alt="Deck Salone"
-            className="max-h-11 w-auto max-w-[210px] object-contain"
-          />
+          <picture>
+            <source srcSet="/logo-web.webp" type="image/webp" />
+            <img
+              src="/logo-web.png?v=2"
+              alt="Deck Salone"
+              width="210"
+              height="44"
+              className="max-h-11 w-auto max-w-[210px] object-contain"
+            />
+          </picture>
         </Link>
 
         <nav className="mt-12 flex-1 space-y-10 overflow-y-auto pb-6">
@@ -136,7 +143,7 @@ export default function Layout() {
           {/* DJ Studio — only for DJ role */}
           {isDj && (
             <div className="border-t border-white/10 pt-6">
-              <p className="mb-3 text-[10px] font-extrabold uppercase tracking-widest text-text-muted px-4">DJ Studio</p>
+              <p className="mb-3 text-[0.625rem] font-extrabold uppercase tracking-widest text-text-muted px-4">DJ Studio</p>
               <div className="space-y-1.5">
                 {studioItems.map((item) => (
                   <Link
@@ -159,7 +166,7 @@ export default function Layout() {
 
           {/* About & Help Section */}
           <div className="border-t border-gold/10 pt-8">
-            <p className="mb-3 text-[10px] font-extrabold uppercase tracking-widest text-text-muted px-4">Info</p>
+            <p className="mb-3 text-[0.625rem] font-extrabold uppercase tracking-widest text-text-muted px-4">Info</p>
             <div className="space-y-1">
               <Link
                 to="/about"
@@ -189,20 +196,20 @@ export default function Layout() {
               /* PRO / PRO+ VIP STATUS */
               <div className="mt-5 mx-1 rounded-2xl border border-amber-400/30 bg-gradient-to-b from-amber-500/10 via-[#161410] to-[#0d0c0a] p-3.5 shadow-lg shadow-amber-500/5">
                 <div className="flex items-center justify-between gap-1 mb-1.5">
-                  <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-black shadow-sm">
-                    👑 {subscriptionTier === 'legend' ? 'PRO+ VIP' : subscriptionTier === 'pro_plus' ? 'PRO+ VIP' : 'PRO MEMBER'}
+                  <span className="text-[0.5625rem] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-black shadow-sm">
+                    {subscriptionTier === 'legend' ? 'PRO+ VIP' : subscriptionTier === 'pro_plus' ? 'PRO+ VIP' : 'PRO MEMBER'}
                   </span>
-                  <span className="text-[10px] font-mono font-bold text-amber-400">Active</span>
+                  <span className="text-[0.625rem] font-mono font-bold text-amber-400">Active</span>
                 </div>
                 <h4 className="font-display text-xs font-bold uppercase text-white tracking-tight">
                   VIP DJ Status
                 </h4>
-                <p className="text-[10px] text-text-muted mt-0.5 leading-relaxed">
+                <p className="text-[0.625rem] text-text-muted mt-0.5 leading-relaxed">
                   Priority placement, HD 320kbit/s audio & zero booking fees enabled.
                 </p>
                 <Link
                   to="/dashboard/mixes"
-                  className="mt-2.5 block w-full text-center py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-[11px] font-bold uppercase tracking-wider transition-all"
+                  className="mt-2.5 block w-full text-center py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-[0.6875rem] font-bold uppercase tracking-wider transition-all"
                 >
                   Upload & Promote
                 </Link>
@@ -211,20 +218,20 @@ export default function Layout() {
               /* FREE TRIAL / FREE TIER DJS */
               <div className="mt-5 mx-1 rounded-2xl border border-gold/30 bg-gradient-to-b from-gold/15 via-[#181610] to-[#0f0e0c] p-3.5 shadow-lg shadow-gold/10">
                 <div className="flex items-center justify-between gap-1 mb-1.5">
-                  <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold text-black shadow-sm">
-                    ⚡ Free Trial
+                  <span className="text-[0.5625rem] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold text-black shadow-sm">
+                    Free Trial
                   </span>
-                  <span className="text-[10px] font-bold text-gold">Subscribe</span>
+                  <span className="text-[0.625rem] font-bold text-gold">Subscribe</span>
                 </div>
                 <h4 className="font-display text-xs font-bold uppercase text-white tracking-tight">
                   Upgrade DJ Studio
                 </h4>
-                <p className="text-[10px] text-text-muted mt-0.5 leading-relaxed">
+                <p className="text-[0.625rem] text-text-muted mt-0.5 leading-relaxed">
                   Unlimited mix uploads, priority booking & HD streaming.
                 </p>
                 <Link
                   to="/dashboard/subscription"
-                  className="mt-2.5 block w-full text-center py-1.5 rounded-xl bg-gold hover:brightness-110 active:scale-95 text-black text-[11px] font-black uppercase tracking-wider transition-all shadow-md shadow-gold/20"
+                  className="mt-2.5 block w-full text-center py-1.5 rounded-xl bg-gold hover:brightness-110 active:scale-95 text-black text-[0.6875rem] font-black uppercase tracking-wider transition-all shadow-md shadow-gold/20"
                 >
                   Upgrade to Pro
                 </Link>
@@ -233,20 +240,20 @@ export default function Layout() {
               /* FANS / LISTENERS */
               <div className="mt-5 mx-1 rounded-2xl border border-gold/30 bg-gradient-to-b from-gold/15 via-[#181610] to-[#0f0e0c] p-3.5 shadow-lg shadow-gold/10">
                 <div className="flex items-center justify-between gap-1 mb-1.5">
-                  <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold text-black shadow-sm">
-                    ♥ Support
+                  <span className="text-[0.5625rem] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold text-black shadow-sm">
+                    Support
                   </span>
-                  <span className="text-[10px] font-bold text-gold">Free</span>
+                  <span className="text-[0.625rem] font-bold text-gold">Free</span>
                 </div>
                 <h4 className="font-display text-xs font-bold uppercase text-white tracking-tight">
                   Support a DJ
                 </h4>
-                <p className="text-[10px] text-text-muted mt-0.5 leading-relaxed">
+                <p className="text-[0.625rem] text-text-muted mt-0.5 leading-relaxed">
                   Send support directly to your favourite artists. 100% goes to the DJ.
                 </p>
                 <Link
                   to="/discover"
-                  className="mt-2.5 block w-full text-center py-1.5 rounded-xl bg-gold hover:brightness-110 active:scale-95 text-black text-[11px] font-black uppercase tracking-wider transition-all shadow-md shadow-gold/20"
+                  className="mt-2.5 block w-full text-center py-1.5 rounded-xl bg-gold hover:brightness-110 active:scale-95 text-black text-[0.6875rem] font-black uppercase tracking-wider transition-all shadow-md shadow-gold/20"
                 >
                   Browse DJs
                 </Link>
@@ -256,18 +263,28 @@ export default function Layout() {
         </nav>
       </aside>
 
-      <div className="min-h-[100dvh] min-w-0 overflow-x-hidden md:ml-[260px] lg:ml-[300px]">
-        <header className="sticky top-0 z-30 liquid-glass-header pt-[env(safe-area-inset-top,0px)]">
+      <div className="flex flex-col min-h-[100dvh] min-w-0 overflow-x-clip md:ml-[260px] lg:ml-[300px]">
+        <header ref={headerRef} data-app-header className="sticky top-0 z-30 liquid-glass-header pt-[env(safe-area-inset-top,0px)]">
           <div className="flex items-center justify-between h-14 sm:h-16 px-3 sm:px-6 lg:px-10">
             <Link to="/" className="flex shrink-0 items-center md:hidden">
-              <img src="/logo-mobile.png?v=3" alt="Deck Salone" className="h-9 w-auto object-contain" />
+              <picture>
+                <source srcSet="/logo-mobile.webp" type="image/webp" />
+                <img
+                  src="/logo-mobile.png?v=3"
+                  alt="Deck Salone"
+                  width="36"
+                  height="36"
+                  fetchPriority="high"
+                  className="h-9 w-auto object-contain"
+                />
+              </picture>
             </Link>
 
             <div className="flex items-center gap-1.5 sm:gap-3 ml-auto shrink-0">
               {shouldShowGetPro && (
                 <Link
                   to="/dashboard/subscription"
-                  className="shrink-0 rounded-full bg-gold-gradient text-black px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide transition-colors"
+                  className="shrink-0 rounded-full bg-gold-gradient text-black px-2.5 py-1 text-[0.625rem] font-extrabold uppercase tracking-wide transition-colors"
                 >
                   Get Pro
                 </Link>
@@ -304,14 +321,14 @@ export default function Layout() {
                   <Link
                     to="/login"
                     aria-label="Sign In"
-                    className="shrink-0 rounded-full border border-white/15 hover:border-gold/40 text-text-secondary hover:text-white px-3 py-1.5 sm:px-4 sm:py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider transition-all"
+                    className="hidden sm:inline-flex shrink-0 rounded-full border border-white/15 hover:border-gold/40 text-text-secondary hover:text-white px-3 py-1.5 sm:px-4 sm:py-2 text-[0.6875rem] sm:text-xs font-bold uppercase tracking-wider transition-all"
                   >
                     Sign In
                   </Link>
                   <Link
                     to="/register"
                     aria-label="Join Free"
-                    className="shrink-0 rounded-full bg-gold-gradient text-black px-3.5 py-1.5 sm:px-4 sm:py-2 text-[11px] sm:text-xs font-black uppercase tracking-wider hover:brightness-110 active:scale-95 transition-all shadow-md shadow-gold/20"
+                    className="shrink-0 rounded-full bg-gold-gradient text-black px-3.5 py-1.5 sm:px-4 sm:py-2 text-[0.6875rem] sm:text-xs font-black uppercase tracking-wider hover:brightness-110 active:scale-95 transition-all shadow-md shadow-gold/20"
                   >
                     Join Free
                   </Link>
@@ -322,14 +339,15 @@ export default function Layout() {
         </header>
 
         <main
-          className={`transition-all duration-300 ${
-            currentTrack ? 'pb-44 md:pb-28' : 'pb-24 md:pb-12'
+          data-app-main
+          className={`flex-1 transition-all duration-300 ${
+            currentTrack ? 'pb-8 md:pb-28' : 'pb-8 md:pb-12'
           }`}
         >
           <Outlet />
         </main>
 
-        <div className={currentTrack ? 'pb-20 md:pb-[80px]' : ''}>
+        <div className={currentTrack ? 'pb-nav-player-safe md:pb-[80px]' : 'pb-nav-safe md:pb-0'}>
           <Footer />
         </div>
       </div>

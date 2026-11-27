@@ -23,6 +23,7 @@ import api from '@/lib/api';
 import { FeedSectionSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import SEOHead from '@/components/SEOHead';
+import { getDjShareUrl } from '@/lib/publicUrl';
 import { useHallOfFameDJs, useHallOfFameLegends, type HallOfFameLegend } from '../hooks/useDJs';
 import { useHallOfFameMixes } from '../hooks/useMixes';
 import {
@@ -503,7 +504,7 @@ export default function HallOfFame() {
       />
       {/* ═══════════════ ADMIN BAR ═══════════════ */}
       {isAdmin && (
-        <div className="sticky top-0 z-50 bg-black/80 backdrop-blur-md border-b border-white/10">
+        <div className="sticky sticky-below-header z-20 bg-black/80 backdrop-blur-md border-b border-white/10">
           <div className="container-main py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Settings className="w-4 h-4 text-gold" />
@@ -748,7 +749,7 @@ export default function HallOfFame() {
           </motion.div>
 
           <motion.h1
-            className="font-display text-4xl sm:text-5xl lg:text-[56px] font-semibold uppercase tracking-tight text-text-primary mt-4"
+            className="font-display text-4xl sm:text-5xl lg:text-[3.5rem] font-semibold uppercase tracking-tight text-text-primary mt-4"
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 1 }}
@@ -914,7 +915,7 @@ export default function HallOfFame() {
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent opacity-90" />
                         <div className="absolute top-4 left-4">
-                          <span className={`inline-block px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-full ${
+                          <span className={`inline-block px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider rounded-full ${
                             legend.status === 'deceased'
                               ? 'bg-white/10 text-text-muted border border-white/10'
                               : 'bg-gold/20 text-gold border border-gold/20'
@@ -923,7 +924,7 @@ export default function HallOfFame() {
                           </span>
                         </div>
                         <div className="absolute bottom-6 left-6 right-6">
-                          <span className="inline-block px-3 py-1 text-[10px] font-bold uppercase tracking-wider bg-gold text-black rounded-full mb-3">
+                          <span className="inline-block px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider bg-gold text-black rounded-full mb-3">
                             Legacy Legend
                           </span>
                           <h3 className="font-display text-3xl font-bold text-white uppercase tracking-tight">
@@ -1029,7 +1030,7 @@ export default function HallOfFame() {
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent opacity-80" />
                           <div className="absolute bottom-6 left-6 right-6">
-                            <span className="inline-block px-3 py-1 text-[10px] font-bold uppercase tracking-wider bg-gold text-black rounded-full mb-3">
+                            <span className="inline-block px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider bg-gold text-black rounded-full mb-3">
                               Pioneer
                             </span>
                             <h3 className="font-display text-3xl font-bold text-white uppercase tracking-tight flex items-center gap-2">
@@ -1093,7 +1094,7 @@ export default function HallOfFame() {
                               )}
                             </div>
                             <ShareButton
-                              url={`${window.location.origin}/dj/${pioneer.username || pioneer.id}`}
+                              url={getDjShareUrl(pioneer.username || pioneer.id)}
                               title={`${pioneer.stageName} — Hall of Fame Legend`}
                               description={`Celebrate ${pioneer.stageName}, legendary Sierra Leonean DJ in the Deck Salone Hall of Fame.`}
                               preview={{

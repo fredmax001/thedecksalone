@@ -7,6 +7,8 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import { openGoogleAuth } from '@/lib/googleAuth';
+import api from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/apiErrors';
 import {
   Mail,
   Lock,
@@ -14,6 +16,9 @@ import {
   EyeOff,
   Loader2,
   UserPlus,
+  Phone,
+  Smartphone,
+  MessageSquare,
 } from 'lucide-react';
 import AuthLayout from '@/components/AuthLayout';
 import { redirectAfterAuth } from '@/lib/navigation';
@@ -21,7 +26,7 @@ import SEOHead from '@/components/SEOHead';
 
 /* ─── Schema ─── */
 const loginSchema = z.object({
-  email: z.string().min(1, 'Email is required').email('Invalid email format'),
+  email: z.string().trim().min(1, 'Email or username is required'),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -53,8 +58,97 @@ export default function Login() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
 
-  const { isAuthenticated, user, login } = useAuthStore();
+  // Login mode: 'password' (Email/Username/Phone + Password) vs 'otp' (Mobile Phone + OTP Code)
+  const [loginMode, setLoginMode] = useState<'password' | 'otp'>('password');
+  const [otpPhone, setOtpPhone] = useState('');
+  const [otpChannel, setOtpChannel] = useState<'whatsapp' | 'sms'>('whatsapp');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [otpCountdown, setOtpCountdown] = useState(0);
+
+  const { isAuthenticated, user, login, setAuth, fetchMe } = useAuthStore();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (otpCountdown <= 0) return;
+    const timer = setInterval(() => {
+      setOtpCountdown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpCountdown]);
+
+  const handleSendLoginOtp = async () => {
+    const cleanPhone = otpPhone.trim();
+    if (!cleanPhone || cleanPhone.length < 7) {
+      setError('Please enter your registered mobile phone number.');
+      return;
+    }
+    setError(null);
+    setIsSendingOtp(true);
+    try {
+      const res = await api.post('/auth/phone/send-otp', {
+        phone: cleanPhone,
+        channel: otpChannel,
+        intent: 'login',
+      });
+      if (res.data?.success) {
+        setOtpSent(true);
+        setOtpCountdown(60);
+        toast.success(
+          otpChannel === 'whatsapp'
+            ? 'Login code sent to your WhatsApp!'
+            : 'Login code sent via SMS!'
+        );
+      } else {
+        setError(res.data?.error || 'Could not send login code.');
+      }
+    } catch (err: any) {
+      setError(getApiErrorMessage(err, 'Failed to send verification code.'));
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  const handleOtpLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPhone = otpPhone.trim();
+    const cleanCode = otpCode.trim();
+    if (!cleanPhone || cleanPhone.length < 7) {
+      setError('Please enter your mobile phone number.');
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError('Please enter the 6-digit verification code.');
+      return;
+    }
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const res = await api.post('/auth/phone/verify', {
+        phone: cleanPhone,
+        code: cleanCode,
+        intent: 'login',
+      });
+      if (res.data?.success && res.data?.data) {
+        const { user: loggedInUser, token } = res.data.data;
+        setAuth(loggedInUser, token);
+        await fetchMe();
+        setIsSubmitting(false);
+        const activeUser = useAuthStore.getState().user || loggedInUser;
+        if (isAddAccount) {
+          toast.success(`Account added: ${activeUser?.name || activeUser?.username || activeUser?.phone || 'Logged in'}`);
+        }
+        redirectAfterAuth(activeUser?.role, navigate);
+      } else {
+        setIsSubmitting(false);
+        setError(res.data?.error || 'Invalid verification code.');
+      }
+    } catch (err: any) {
+      setIsSubmitting(false);
+      setError(getApiErrorMessage(err, 'Could not verify code. Please try again.'));
+    }
+  };
 
   useEffect(() => {
     if (!isAddAccount && isAuthenticated && user?.id) {
@@ -101,12 +195,14 @@ export default function Login() {
     setError(null);
     setIsSubmitting(true);
 
+    const cleanIdentifier = data.email.trim();
+
     try {
       // Never persist the raw password — clean up any previously saved one.
       localStorage.removeItem('deck_salone_saved_password');
       if (rememberMe) {
         localStorage.setItem('deck_salone_remember_me', 'true');
-        localStorage.setItem('deck_salone_saved_email', data.email);
+        localStorage.setItem('deck_salone_saved_email', cleanIdentifier);
       } else {
         localStorage.removeItem('deck_salone_remember_me');
         localStorage.removeItem('deck_salone_saved_email');
@@ -115,7 +211,7 @@ export default function Login() {
       console.warn('LocalStorage error saving credentials:', e);
     }
 
-    const result = await login(data.email, data.password);
+    const result = await login(cleanIdentifier, data.password);
     setIsSubmitting(false);
     if (result.success) {
       const activeUser = useAuthStore.getState().user;
@@ -161,7 +257,7 @@ export default function Login() {
                 Sign in to link another account to this device. You can quickly switch between saved accounts from the menu.
               </p>
               {user && (
-                <p className="text-[11px] text-text-muted mt-1.5">
+                <p className="text-[0.6875rem] text-text-muted mt-1.5">
                   Currently active:{' '}
                   <span className="text-text-primary font-medium">
                     {user.name || user.username || user.email}
@@ -173,13 +269,47 @@ export default function Login() {
         )}
 
         {/* Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-[28px] sm:text-[36px] font-semibold uppercase tracking-tight text-text-primary font-display">
+        <div className="text-center mb-6">
+          <h1 className="text-[1.75rem] sm:text-[2.25rem] font-semibold uppercase tracking-tight text-text-primary font-display">
             {isAddAccount ? 'Add Account' : 'Welcome Back'}
           </h1>
           <p className="mt-2 text-sm text-text-muted">
             {isAddAccount ? 'Sign in to add and switch to this account' : 'Sign in to your account'}
           </p>
+        </div>
+
+        {/* Sign-in Method Switcher */}
+        <div className="mb-6 grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black-elevated border border-dark-gray">
+          <button
+            type="button"
+            onClick={() => {
+              setLoginMode('password');
+              setError(null);
+            }}
+            className={`flex items-center justify-center gap-2 h-10 rounded-lg text-xs font-semibold transition-all ${
+              loginMode === 'password'
+                ? 'bg-gold text-black shadow-sm'
+                : 'text-text-secondary hover:text-white'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>Password</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLoginMode('otp');
+              setError(null);
+            }}
+            className={`flex items-center justify-center gap-2 h-10 rounded-lg text-xs font-semibold transition-all ${
+              loginMode === 'otp'
+                ? 'bg-gold text-black shadow-sm'
+                : 'text-text-secondary hover:text-white'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Mobile OTP</span>
+          </button>
         </div>
 
         {error && (
@@ -192,6 +322,115 @@ export default function Login() {
           </motion.div>
         )}
 
+        {loginMode === 'otp' ? (
+          <form onSubmit={handleOtpLoginSubmit} className="flex flex-col gap-5">
+            <div className="space-y-3 p-4 rounded-xl bg-black-elevated/60 border border-gold/25">
+              <div className="flex items-center justify-between">
+                <label className="block text-sm font-medium text-text-primary">
+                  Mobile Number
+                </label>
+                <div className="inline-flex rounded-lg bg-black-surface border border-dark-gray p-0.5 text-[0.6875rem]">
+                  <button
+                    type="button"
+                    onClick={() => setOtpChannel('whatsapp')}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                      otpChannel === 'whatsapp'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                        : 'text-text-muted hover:text-white'
+                    }`}
+                  >
+                    WhatsApp
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOtpChannel('sms')}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                      otpChannel === 'sms'
+                        ? 'bg-gold/20 text-gold border border-gold/30'
+                        : 'text-text-muted hover:text-white'
+                    }`}
+                  >
+                    SMS
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted pointer-events-none" />
+                  <input
+                    type="tel"
+                    value={otpPhone}
+                    onChange={(e) => setOtpPhone(e.target.value)}
+                    placeholder="+232 77 000 000"
+                    className="w-full h-[48px] bg-black-surface border border-medium-gray rounded-lg pl-11 pr-4 text-sm text-text-primary placeholder:text-text-muted outline-none transition-all duration-200 focus:border-gold"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSendLoginOtp}
+                  disabled={isSendingOtp || otpCountdown > 0}
+                  className="h-[48px] px-4 rounded-lg bg-gold text-black font-semibold text-xs uppercase tracking-wider hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap flex items-center gap-1.5"
+                >
+                  {isSendingOtp ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : otpCountdown > 0 ? (
+                    `Resend (${otpCountdown}s)`
+                  ) : otpSent ? (
+                    'Resend Code'
+                  ) : (
+                    'Send Code'
+                  )}
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  6-Digit Verification Code{' '}
+                  {otpSent && (
+                    <span className="text-emerald-400">
+                      — Sent via {otpChannel === 'whatsapp' ? 'WhatsApp' : 'SMS'}
+                    </span>
+                  )}
+                </label>
+                <div className="relative">
+                  <MessageSquare className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted pointer-events-none" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Enter 6-digit code"
+                    className="w-full h-[48px] bg-black-surface border border-medium-gray rounded-lg pl-11 pr-4 text-sm text-text-primary placeholder:text-text-muted outline-none transition-all duration-200 focus:border-gold tracking-[0.25em] font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full h-[48px] bg-gold-gradient text-black font-semibold text-sm uppercase tracking-wide rounded-full hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center shadow-lg shadow-gold/10"
+            >
+              {isSubmitting ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                'Verify & Sign In'
+              )}
+            </button>
+
+            <p className="text-center text-sm text-text-secondary mt-2">
+              Don&apos;t have an account?{' '}
+              <Link
+                to="/register"
+                className="text-gold hover:text-gold-light font-medium transition-colors"
+              >
+                Create Account
+              </Link>
+            </p>
+          </form>
+        ) : (
         <motion.form
           onSubmit={handleSubmit(onSubmit)}
           variants={staggerContainer}
@@ -199,21 +438,24 @@ export default function Login() {
           animate="show"
           className="flex flex-col gap-5"
         >
-          {/* Email */}
+          {/* Email, Username, or Phone */}
           <motion.div variants={fadeUpItem}>
             <label
               htmlFor="email"
               className="block text-sm font-medium text-text-primary mb-1.5"
             >
-              Email
+              Email, Username, or Phone Number
             </label>
             <div className="relative">
               <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted pointer-events-none" />
               <input
                 id="email"
-                type="email"
-                autoComplete="email"
-                placeholder="dj@example.com"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="Email, username, or +232 phone"
                 {...register('email')}
                 className={`w-full h-[48px] bg-black-surface border rounded-lg pl-11 pr-4 text-sm text-text-primary placeholder:text-text-muted outline-none transition-all duration-200 focus:border-gold focus:shadow-[0_0_0_3px_rgba(244, 224, 89,0.1)] ${
                   errors.email
@@ -247,6 +489,9 @@ export default function Login() {
                 id="password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder="••••••••"
                 {...register('password')}
                 className={`w-full h-[48px] bg-black-surface border rounded-lg pl-11 pr-11 text-sm text-text-primary placeholder:text-text-muted outline-none transition-all duration-200 focus:border-gold focus:shadow-[0_0_0_3px_rgba(244, 224, 89,0.1)] ${
@@ -374,6 +619,7 @@ export default function Login() {
             </Link>
           </motion.p>
         </motion.form>
+        )}
       </motion.div>
     </AuthLayout>
   );

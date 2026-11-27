@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Heart,
@@ -22,10 +22,10 @@ import { usePlayerStore, type MixTrack } from '@/stores/playerStore';
 import { usePlaylistStore, type UserPlaylist } from '@/stores/playlistStore';
 import { useLikedMixes, useFollowing, useUserActivity } from '@/hooks/useUserDashboard';
 import { useQuery } from '@tanstack/react-query';
-import api from '@/lib/api';
+import api, { getMediaUrl } from '@/lib/api';
 import SEOHead from '@/components/SEOHead';
 import MixFeedRow from '@/components/feed/MixFeedRow';
-import { getAvatarImageUrl, cn } from '@/lib/utils';
+import { getAvatarImageUrl, cn, stripEmojis, imageFallback, mixImageFallback } from '@/lib/utils';
 import { formatCompactNumber } from '@/lib/formatting';
 import { formatDate } from '@/lib/dateTime';
 import PlaylistCoverArt from '@/components/playlists/PlaylistCoverArt';
@@ -33,8 +33,8 @@ import PlaylistCoverArt from '@/components/playlists/PlaylistCoverArt';
 type LibraryTab = 'likes' | 'playlists' | 'following' | 'activity';
 
 const TABS: { id: LibraryTab; label: string; icon: React.ElementType }[] = [
-  { id: 'likes', label: 'Liked Mixes', icon: Heart },
-  { id: 'playlists', label: 'Playlists', icon: ListMusic },
+  { id: 'playlists', label: 'My Playlists', icon: ListMusic },
+  { id: 'likes', label: 'My Favourites', icon: Heart },
   { id: 'following', label: 'Following DJs', icon: Users },
   { id: 'activity', label: 'Recent Activity', icon: History },
 ];
@@ -65,13 +65,27 @@ function toMixTrack(mix: any): MixTrack {
 }
 
 export default function Library() {
-  const [activeTab, setActiveTab] = useState<LibraryTab>('likes');
+  const [searchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab') as LibraryTab | null;
+  const [activeTab, setActiveTab] = useState<LibraryTab>(
+    initialTabParam && ['likes', 'playlists', 'following', 'activity'].includes(initialTabParam)
+      ? initialTabParam
+      : 'playlists'
+  );
   const [showCreatePlaylistModal, setShowCreatePlaylistModal] = useState(false);
+
+  useEffect(() => {
+    const param = searchParams.get('tab') as LibraryTab | null;
+    if (param && ['likes', 'playlists', 'following', 'activity'].includes(param)) {
+      setActiveTab(param);
+    }
+  }, [searchParams]);
   const [newPlaylistTitle, setNewPlaylistTitle] = useState('');
   const [newPlaylistDesc, setNewPlaylistDesc] = useState('');
 
   const { isAuthenticated } = useAuthStore();
-  const { play, setQueue } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
   const { playlists: userPlaylists, createPlaylist, deletePlaylist } = usePlaylistStore();
 
   const { data: likedMixes = [], isLoading: likesLoading } = useLikedMixes();
@@ -164,7 +178,7 @@ export default function Library() {
       </section>
 
       {/* ════════ Sticky Filter / Tab Bar ════════ */}
-      <section className="sticky top-14 sm:top-16 lg:top-20 z-30 bg-black/95 backdrop-blur-xl border-b border-dark-gray py-3">
+      <section className="sticky sticky-below-header z-30 bg-black/95 backdrop-blur-xl border-b border-dark-gray py-3">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-hide py-1">
             {TABS.map((tab) => {
@@ -191,7 +205,7 @@ export default function Library() {
                   {typeof badgeCount === 'number' && badgeCount > 0 && (
                     <span
                       className={cn(
-                        'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
+                        'px-1.5 py-0.2 rounded-full text-[0.625rem] font-mono font-bold',
                         isActive ? 'bg-black/20 text-black' : 'bg-white/10 text-text-muted'
                       )}
                     >
@@ -211,7 +225,7 @@ export default function Library() {
         {!isAuthenticated && activeTab !== 'playlists' && (
           <div className="mb-8 rounded-3xl p-6 sm:p-8 bg-gradient-to-br from-[#1c1a12] via-[#12110c] to-[#0A0A0A] border border-gold/30 shadow-2xl text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
             <div className="space-y-2 max-w-xl">
-              <span className="text-[10px] uppercase font-black tracking-widest text-gold bg-gold/10 px-2.5 py-1 rounded-full border border-gold/30">
+              <span className="text-[0.625rem] uppercase font-black tracking-widest text-gold bg-gold/10 px-2.5 py-1 rounded-full border border-gold/30">
                 Sync Your Music
               </span>
               <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-white tracking-tight">
@@ -287,7 +301,7 @@ export default function Library() {
             </motion.div>
           )}
 
-          {/* ─── TAB 2: Playlists ─── */}
+          {/* ─── TAB 2: My Playlists (Screen 13 Layout) ─── */}
           {activeTab === 'playlists' && (
             <motion.div
               key="playlists"
@@ -295,157 +309,154 @@ export default function Library() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.25 }}
-              className="space-y-8"
+              className="space-y-6"
             >
-              {/* Custom User Playlists */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold uppercase tracking-wider text-white">
-                      Your Playlists ({userPlaylists.length})
-                    </h3>
-                    <p className="text-[11px] text-text-muted">
-                      Custom collections created on your device
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setShowCreatePlaylistModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gold/10 hover:bg-gold/20 text-gold border border-gold/30 text-xs font-bold uppercase tracking-wider transition-all"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    New Playlist
-                  </button>
+              {/* Header & Create Playlist button */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-bold font-display uppercase tracking-tight text-white">
+                    Playlists
+                  </h2>
+                  <p className="text-xs text-text-muted mt-1">
+                    Your personal playlists and curated Deck Salone collections
+                  </p>
                 </div>
-
-                {userPlaylists.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                    {userPlaylists.map((pl) => (
-                      <div
-                        key={pl.id}
-                        className="group relative rounded-2xl bg-[#141412] hover:bg-[#1a1917] border border-white/[0.08] hover:border-gold/40 p-3 transition-all shadow-lg flex flex-col justify-between"
-                      >
-                        <div className="relative aspect-square rounded-xl overflow-hidden bg-black/40 mb-3 border border-white/5">
-                          {pl.coverImage || pl.tracks[0]?.cover ? (
-                            <img
-                              src={pl.coverImage || pl.tracks[0]?.cover}
-                              alt={pl.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#24221b] to-black text-gold/60">
-                              <Music className="w-10 h-10 mb-1" />
-                              <span className="text-[10px] font-mono tracking-wider uppercase text-text-muted">Custom</span>
-                            </div>
-                          )}
-
-                          {/* Play overlay button */}
-                          {pl.tracks.length > 0 && (
-                            <button
-                              onClick={() => handlePlayUserPlaylist(pl)}
-                              title="Play Playlist"
-                              className="absolute inset-0 m-auto w-12 h-12 rounded-full bg-gold text-black flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all shadow-xl hover:scale-110 active:scale-95"
-                            >
-                              <Play className="w-5 h-5 fill-current ml-0.5" />
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="flex-1 flex flex-col justify-between">
-                          <div>
-                            <h4 className="font-display text-sm font-bold uppercase text-white truncate group-hover:text-gold transition-colors">
-                              {pl.title}
-                            </h4>
-                            {pl.description && (
-                              <p className="text-[11px] text-text-secondary line-clamp-2 mt-0.5 leading-relaxed">
-                                {pl.description}
-                              </p>
-                            )}
-                          </div>
-                          <div className="mt-3 pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px] font-semibold text-text-muted">
-                            <span className="text-gold font-bold">
-                              {pl.tracks.length} {pl.tracks.length === 1 ? 'Mix' : 'Mixes'}
-                            </span>
-                            <button
-                              onClick={() => deletePlaylist(pl.id)}
-                              title="Delete Playlist"
-                              className="p-1 rounded-lg text-white/30 hover:text-red hover:bg-red/10 transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-6 text-center space-y-3">
-                    <p className="text-xs text-text-muted">
-                      You don't have any custom playlists yet. Create one or click "+ Add" on any mixtape!
-                    </p>
-                    <button
-                      onClick={() => setShowCreatePlaylistModal(true)}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-gold text-black text-xs font-bold uppercase tracking-wider hover:brightness-110 transition-all shadow-md"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Create Playlist
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setShowCreatePlaylistModal(true)}
+                  className="w-full sm:w-auto px-6 py-3 rounded-full border border-[#FFF559] bg-[#111111] hover:bg-[#FFF559]/10 text-[#FFF559] text-sm font-bold flex items-center justify-center gap-2 transition-colors shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  Create Playlist
+                </button>
               </div>
 
-              {/* Official & Featured Playlists */}
-              <div className="space-y-4 pt-4 border-t border-white/5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold uppercase tracking-wider text-white">
-                      Featured & Curated ({allPlaylists.length})
-                    </h3>
-                    <p className="text-[11px] text-text-muted">
-                      Handcrafted mixes and genre essentials
+              {/* Responsive Playlist Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {/* Pinned Card: My Favourites */}
+                <div
+                  onClick={() => setActiveTab('likes')}
+                  className="group flex items-center gap-4 p-3.5 rounded-2xl bg-[#111111] border border-white/5 hover:border-[#FFF559]/40 transition-all cursor-pointer"
+                >
+                  <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#1B1B1B] border border-white/10 flex items-center justify-center shrink-0">
+                    {likedMixes[0]?.coverImage ? (
+                      <img
+                        src={getMediaUrl(likedMixes[0].coverImage) || getMediaUrl('/mix-placeholder.jpg')}
+                        alt="My Favourites"
+                        onError={mixImageFallback}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Heart className="w-7 h-7 text-[#FFF559] fill-[#FFF559]" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-display text-base font-bold text-white group-hover:text-[#FFF559] transition-colors truncate">
+                      My Favourites
+                    </h4>
+                    <p className="text-xs text-[#999999] mt-0.5">
+                      {likedMixes.length} {likedMixes.length === 1 ? 'set' : 'sets'}
                     </p>
                   </div>
-                  <Link
-                    to="/playlists"
-                    className="text-xs font-bold uppercase tracking-wider text-gold hover:underline flex items-center gap-1"
-                  >
-                    View All <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
+                  {likedMixes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePlayAllLikes();
+                      }}
+                      className="w-10 h-10 rounded-full bg-[#FFF559] text-black flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
+                      title="Play Favourites"
+                    >
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </button>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                  {allPlaylists.map((pl) => {
-                    const trackCount = pl._count?.items || pl.items?.length || pl.trackCount || 0;
-                    return (
-                      <Link
-                        key={pl.id}
-                        to={`/playlist/${pl.slug || pl.id}`}
-                        className="group block rounded-2xl bg-[#121110] hover:bg-[#181816] border border-white/[0.08] hover:border-gold/40 p-3 transition-all shadow-lg flex flex-col justify-between"
+                {/* Custom User Playlists */}
+                {userPlaylists.map((pl) => (
+                  <div
+                    key={pl.id}
+                    onClick={() => pl.tracks.length > 0 && handlePlayUserPlaylist(pl)}
+                    className="group flex items-center gap-4 p-3 rounded-2xl bg-[#111111] border border-white/5 hover:border-[#FFF559]/40 transition-all cursor-pointer"
+                  >
+                    <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#1B1B1B] border border-white/10 flex items-center justify-center shrink-0">
+                      {pl.coverImage || pl.tracks[0]?.cover ? (
+                        <img
+                          src={getMediaUrl(pl.coverImage || pl.tracks[0]?.cover) || getMediaUrl('/mix-placeholder.jpg')}
+                          alt={pl.title}
+                          onError={mixImageFallback}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Music className="w-7 h-7 text-[#FFF559]" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-display text-base font-bold text-white group-hover:text-[#FFF559] transition-colors truncate">
+                        {pl.title}
+                      </h4>
+                      <p className="text-xs text-[#999999] mt-0.5">
+                        {pl.tracks.length} {pl.tracks.length === 1 ? 'set' : 'sets'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {pl.tracks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePlayUserPlaylist(pl);
+                          }}
+                          className="w-9 h-9 rounded-full bg-[#FFF559] text-black flex items-center justify-center hover:scale-105 transition-transform"
+                          title="Play Playlist"
+                        >
+                          <Play className="w-4 h-4 fill-current ml-0.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deletePlaylist(pl.id);
+                        }}
+                        title="Delete Playlist"
+                        className="p-2 rounded-xl text-[#999999] hover:text-red-400 hover:bg-red-500/10 transition-colors"
                       >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {/* Curated & Official Playlists */}
+                {allPlaylists.map((pl) => {
+                  const trackCount = pl._count?.items || pl.items?.length || pl.trackCount || 0;
+                  return (
+                    <Link
+                      key={pl.id}
+                      to={`/playlist/${pl.slug || pl.id}`}
+                      className="group flex items-center gap-4 p-3 rounded-2xl bg-[#111111] border border-white/5 hover:border-[#FFF559]/40 transition-all"
+                    >
+                      <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#1B1B1B] shrink-0">
                         <PlaylistCoverArt
                           playlist={pl}
                           aspect="square"
                           showPlayButton={false}
-                          className="mb-3"
+                          className="w-full h-full"
                         />
-                        <div className="flex-1 flex flex-col justify-between">
-                          <div>
-                            <h4 className="font-display text-sm font-bold uppercase text-white truncate group-hover:text-gold transition-colors">
-                              {pl.title}
-                            </h4>
-                            {pl.description && (
-                              <p className="text-[11px] text-text-secondary line-clamp-2 mt-0.5 leading-relaxed">
-                                {pl.description}
-                              </p>
-                            )}
-                          </div>
-                          <div className="mt-2.5 pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px] font-semibold text-text-muted">
-                            <span className="text-gold font-bold">{trackCount} {trackCount === 1 ? 'Mix' : 'Mixes'}</span>
-                          </div>
-                        </div>
-                      </Link>
-                    );
-                  })}
-                </div>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-display text-base font-bold text-white group-hover:text-[#FFF559] transition-colors truncate">
+                          {pl.title}
+                        </h4>
+                        <p className="text-xs text-[#999999] mt-0.5">
+                          {trackCount} {trackCount === 1 ? 'set' : 'sets'}
+                        </p>
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             </motion.div>
           )}
@@ -476,14 +487,15 @@ export default function Library() {
                       <Link to={`/dj/${dj.id}`} className="shrink-0">
                         <img
                           src={getAvatarImageUrl(dj.avatar)}
-                          alt={dj.stageName}
+                          alt={stripEmojis(dj.stageName) || 'DJ'}
+                          onError={imageFallback}
                           className="w-16 h-16 rounded-2xl object-cover border border-white/10 group-hover:scale-105 transition-transform"
                         />
                       </Link>
                       <div className="flex-1 min-w-0">
                         <Link to={`/dj/${dj.id}`}>
                           <h4 className="font-display text-base font-bold uppercase tracking-tight text-white hover:text-gold transition-colors truncate">
-                            {dj.stageName}
+                            {stripEmojis(dj.stageName) || 'DJ'}
                           </h4>
                         </Link>
                         {dj.city && (
@@ -557,6 +569,7 @@ export default function Library() {
                           <img
                             src={getAvatarImageUrl(item.thumbnail)}
                             alt=""
+                            onError={mixImageFallback}
                             className="w-10 h-10 rounded-xl object-cover border border-white/10 shrink-0"
                           />
                         ) : (
@@ -575,7 +588,7 @@ export default function Library() {
                           )}
                         </div>
                       </div>
-                      <span className="text-[10px] font-mono text-text-muted shrink-0">
+                      <span className="text-[0.625rem] font-mono text-text-muted shrink-0">
                         {formatDate(item.createdAt)}
                       </span>
                     </div>
@@ -602,12 +615,12 @@ export default function Library() {
       {/* Create Playlist Modal */}
       <AnimatePresence>
         {showCreatePlaylistModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="w-full max-w-md bg-[#121110] border border-gold/30 rounded-3xl p-6 shadow-2xl space-y-5"
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-[#121110] border border-gold/30 rounded-3xl p-6 shadow-2xl space-y-5"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -618,7 +631,7 @@ export default function Library() {
                     <h3 className="font-display text-base font-bold uppercase tracking-wide text-white">
                       Create Playlist
                     </h3>
-                    <p className="text-[11px] text-text-muted">
+                    <p className="text-[0.6875rem] text-text-muted">
                       Save and organize your favorite mixtapes
                     </p>
                   </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { AdminOnboardingAndNotificationAnalytics } from '@/components/admin/AdminOnboardingAndNotificationAnalytics';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid,
   ResponsiveContainer, BarChart, Bar,
@@ -11,6 +12,7 @@ import {
   ChevronRight, Radio, Mic,
   Crown, LogOut, Volume2,
   ChevronsLeft, ChevronsRight,
+  Menu, ChevronDown,
   BarChart2, MonitorPlay, AudioLines,
   BadgeCheck, Ban,
   Loader2, Search, Save, Eye, Trash2, Star, Lock, ChevronLeft,
@@ -48,13 +50,17 @@ import {
   Filter,
   Smartphone,
   Laptop,
-  Tablet,
   UserCheck,
   BarChart3,
   Activity,
   Compass,
   Flame,
   Layers,
+  Award,
+  MessageSquare,
+  Camera,
+  Info,
+  Link as LinkIcon,
 } from 'lucide-react';
 
 import { useAuthStore } from '@/stores/authStore';
@@ -84,7 +90,7 @@ import {
   useNotifyTop3Rankings, useUploadNotifMedia,
   useTestEmail, useAdminPromo, useActivatePromo, useGrantPlan,
   useAdminBirthdays, useSendBirthdayWish, useTriggerBirthdayCron,
-  useAdminSystemErrors, useTriggerBugReportDigest, useSendCustomEmail,
+  useSendCustomEmail,
   useIncompleteProfiles, useSendProfileNudge,
 
 
@@ -97,6 +103,8 @@ import {
   useAdminOpportunities,
   useToggleDjHallOfFame,
   useToggleMixHallOfFame,
+  useAdminPlatformConfig,
+  useUpdatePlatformConfig,
 } from '@/hooks/useAdmin';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -108,6 +116,7 @@ import { getAvatarImageUrl } from '@/lib/utils';
 import { DashboardSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import { useAdminPopups, useCreatePopup, useUpdatePopup, useDeletePopup, type Popup, type PopupType } from '@/hooks/usePopups';
+import AdminSystemVisibilityPanel from '@/components/admin/AdminSystemVisibilityPanel';
 
 /* ─────────────────────── Types ─────────────────────── */
 
@@ -191,7 +200,7 @@ function StatusBadge({ status }: { status: string }) {
   };
   const s = map[status.toLowerCase()] ?? { label: status, color: '#6B6B6B', bg: 'rgba(107,107,107,0.1)' };
   return (
-    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full" style={{ color: s.color, background: s.bg }}>
+    <span className="text-[0.625rem] font-bold uppercase tracking-wider px-2 py-1 rounded-full" style={{ color: s.color, background: s.bg }}>
       {s.label}
     </span>
   );
@@ -285,7 +294,7 @@ function StatCard({
             <Icon className="w-5 h-5" style={{ color }} />
           </div>
           {trend && trend !== 'neutral' && change && (
-            <div className={`flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-lg ${
+            <div className={`flex items-center gap-1 text-[0.6875rem] font-bold px-2 py-1 rounded-lg ${
               trend === 'up' ? 'bg-[#22C55E]/10 text-[#22C55E]' : 'bg-[#EF4444]/10 text-[#EF4444]'
             }`}>
               {trend === 'up' ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
@@ -294,9 +303,9 @@ function StatCard({
           )}
         </div>
         <p className="font-mono text-2xl font-bold text-text-primary tracking-tight">{value}</p>
-        <p className="text-[10px] text-text-muted mt-1 uppercase tracking-[0.16em] font-semibold">{label}</p>
+        <p className="text-[0.625rem] text-text-muted mt-1 uppercase tracking-[0.16em] font-semibold">{label}</p>
         {change && trend !== 'neutral' && (
-          <p className="text-[10px] text-text-muted/60 mt-2">vs last month</p>
+          <p className="text-[0.625rem] text-text-muted/60 mt-2">vs last month</p>
         )}
       </div>
     </motion.div>
@@ -332,7 +341,7 @@ function DashboardSection() {
     { label: 'Events', value: formatCompactNumber(stats?.totalEvents || 0), icon: Calendar, color: '#06B6D4' },
     { label: 'Monthly Visits', value: formatCompactNumber(stats?.totalVisitsMonth || 0), icon: Globe, color: '#EC4899' },
     { label: 'Battles', value: formatCompactNumber(stats?.activeBattles || 0), icon: Trophy, color: '#f4e059' },
-    { label: 'APK Downloads', value: formatCompactNumber(stats?.totalAppDownloads || 0), icon: Smartphone, color: '#22D3EE' },
+    { label: 'App Downloads', value: formatCompactNumber(stats?.totalAppDownloads || 0), icon: Smartphone, color: '#22D3EE' },
   ];
 
   const timelineList = useMemo(() => {
@@ -391,33 +400,33 @@ function DashboardSection() {
   return (
     <div className="space-y-7">
       {/* Command Center Header Banner */}
-      <div className="rounded-2xl border border-white/[0.07] bg-[#101010] p-5 md:p-7 overflow-hidden relative">
+      <div className="rounded-2xl border border-white/[0.07] bg-[#101010] p-4 sm:p-5 md:p-7 overflow-hidden relative">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#f4e059]/70 to-transparent" />
         <div className="absolute top-0 right-0 w-64 h-64 rounded-full opacity-5" style={{ background: 'radial-gradient(circle, #f4e059 0%, transparent 70%)', transform: 'translate(30%, -30%)' }} />
         <div className="grid gap-6 xl:grid-cols-[1.2fr_1.8fr] xl:items-center">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-[#f4e059]">Admin Command Center</p>
-            <h2 className="mt-2 font-display text-2xl font-bold uppercase tracking-tight text-text-primary">Deck Salone Operations</h2>
-            <p className="mt-2 max-w-sm text-sm text-text-muted leading-relaxed">
+            <p className="text-[0.6875rem] font-bold uppercase tracking-[0.28em] text-[#f4e059]">Admin Command Center</p>
+            <h2 className="mt-2 font-display text-xl sm:text-2xl font-bold uppercase tracking-tight text-text-primary">Deck Salone Operations</h2>
+            <p className="mt-2 max-w-sm text-xs sm:text-sm text-text-muted leading-relaxed">
               Live health, revenue, verification, bookings, content and growth signals in one place.
             </p>
           </div>
-          <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3">
             {priorityData.map((kpi) => (
               <motion.div
                 key={kpi.label}
                 whileHover={{ y: -2, scale: 1.02 }}
                 transition={{ duration: 0.15 }}
-                className="rounded-xl border border-white/[0.08] hover:border-white/[0.15] bg-white/[0.03] hover:bg-white/[0.05] p-4 transition-all group"
+                className="rounded-xl border border-white/[0.08] hover:border-white/[0.15] bg-white/[0.03] hover:bg-white/[0.05] p-3 sm:p-4 transition-all group"
               >
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-text-muted leading-tight">{kpi.label}</p>
-                  <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: `${kpi.color}18` }}>
-                    <kpi.icon className="w-4 h-4" style={{ color: kpi.color }} />
+                <div className="flex items-start justify-between gap-1.5 sm:gap-2 mb-2 sm:mb-3">
+                  <p className="text-[0.5625rem] sm:text-[0.625rem] font-bold uppercase tracking-[0.16em] text-text-muted leading-tight">{kpi.label}</p>
+                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: `${kpi.color}18` }}>
+                    <kpi.icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" style={{ color: kpi.color }} />
                   </div>
                 </div>
-                <p className="font-mono text-2xl font-bold text-text-primary">{kpi.value}</p>
-                <p className="mt-1.5 text-[10px] text-text-muted/70 leading-tight">{kpi.detail}</p>
+                <p className="font-mono text-lg sm:text-2xl font-bold text-text-primary">{kpi.value}</p>
+                <p className="mt-1 text-[0.5625rem] sm:text-[0.625rem] text-text-muted/70 leading-tight line-clamp-1 sm:line-clamp-none">{kpi.detail}</p>
               </motion.div>
             ))}
           </div>
@@ -428,7 +437,7 @@ function DashboardSection() {
       <div>
         <div className="flex items-center gap-2 mb-3">
           <div className="w-0.5 h-4 bg-[#f4e059] rounded-full" />
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-text-muted">Platform Health Snapshot</p>
+          <p className="text-[0.6875rem] font-bold uppercase tracking-[0.2em] text-text-muted">Platform Health Snapshot</p>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
           {healthData.map((kpi, i) => (
@@ -445,7 +454,7 @@ function DashboardSection() {
                 <kpi.icon className="w-4 h-4" style={{ color: kpi.color }} />
               </div>
               <p className="font-mono text-xl font-bold text-text-primary truncate">{kpi.value}</p>
-              <p className="mt-1 text-[10px] uppercase tracking-[0.14em] text-text-muted font-semibold truncate">{kpi.label}</p>
+              <p className="mt-1 text-[0.625rem] uppercase tracking-[0.14em] text-text-muted font-semibold truncate">{kpi.label}</p>
             </motion.div>
           ))}
         </div>
@@ -464,11 +473,11 @@ function DashboardSection() {
         <TimeRangeSelector selected={timeRange} onChange={setTimeRange} />
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
-        <motion.div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
+      <div className="grid lg:grid-cols-2 gap-4 sm:gap-6">
+        <motion.div className="rounded-2xl p-4 sm:p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] mb-4">Monthly Mix Uploads</p>
           {mixesData.length > 0 ? (
-            <div className="h-[260px]">
+            <div className="h-[220px] sm:h-[260px]">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={mixesData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" />
@@ -479,14 +488,14 @@ function DashboardSection() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-[260px] flex items-center justify-center"><p className="font-mono text-text-muted">--</p></div>
+            <div className="h-[220px] sm:h-[260px] flex items-center justify-center"><p className="font-mono text-text-muted">--</p></div>
           )}
         </motion.div>
 
-        <motion.div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}>
+        <motion.div className="rounded-2xl p-4 sm:p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] mb-4">New DJs per Month</p>
           {djGrowthData.length > 0 ? (
-            <div className="h-[260px]">
+            <div className="h-[220px] sm:h-[260px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={djGrowthData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" />
@@ -497,16 +506,16 @@ function DashboardSection() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-[260px] flex items-center justify-center"><p className="font-mono text-text-muted">--</p></div>
+            <div className="h-[220px] sm:h-[260px] flex items-center justify-center"><p className="font-mono text-text-muted">--</p></div>
           )}
         </motion.div>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
-        <motion.div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}>
+      <div className="grid lg:grid-cols-2 gap-4 sm:gap-6">
+        <motion.div className="rounded-2xl p-4 sm:p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] mb-4">Booking Trends</p>
           {bookingTrendData.length > 0 ? (
-            <div className="h-[260px]">
+            <div className="h-[220px] sm:h-[260px]">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={bookingTrendData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" />
@@ -517,14 +526,14 @@ function DashboardSection() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-[260px] flex items-center justify-center"><p className="font-mono text-text-muted">--</p></div>
+            <div className="h-[220px] sm:h-[260px] flex items-center justify-center"><p className="font-mono text-text-muted">--</p></div>
           )}
         </motion.div>
 
-        <motion.div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}>
+        <motion.div className="rounded-2xl p-4 sm:p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] mb-4">Revenue Growth</p>
           {revenueGrowthData.length > 0 ? (
-            <div className="h-[260px]">
+            <div className="h-[220px] sm:h-[260px]">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={revenueGrowthData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" />
@@ -535,14 +544,14 @@ function DashboardSection() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-[260px] flex items-center justify-center"><p className="font-mono text-text-muted">--</p></div>
+            <div className="h-[220px] sm:h-[260px] flex items-center justify-center"><p className="font-mono text-text-muted">--</p></div>
           )}
         </motion.div>
 
-        <motion.div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.475 }}>
+        <motion.div className="rounded-2xl p-4 sm:p-6 border border-white/5" style={{ background: 'var(--bg-card)' }} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.475 }}>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#EC4899] mb-4">Monthly Site Visits</p>
           {visitsData.length > 0 ? (
-            <div className="h-[260px]">
+            <div className="h-[220px] sm:h-[260px]">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={visitsData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" />
@@ -580,7 +589,7 @@ function DashboardSection() {
         <motion.div className="rounded-2xl p-6 border border-white/[0.06] bg-[#101010]" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}>
           <div className="flex items-center gap-2 mb-5">
             <Globe className="w-4 h-4 text-[#f4e059]" />
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#f4e059]">Top Visitor Countries</p>
+            <p className="text-[0.6875rem] font-bold uppercase tracking-[0.2em] text-[#f4e059]">Top Visitor Countries</p>
           </div>
           <div className="space-y-4">
             {geography?.countries && geography.countries.length > 0 ? (() => {
@@ -608,7 +617,7 @@ function DashboardSection() {
         <motion.div className="rounded-2xl p-6 border border-white/[0.06] bg-[#101010]" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }}>
           <div className="flex items-center gap-2 mb-5">
             <Music className="w-4 h-4 text-[#8B5CF6]" />
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#8B5CF6]">Top DJ Genres</p>
+            <p className="text-[0.6875rem] font-bold uppercase tracking-[0.2em] text-[#8B5CF6]">Top DJ Genres</p>
           </div>
           <div className="space-y-4">
             {topGenres.length > 0 ? (() => {
@@ -719,53 +728,55 @@ function DJsSection() {
 
       {!isLoading && !error && (
         <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
-          <table className="w-full text-left">
-            <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-              <tr>
-                <th className="p-4">Photo</th>
-                <th className="p-4">DJ Name</th>
-                <th className="p-4">City</th>
-                <th className="p-4">Verification</th>
-                <th className="p-4">Ranking</th>
-                <th className="p-4">Streams</th>
-                <th className="p-4">Followers</th>
-                <th className="p-4">Mixes</th>
-                <th className="p-4">Bookings</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {djs.map((dj: any) => (
-                <tr key={dj.id} className="border-b border-white/5 text-sm">
-                  <td className="p-4">
-                    <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center overflow-hidden">
-                      {dj.avatar ? <img src={getMediaUrl(dj.avatar)} alt="" className="w-full h-full object-cover" /> : <Mic className="w-4 h-4 text-text-muted" />}
-                    </div>
-                  </td>
-                  <td className="p-4 font-bold text-text-primary">{dj.stageName}</td>
-                  <td className="p-4 text-text-secondary">{dj.city || '--'}</td>
-                  <td className="p-4"><StatusBadge status={dj.verified ? 'verified' : 'pending'} /></td>
-                  <td className="p-4 font-mono text-text-primary">#{dj.rankingPosition || '--'}</td>
-                  <td className="p-4 font-mono text-text-primary">{(dj.totalStreams || 0).toLocaleString()}</td>
-                  <td className="p-4 font-mono text-text-primary">{(dj.totalFollowers || 0).toLocaleString()}</td>
-                  <td className="p-4 font-mono text-text-primary">{dj.totalMixes || 0}</td>
-                  <td className="p-4 font-mono text-text-primary">{dj.totalBookings || 0}</td>
-                  <td className="p-4"><StatusBadge status={dj.status?.toLowerCase() || 'active'} /></td>
-                  <td className="p-4">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => navigate(`/dj/${dj.id}`)} className="p-2 rounded-lg bg-white/5 text-text-muted hover:bg-white/10" title="View"><Eye className="w-3.5 h-3.5" /></button>
-                      {!dj.verified && (
-                        <button onClick={() => handleVerify(dj.id)} className="p-2 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20" title="Verify"><Check className="w-3.5 h-3.5" /></button>
-                      )}
-                      <button onClick={() => handleSuspend(dj.id)} className="p-2 rounded-lg bg-orange-500/10 text-orange-400 hover:bg-orange-500/20" title="Suspend"><Ban className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => handleDelete(dj.id)} className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20" title="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left min-w-[950px]">
+              <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                <tr>
+                  <th className="p-4">Photo</th>
+                  <th className="p-4">DJ Name</th>
+                  <th className="p-4">City</th>
+                  <th className="p-4">Verification</th>
+                  <th className="p-4">Ranking</th>
+                  <th className="p-4">Streams</th>
+                  <th className="p-4">Followers</th>
+                  <th className="p-4">Mixes</th>
+                  <th className="p-4">Bookings</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {djs.map((dj: any) => (
+                  <tr key={dj.id} className="border-b border-white/5 text-sm">
+                    <td className="p-4">
+                      <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center overflow-hidden">
+                        {dj.avatar ? <img src={getMediaUrl(dj.avatar)} alt="" className="w-full h-full object-cover" /> : <Mic className="w-4 h-4 text-text-muted" />}
+                      </div>
+                    </td>
+                    <td className="p-4 font-bold text-text-primary">{dj.stageName}</td>
+                    <td className="p-4 text-text-secondary">{dj.city || '--'}</td>
+                    <td className="p-4"><StatusBadge status={dj.verified ? 'verified' : 'pending'} /></td>
+                    <td className="p-4 font-mono text-text-primary">#{dj.rankingPosition || '--'}</td>
+                    <td className="p-4 font-mono text-text-primary">{(dj.totalStreams || 0).toLocaleString()}</td>
+                    <td className="p-4 font-mono text-text-primary">{(dj.totalFollowers || 0).toLocaleString()}</td>
+                    <td className="p-4 font-mono text-text-primary">{dj.totalMixes || 0}</td>
+                    <td className="p-4 font-mono text-text-primary">{dj.totalBookings || 0}</td>
+                    <td className="p-4"><StatusBadge status={dj.status?.toLowerCase() || 'active'} /></td>
+                    <td className="p-4">
+                      <div className="flex items-center justify-end gap-1">
+                        <button onClick={() => navigate(`/dj/${dj.id}`)} className="p-2 rounded-lg bg-white/5 text-text-muted hover:bg-white/10" title="View"><Eye className="w-3.5 h-3.5" /></button>
+                        {!dj.verified && (
+                          <button onClick={() => handleVerify(dj.id)} className="p-2 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20" title="Verify"><Check className="w-3.5 h-3.5" /></button>
+                        )}
+                        <button onClick={() => handleSuspend(dj.id)} className="p-2 rounded-lg bg-orange-500/10 text-orange-400 hover:bg-orange-500/20" title="Suspend"><Ban className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => handleDelete(dj.id)} className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20" title="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {djs.length === 0 && <EmptyState message="No DJs found." />}
         </div>
       )}
@@ -871,59 +882,61 @@ function RankingsSection() {
 
       {!isLoading && !error && (
         <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
-          <table className="w-full text-left">
-            <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-              <tr>
-                <th className="p-4">Rank</th>
-                <th className="p-4">DJ Name</th>
-                <th className="p-4">Overall Score</th>
-                <th className="p-4">Digital Score</th>
-                <th className="p-4">Industry Score</th>
-                <th className="p-4">Community Score</th>
-                <th className="p-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rankings.slice(0, 100).map((dj: any, i: number) => (
-                <tr key={dj.id} className="border-b border-white/5 text-sm">
-                  <td className="p-4 font-mono font-bold text-[#f4e059]">#{i + 1}</td>
-                  <td className="p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center overflow-hidden">
-                        {dj.avatar ? <img src={getMediaUrl(dj.avatar)} alt="" className="w-full h-full object-cover" /> : <Mic className="w-4 h-4 text-text-muted" />}
-                      </div>
-                      <span className="font-bold text-text-primary">{dj.stageName}</span>
-                    </div>
-                  </td>
-                  <td className="p-4"><ScoreInput dj={dj} field="rankingScore" /></td>
-                  <td className="p-4"><ScoreInput dj={dj} field="digitalScore" /></td>
-                  <td className="p-4"><ScoreInput dj={dj} field="industryScore" /></td>
-                  <td className="p-4"><ScoreInput dj={dj} field="communityScore" /></td>
-                  <td className="p-4 text-right">
-                    {editingId === dj.id ? (
-                      <div className="flex items-center justify-end gap-1">
-                        <button onClick={() => saveEdit(dj.id)} className="px-2 py-1 text-xs rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20 flex items-center gap-1">
-                          <Check className="w-3 h-3" /> Save
-                        </button>
-                        <button onClick={() => setEditingId(null)} className="px-2 py-1 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1">
-                          <XIcon className="w-3 h-3" /> Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-end gap-1">
-                        <button onClick={() => startEdit(dj)} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1">
-                          <Star className="w-3 h-3" /> Edit
-                        </button>
-                        <button onClick={() => navigate(`/dj/${dj.id}`)} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1 ml-auto">
-                          <Eye className="w-3 h-3" /> View Profile
-                        </button>
-                      </div>
-                    )}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left min-w-[800px]">
+              <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                <tr>
+                  <th className="p-4">Rank</th>
+                  <th className="p-4">DJ Name</th>
+                  <th className="p-4">Overall Score</th>
+                  <th className="p-4">Digital Score</th>
+                  <th className="p-4">Industry Score</th>
+                  <th className="p-4">Community Score</th>
+                  <th className="p-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rankings.slice(0, 100).map((dj: any, i: number) => (
+                  <tr key={dj.id} className="border-b border-white/5 text-sm">
+                    <td className="p-4 font-mono font-bold text-[#f4e059]">#{i + 1}</td>
+                    <td className="p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center overflow-hidden">
+                          {dj.avatar ? <img src={getMediaUrl(dj.avatar)} alt="" className="w-full h-full object-cover" /> : <Mic className="w-4 h-4 text-text-muted" />}
+                        </div>
+                        <span className="font-bold text-text-primary">{dj.stageName}</span>
+                      </div>
+                    </td>
+                    <td className="p-4"><ScoreInput dj={dj} field="rankingScore" /></td>
+                    <td className="p-4"><ScoreInput dj={dj} field="digitalScore" /></td>
+                    <td className="p-4"><ScoreInput dj={dj} field="industryScore" /></td>
+                    <td className="p-4"><ScoreInput dj={dj} field="communityScore" /></td>
+                    <td className="p-4 text-right">
+                      {editingId === dj.id ? (
+                        <div className="flex items-center justify-end gap-1">
+                          <button onClick={() => saveEdit(dj.id)} className="px-2 py-1 text-xs rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20 flex items-center gap-1">
+                            <Check className="w-3.5 h-3.5" /> Save
+                          </button>
+                          <button onClick={() => setEditingId(null)} className="px-2 py-1 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1">
+                            <XIcon className="w-3.5 h-3.5" /> Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-end gap-1">
+                          <button onClick={() => startEdit(dj)} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1">
+                            <Star className="w-3.5 h-3.5" /> Edit
+                          </button>
+                          <button onClick={() => navigate(`/dj/${dj.id}`)} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1 ml-auto">
+                            <Eye className="w-3.5 h-3.5" /> View Profile
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {rankings.length === 0 && <EmptyState message="No rankings found." />}
         </div>
       )}
@@ -961,7 +974,7 @@ function MixesSection() {
   const handleToggleFeature = (id: string, featured: boolean) => {
     toggleFeatureMutation.mutate({ id, featured: !featured }, {
       onSuccess: () => {
-        toast.success(featured ? 'Unfeatured mix' : '⭐ Mix featured!');
+        toast.success(featured ? 'Unfeatured mix' : 'Mix featured!');
         queryClient.invalidateQueries({ queryKey: ['adminMixes'] });
       },
     });
@@ -970,7 +983,7 @@ function MixesSection() {
   const handleToggleVisibility = (id: string, isPublic: boolean) => {
     toggleVisibilityMutation.mutate({ id, isPublic: !isPublic }, {
       onSuccess: () => {
-        toast.success(isPublic ? '🔒 Mix set to Private' : '🌐 Mix published Public');
+        toast.success(isPublic ? 'Mix set to Private' : 'Mix published Public');
         queryClient.invalidateQueries({ queryKey: ['adminMixes'] });
       },
     });
@@ -979,7 +992,7 @@ function MixesSection() {
   const handleToggleHallOfFame = (id: string, current: boolean) => {
     toggleHallOfFameMutation.mutate({ id, value: !current }, {
       onSuccess: () => {
-        toast.success('🏛️ Hall of Fame status updated!');
+        toast.success('Hall of Fame status updated!');
         queryClient.invalidateQueries({ queryKey: ['adminMixes'] });
       },
     });
@@ -1021,10 +1034,10 @@ function MixesSection() {
         <div className="flex gap-1.5 flex-wrap">
           {[
             { id: 'all', label: 'All Mixes' },
-            { id: 'public', label: '🌐 Public' },
-            { id: 'private', label: '🔒 Private' },
-            { id: 'featured', label: '⭐ Featured' },
-            { id: 'hallOfFame', label: '🏛️ Hall of Fame' },
+            { id: 'public', label: 'Public' },
+            { id: 'private', label: 'Private' },
+            { id: 'featured', label: 'Featured' },
+            { id: 'hallOfFame', label: 'Hall of Fame' },
           ].map((f) => (
             <button
               key={f.id}
@@ -1054,8 +1067,8 @@ function MixesSection() {
       {!isLoading && !error && (
         <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
           <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
+            <table className="w-full text-left min-w-[850px]">
+              <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
                 <tr>
                   <th className="p-4">Cover</th>
                   <th className="p-4">Title</th>
@@ -1096,7 +1109,7 @@ function MixesSection() {
                     <td className="p-4 text-text-secondary">
                       <span className="font-semibold text-text-primary">{mix.dj?.stageName || '--'}</span>
                       {mix.dj?.subscriptionTier && mix.dj.subscriptionTier !== 'free' && (
-                        <span className="ml-1.5 px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-[#f4e059]/20 text-[#f4e059]">
+                        <span className="ml-1.5 px-1.5 py-0.5 text-[0.5625rem] font-bold uppercase rounded bg-[#f4e059]/20 text-[#f4e059]">
                           {mix.dj.subscriptionTier}
                         </span>
                       )}
@@ -1128,13 +1141,13 @@ function MixesSection() {
                     <td className="p-4">
                       <div className="flex items-center gap-1 flex-wrap">
                         {mix.featured && (
-                          <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-[#f4e059]/20 text-[#f4e059] border border-[#f4e059]/30">
-                            ⭐ Featured
+                          <span className="px-2 py-0.5 text-[0.625rem] font-bold uppercase rounded-full bg-[#f4e059]/20 text-[#f4e059] border border-[#f4e059]/30">
+                            Featured
                           </span>
                         )}
                         {mix.hallOfFame && (
-                          <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                            🏛️ Hall of Fame
+                          <span className="px-2 py-0.5 text-[0.625rem] font-bold uppercase rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                            Hall of Fame
                           </span>
                         )}
                         {!mix.featured && !mix.hallOfFame && (
@@ -1272,15 +1285,15 @@ function BookingsSection() {
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Booking Value</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Booking Value</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{formatCurrency(totalValue)}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Commission Earned</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Commission Earned</p>
           <p className="font-mono text-2xl font-bold text-[#f4e059] mt-2">{formatCurrency(Math.round(commission))}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Most Booked DJ</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Most Booked DJ</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{mostBooked}</p>
         </div>
       </div>
@@ -1308,58 +1321,60 @@ function BookingsSection() {
 
       {!isLoading && !error && (
         <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
-          <table className="w-full text-left">
-            <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-              <tr>
-                <th className="p-4">Client</th>
-                <th className="p-4">DJ</th>
-                <th className="p-4">Event Type</th>
-                <th className="p-4">Date</th>
-                <th className="p-4">Location</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Amount</th>
-                <th className="p-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((b: any) => (
-                <tr key={b.id} className="border-b border-white/5 text-sm">
-                  <td className="p-4 text-text-primary">{b.client?.email || '--'}</td>
-                  <td className="p-4 text-text-primary">{b.dj?.stageName || '--'}</td>
-                  <td className="p-4 text-text-secondary">{b.eventType}</td>
-                  <td className="p-4 font-mono text-text-secondary">{formatDate(b.eventDate)}</td>
-                  <td className="p-4 text-text-secondary">{b.eventLocation || '--'}</td>
-                  <td className="p-4"><StatusBadge status={b.status} /></td>
-                  <td className="p-4 font-mono text-text-primary">{formatCurrency((b.finalPrice ?? b.budget) || 0)}</td>
-                  <td className="p-4">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => setViewBooking(b)} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1" title="View details"><Eye className="w-3 h-3" /> View</button>
-                      <select
-                        onChange={(e) => handleUpdateStatus(b.id, e.target.value)}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none"
-                      >
-                        <option value="">Update</option>
-                        <option value="PENDING">Pending</option>
-                        <option value="NEGOTIATING">Negotiating</option>
-                        <option value="CONFIRMED">Confirmed</option>
-                        <option value="DEPOSIT_PAID">Deposit Paid</option>
-                        <option value="COMPLETED">Completed</option>
-                        <option value="CANCELLED">Cancelled</option>
-                        <option value="REFUNDED">Refunded</option>
-                      </select>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left min-w-[850px]">
+              <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                <tr>
+                  <th className="p-4">Client</th>
+                  <th className="p-4">DJ</th>
+                  <th className="p-4">Event Type</th>
+                  <th className="p-4">Date</th>
+                  <th className="p-4">Location</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4">Amount</th>
+                  <th className="p-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((b: any) => (
+                  <tr key={b.id} className="border-b border-white/5 text-sm">
+                    <td className="p-4 text-text-primary">{b.client?.email || '--'}</td>
+                    <td className="p-4 text-text-primary">{b.dj?.stageName || '--'}</td>
+                    <td className="p-4 text-text-secondary">{b.eventType}</td>
+                    <td className="p-4 font-mono text-text-secondary">{formatDate(b.eventDate)}</td>
+                    <td className="p-4 text-text-secondary">{b.eventLocation || '--'}</td>
+                    <td className="p-4"><StatusBadge status={b.status} /></td>
+                    <td className="p-4 font-mono text-text-primary">{formatCurrency((b.finalPrice ?? b.budget) || 0)}</td>
+                    <td className="p-4">
+                      <div className="flex items-center justify-end gap-1">
+                        <button onClick={() => setViewBooking(b)} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1" title="View details"><Eye className="w-3 h-3" /> View</button>
+                        <select
+                          onChange={(e) => handleUpdateStatus(b.id, e.target.value)}
+                          className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none"
+                        >
+                          <option value="">Update</option>
+                          <option value="PENDING">Pending</option>
+                          <option value="NEGOTIATING">Negotiating</option>
+                          <option value="CONFIRMED">Confirmed</option>
+                          <option value="DEPOSIT_PAID">Deposit Paid</option>
+                          <option value="COMPLETED">Completed</option>
+                          <option value="CANCELLED">Cancelled</option>
+                          <option value="REFUNDED">Refunded</option>
+                        </select>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {filtered.length === 0 && <EmptyState message="No bookings found." />}
         </div>
       )}
 
       {viewBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setViewBooking(null)}>
-          <div className="w-full max-w-lg rounded-2xl border border-white/10 p-6 space-y-4" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setViewBooking(null)}>
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 p-6 space-y-4" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-text-primary">Booking Details</h3>
               <button onClick={() => setViewBooking(null)} className="p-1 rounded-lg hover:bg-white/5 text-text-muted"><XIcon className="w-4 h-4" /></button>
@@ -1462,6 +1477,8 @@ function UsersSection() {
     <div className="space-y-6">
       <SectionHeader title="User Management" subtitle="Manage platform users and roles" />
 
+      <PlatformRoleFeaturesCard />
+
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
@@ -1481,6 +1498,7 @@ function UsersSection() {
           <option value="all">All Roles</option>
           <option value="user">User</option>
           <option value="dj">DJ</option>
+          <option value="event_organizer">Event Organizer</option>
           <option value="admin">Admin</option>
           <option value="moderator">Moderator</option>
         </select>
@@ -1497,85 +1515,88 @@ function UsersSection() {
 
       {!isLoading && !error && (
         <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
-          <table className="w-full text-left">
-            <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-              <tr>
-                <th className="p-4">Email</th>
-                <th className="p-4">Display Name</th>
-                <th className="p-4">Role</th>
-                <th className="p-4">Joined Date</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((u: any) => (
-                <tr key={u.id} className="border-b border-white/5 text-sm">
-                  <td className="p-4 text-text-primary">{u.email}</td>
-                  <td className="p-4 text-text-primary">{u.djProfile?.stageName || u.username || '--'}</td>
-                  <td className="p-4"><StatusBadge status={u.role || 'user'} /></td>
-                  <td className="p-4 font-mono text-text-secondary">{formatDate(u.createdAt)}</td>
-                  <td className="p-4"><StatusBadge status={u.status?.toLowerCase() || 'active'} /></td>
-                  <td className="p-4">
-                    <div className="flex items-center justify-end gap-1 flex-wrap">
-                      <div className="flex items-center gap-1">
-                        <select
-                          value={roleDrafts[u.id] ?? u.role}
-                          onChange={(e) => setRoleDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
-                          className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none"
-                        >
-                          <option value="USER">User</option>
-                          <option value="DJ">DJ</option>
-                          <option value="ADMIN">Admin</option>
-                          <option value="MODERATOR">Moderator</option>
-                          <option value="FINANCE_ADMIN">Finance Admin</option>
-                          <option value="VERIFICATION_ADMIN">Verification Admin</option>
-                        </select>
-                        {roleDrafts[u.id] && roleDrafts[u.id] !== u.role && (
-                          <button
-                            onClick={() => handleSaveRole(u.id)}
-                            disabled={updateRoleMutation.isPending}
-                            className="px-2 py-1.5 text-xs rounded-lg bg-[#f4e059] text-black font-semibold hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
-                            title="Save role"
-                          >
-                            <Save className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <select
-                          value={statusDrafts[u.id] ?? u.status}
-                          onChange={(e) => setStatusDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
-                          className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none"
-                        >
-                          <option value="ACTIVE">Active</option>
-                          <option value="SUSPENDED">Suspended</option>
-                          <option value="BANNED">Banned</option>
-                        </select>
-                        {statusDrafts[u.id] && statusDrafts[u.id] !== u.status && (
-                          <button
-                            onClick={() => handleSaveStatus(u.id)}
-                            disabled={updateStatusMutation.isPending}
-                            className="px-2 py-1.5 text-xs rounded-lg bg-[#f4e059] text-black font-semibold hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
-                            title="Save status"
-                          >
-                            <Save className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => u.djProfile?.id ? navigate(`/dj/${u.djProfile.id}`) : alert('No DJ profile for this user')}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1"
-                        title="View profile"
-                      >
-                        <Eye className="w-3 h-3" /> View
-                      </button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left min-w-[750px]">
+              <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                <tr>
+                  <th className="p-4">Email</th>
+                  <th className="p-4">Display Name</th>
+                  <th className="p-4">Role</th>
+                  <th className="p-4">Joined Date</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((u: any) => (
+                  <tr key={u.id} className="border-b border-white/5 text-sm">
+                    <td className="p-4 text-text-primary">{u.email}</td>
+                    <td className="p-4 text-text-primary">{u.djProfile?.stageName || u.username || '--'}</td>
+                    <td className="p-4"><StatusBadge status={u.role || 'user'} /></td>
+                    <td className="p-4 font-mono text-text-secondary">{formatDate(u.createdAt)}</td>
+                    <td className="p-4"><StatusBadge status={u.status?.toLowerCase() || 'active'} /></td>
+                    <td className="p-4">
+                      <div className="flex items-center justify-end gap-1 flex-wrap">
+                        <div className="flex items-center gap-1">
+                          <select
+                            value={roleDrafts[u.id] ?? u.role}
+                            onChange={(e) => setRoleDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                            className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none"
+                          >
+                            <option value="USER">User</option>
+                            <option value="DJ">DJ</option>
+                            <option value="EVENT_ORGANIZER">Event Organizer</option>
+                            <option value="ADMIN">Admin</option>
+                            <option value="MODERATOR">Moderator</option>
+                            <option value="FINANCE_ADMIN">Finance Admin</option>
+                            <option value="VERIFICATION_ADMIN">Verification Admin</option>
+                          </select>
+                          {roleDrafts[u.id] && roleDrafts[u.id] !== u.role && (
+                            <button
+                              onClick={() => handleSaveRole(u.id)}
+                              disabled={updateRoleMutation.isPending}
+                              className="px-2 py-1.5 text-xs rounded-lg bg-[#f4e059] text-black font-semibold hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
+                              title="Save role"
+                            >
+                              <Save className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <select
+                            value={statusDrafts[u.id] ?? u.status}
+                            onChange={(e) => setStatusDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                            className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none"
+                          >
+                            <option value="ACTIVE">Active</option>
+                            <option value="SUSPENDED">Suspended</option>
+                            <option value="BANNED">Banned</option>
+                          </select>
+                          {statusDrafts[u.id] && statusDrafts[u.id] !== u.status && (
+                            <button
+                              onClick={() => handleSaveStatus(u.id)}
+                              disabled={updateStatusMutation.isPending}
+                              className="px-2 py-1.5 text-xs rounded-lg bg-[#f4e059] text-black font-semibold hover:opacity-90 disabled:opacity-50 flex items-center gap-1"
+                              title="Save status"
+                            >
+                              <Save className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => u.djProfile?.id ? navigate(`/dj/${u.djProfile.id}`) : alert('No DJ profile for this user')}
+                          className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1"
+                          title="View profile"
+                        >
+                          <Eye className="w-3 h-3" /> View
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {filtered.length === 0 && <EmptyState message="No users found." />}
         </div>
       )}
@@ -1641,19 +1662,19 @@ function EventsSection() {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Published Events</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Published Events</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{(stats.publishedEvents || 0).toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Pending Tickets</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Pending Tickets</p>
           <p className="font-mono text-2xl font-bold text-[#F97316] mt-2">{(stats.pendingTickets || 0).toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Pending Payments</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Pending Payments</p>
           <p className="font-mono text-2xl font-bold text-[#F97316] mt-2">{(stats.pendingPayments || 0).toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Suspended / Flagged</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Suspended / Flagged</p>
           <p className="font-mono text-2xl font-bold text-[#EF4444] mt-2">{(stats.suspendedEvents || 0).toLocaleString()}</p>
         </div>
       </div>
@@ -1695,7 +1716,7 @@ function EventsSection() {
         <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
           <div className="overflow-x-auto">
             <table className="w-full text-left min-w-[900px]">
-              <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
+              <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
                 <tr>
                   <th className="p-4">Title</th>
                   <th className="p-4">DJ / Organizer</th>
@@ -1778,8 +1799,8 @@ function EventMonitorModal({
   const ts = event.ticketStats || {};
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-5xl max-h-[90vh] overflow-hidden rounded-2xl border border-white/10 flex flex-col" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div className="w-full max-w-5xl max-h-[90dvh] overflow-hidden overscroll-contain rounded-2xl border border-white/10 flex flex-col" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
         <div className="p-6 border-b border-white/5 flex items-start justify-between">
           <div>
             <h3 className="font-bold text-text-primary text-lg">{event.title}</h3>
@@ -1831,30 +1852,32 @@ function EventMonitorModal({
               {ticketsLoading && <LoadingCenter />}
               {!ticketsLoading && (
                 <div className="rounded-xl border border-white/5 overflow-hidden">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-                      <tr>
-                        <th className="p-3">Ticket #</th>
-                        <th className="p-3">Buyer</th>
-                        <th className="p-3">Type</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3 text-right">Amount</th>
-                        <th className="p-3">Purchased</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tickets.map((t: any) => (
-                        <tr key={t.id} className="border-b border-white/5">
-                          <td className="p-3 font-mono text-text-primary">{t.ticketNumber || '--'}</td>
-                          <td className="p-3 text-text-primary">{t.buyerName || t.user?.name || '--'}</td>
-                          <td className="p-3 text-text-secondary">{t.ticketType?.name || '--'}</td>
-                          <td className="p-3"><StatusBadge status={t.status} /></td>
-                          <td className="p-3 text-right font-mono text-text-primary">{formatCurrency(Math.round(t.amount || 0))}</td>
-                          <td className="p-3 text-text-secondary">{formatDate(t.createdAt)}</td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm min-w-[650px]">
+                      <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                        <tr>
+                          <th className="p-3">Ticket #</th>
+                          <th className="p-3">Buyer</th>
+                          <th className="p-3">Type</th>
+                          <th className="p-3">Status</th>
+                          <th className="p-3 text-right">Amount</th>
+                          <th className="p-3">Purchased</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {tickets.map((t: any) => (
+                          <tr key={t.id} className="border-b border-white/5">
+                            <td className="p-3 font-mono text-text-primary">{t.ticketNumber || '--'}</td>
+                            <td className="p-3 text-text-primary">{t.buyerName || t.user?.name || '--'}</td>
+                            <td className="p-3 text-text-secondary">{t.ticketType?.name || '--'}</td>
+                            <td className="p-3"><StatusBadge status={t.status} /></td>
+                            <td className="p-3 text-right font-mono text-text-primary">{formatCurrency(Math.round(t.amount || 0))}</td>
+                            <td className="p-3 text-text-secondary">{formatDate(t.createdAt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                   {tickets.length === 0 && <EmptyState message="No tickets found." />}
                 </div>
               )}
@@ -1866,28 +1889,30 @@ function EventMonitorModal({
               {scansLoading && <LoadingCenter />}
               {!scansLoading && (
                 <div className="rounded-xl border border-white/5 overflow-hidden">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-                      <tr>
-                        <th className="p-3">Time</th>
-                        <th className="p-3">Ticket #</th>
-                        <th className="p-3">Scanner</th>
-                        <th className="p-3">Role</th>
-                        <th className="p-3">Result</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {scans.map((s: any) => (
-                        <tr key={s.id} className="border-b border-white/5">
-                          <td className="p-3 text-text-secondary">{formatDateTime(s.createdAt)}</td>
-                          <td className="p-3 font-mono text-text-primary">{s.ticket?.ticketNumber || '--'}</td>
-                          <td className="p-3 text-text-primary">{s.scannedBy?.slice(0, 8) || '--'}</td>
-                          <td className="p-3 text-text-secondary">{s.scannerRole || '--'}</td>
-                          <td className="p-3"><StatusBadge status={s.status} /></td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm min-w-[650px]">
+                      <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                        <tr>
+                          <th className="p-3">Time</th>
+                          <th className="p-3">Ticket #</th>
+                          <th className="p-3">Scanner</th>
+                          <th className="p-3">Role</th>
+                          <th className="p-3">Result</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {scans.map((s: any) => (
+                          <tr key={s.id} className="border-b border-white/5">
+                            <td className="p-3 text-text-secondary">{formatDateTime(s.createdAt)}</td>
+                            <td className="p-3 font-mono text-text-primary">{s.ticket?.ticketNumber || '--'}</td>
+                            <td className="p-3 text-text-primary">{s.scannedBy?.slice(0, 8) || '--'}</td>
+                            <td className="p-3 text-text-secondary">{s.scannerRole || '--'}</td>
+                            <td className="p-3"><StatusBadge status={s.status} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                   {scans.length === 0 && <EmptyState message="No scan logs found." />}
                 </div>
               )}
@@ -1938,19 +1963,19 @@ function BattlesSection() {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Battles</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Battles</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{battles.length.toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Active</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Active</p>
           <p className="font-mono text-2xl font-bold text-[#f4e059] mt-2">{activeCount.toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Entries</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Entries</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{totalEntries.toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Votes</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Votes</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{totalVotes.toLocaleString()}</p>
         </div>
       </div>
@@ -1984,54 +2009,56 @@ function BattlesSection() {
 
       {!isLoading && !error && (
         <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
-          <table className="w-full text-left">
-            <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-              <tr>
-                <th className="p-4">Title</th>
-                <th className="p-4">Theme</th>
-                <th className="p-4">Week</th>
-                <th className="p-4">Entries</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Created</th>
-                <th className="p-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((b: any) => (
-                <tr key={b.id} className="border-b border-white/5 text-sm">
-                  <td className="p-4 font-bold text-text-primary">{b.title}</td>
-                  <td className="p-4 text-text-secondary">{b.theme || '--'}</td>
-                  <td className="p-4 font-mono text-text-secondary">
-                    {formatDate(b.weekStart)} - {formatDate(b.weekEnd)}
-                  </td>
-                  <td className="p-4 font-mono text-text-primary">{b.entries?.length || 0}</td>
-                  <td className="p-4"><StatusBadge status={b.status === 'ACTIVE' ? 'active' : 'inactive'} /></td>
-                  <td className="p-4 font-mono text-text-secondary">{formatDate(b.createdAt)}</td>
-                  <td className="p-4">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => navigate('/battles')} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1" title="View battles page"><Eye className="w-3 h-3" /> View</button>
-                      {b.status === 'ACTIVE' && (
-                        <button
-                          onClick={() => { if (confirm('Close this battle?')) closeBattleMutation.mutate(b.id, { onSuccess: () => queryClient.invalidateQueries({ queryKey: ['adminBattles'] }) }); }}
-                          className="px-3 py-1.5 text-xs rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 flex items-center gap-1"
-                          title="Close battle"
-                        >
-                          <Ban className="w-3 h-3" /> Close
-                        </button>
-                      )}
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left min-w-[750px]">
+              <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                <tr>
+                  <th className="p-4">Title</th>
+                  <th className="p-4">Theme</th>
+                  <th className="p-4">Week</th>
+                  <th className="p-4">Entries</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4">Created</th>
+                  <th className="p-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((b: any) => (
+                  <tr key={b.id} className="border-b border-white/5 text-sm">
+                    <td className="p-4 font-bold text-text-primary">{b.title}</td>
+                    <td className="p-4 text-text-secondary">{b.theme || '--'}</td>
+                    <td className="p-4 font-mono text-text-secondary">
+                      {formatDate(b.weekStart)} - {formatDate(b.weekEnd)}
+                    </td>
+                    <td className="p-4 font-mono text-text-primary">{b.entries?.length || 0}</td>
+                    <td className="p-4"><StatusBadge status={b.status === 'ACTIVE' ? 'active' : 'inactive'} /></td>
+                    <td className="p-4 font-mono text-text-secondary">{formatDate(b.createdAt)}</td>
+                    <td className="p-4">
+                      <div className="flex items-center justify-end gap-1">
+                        <button onClick={() => navigate('/battles')} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10 flex items-center gap-1" title="View battles page"><Eye className="w-3 h-3" /> View</button>
+                        {b.status === 'ACTIVE' && (
+                          <button
+                            onClick={() => { if (confirm('Close this battle?')) closeBattleMutation.mutate(b.id, { onSuccess: () => queryClient.invalidateQueries({ queryKey: ['adminBattles'] }) }); }}
+                            className="px-3 py-1.5 text-xs rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 flex items-center gap-1"
+                            title="Close battle"
+                          >
+                            <Ban className="w-3 h-3" /> Close
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {filtered.length === 0 && <EmptyState message="No battles found." />}
         </div>
       )}
 
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowCreateModal(false)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 p-6 space-y-4" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowCreateModal(false)}>
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 p-6 space-y-4" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-text-primary">Create New Battle</h3>
               <button onClick={() => setShowCreateModal(false)} className="p-1 rounded-lg hover:bg-white/5 text-text-muted"><XIcon className="w-4 h-4" /></button>
@@ -2164,19 +2191,19 @@ function PopupsSection() {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Popups</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Popups</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{list.length.toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Active</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Active</p>
           <p className="font-mono text-2xl font-bold text-[#f4e059] mt-2">{activeCount.toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Live Now</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Live Now</p>
           <p className="font-mono text-2xl font-bold text-green-400 mt-2">{liveCount.toLocaleString()}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Banners</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Banners</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{bannerCount.toLocaleString()}</p>
         </div>
       </div>
@@ -2202,66 +2229,68 @@ function PopupsSection() {
 
       {!isLoading && !error && (
         <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
-          <table className="w-full text-left">
-            <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-              <tr>
-                <th className="p-4">Title</th>
-                <th className="p-4">Type</th>
-                <th className="p-4">Schedule</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Created</th>
-                <th className="p-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((p) => (
-                <tr key={p.id} className="border-b border-white/5 text-sm">
-                  <td className="p-4">
-                    <p className="font-bold text-text-primary">{p.title}</p>
-                    <p className="text-xs text-text-muted line-clamp-1 mt-0.5 max-w-[280px]">{p.message}</p>
-                  </td>
-                  <td className="p-4 text-text-secondary">{POPUP_TYPE_LABELS[p.type] || p.type}</td>
-                  <td className="p-4 font-mono text-text-secondary text-xs">
-                    {p.startsAt || p.endsAt ? (
-                      <>
-                        {p.startsAt ? formatDateTime(p.startsAt) : 'Now'} → {p.endsAt ? formatDateTime(p.endsAt) : 'Always'}
-                      </>
-                    ) : (
-                      'Always on'
-                    )}
-                  </td>
-                  <td className="p-4"><StatusBadge status={p.isActive ? 'active' : 'inactive'} /></td>
-                  <td className="p-4 font-mono text-text-secondary">{formatDate(p.createdAt)}</td>
-                  <td className="p-4">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => openEdit(p)} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10">Edit</button>
-                      <button
-                        onClick={() => handleToggle(p)}
-                        disabled={updateMutation.isPending}
-                        className={`px-3 py-1.5 text-xs rounded-lg flex items-center gap-1 disabled:opacity-50 ${p.isActive ? 'bg-orange-500/10 text-orange-400 hover:bg-orange-500/20' : 'bg-green-500/10 text-green-400 hover:bg-green-500/20'}`}
-                      >
-                        {p.isActive ? 'Deactivate' : 'Activate'}
-                      </button>
-                      <button
-                        onClick={() => handleDelete(p)}
-                        disabled={deleteMutation.isPending}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 flex items-center gap-1 disabled:opacity-50"
-                      >
-                        <Trash2 className="w-3 h-3" /> Delete
-                      </button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left min-w-[750px]">
+              <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                <tr>
+                  <th className="p-4">Title</th>
+                  <th className="p-4">Type</th>
+                  <th className="p-4">Schedule</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4">Created</th>
+                  <th className="p-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {list.map((p) => (
+                  <tr key={p.id} className="border-b border-white/5 text-sm">
+                    <td className="p-4">
+                      <p className="font-bold text-text-primary">{p.title}</p>
+                      <p className="text-xs text-text-muted line-clamp-1 mt-0.5 max-w-[280px]">{p.message}</p>
+                    </td>
+                    <td className="p-4 text-text-secondary">{POPUP_TYPE_LABELS[p.type] || p.type}</td>
+                    <td className="p-4 font-mono text-text-secondary text-xs">
+                      {p.startsAt || p.endsAt ? (
+                        <>
+                          {p.startsAt ? formatDateTime(p.startsAt) : 'Now'} → {p.endsAt ? formatDateTime(p.endsAt) : 'Always'}
+                        </>
+                      ) : (
+                        'Always on'
+                      )}
+                    </td>
+                    <td className="p-4"><StatusBadge status={p.isActive ? 'active' : 'inactive'} /></td>
+                    <td className="p-4 font-mono text-text-secondary">{formatDate(p.createdAt)}</td>
+                    <td className="p-4">
+                      <div className="flex items-center justify-end gap-1">
+                        <button onClick={() => openEdit(p)} className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-muted hover:bg-white/10">Edit</button>
+                        <button
+                          onClick={() => handleToggle(p)}
+                          disabled={updateMutation.isPending}
+                          className={`px-3 py-1.5 text-xs rounded-lg flex items-center gap-1 disabled:opacity-50 ${p.isActive ? 'bg-orange-500/10 text-orange-400 hover:bg-orange-500/20' : 'bg-green-500/10 text-green-400 hover:bg-green-500/20'}`}
+                        >
+                          {p.isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                        <button
+                          onClick={() => handleDelete(p)}
+                          disabled={deleteMutation.isPending}
+                          className="px-3 py-1.5 text-xs rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3 h-3" /> Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {list.length === 0 && <EmptyState message="No popups created yet." />}
         </div>
       )}
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowModal(false)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 p-6 space-y-4 max-h-[90vh] overflow-y-auto" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowModal(false)}>
+          <div className="w-full max-w-md rounded-2xl border border-white/10 p-6 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-text-primary">{editingPopup ? 'Edit Popup' : 'Create New Popup'}</h3>
               <button onClick={() => setShowModal(false)} className="p-1 rounded-lg hover:bg-white/5 text-text-muted"><XIcon className="w-4 h-4" /></button>
@@ -2435,15 +2464,15 @@ function RevenueSection() {
           <div className="p-5 border-b border-white/[0.06] flex items-center justify-between">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Recent Transactions & Invoices</h3>
-              <p className="text-[11px] text-text-muted mt-0.5">Real-time payment settlements</p>
+              <p className="text-[0.6875rem] text-text-muted mt-0.5">Real-time payment settlements</p>
             </div>
             <span className="text-xs font-mono text-text-muted">
               {payments.length} Records
             </span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead className="border-b border-white/[0.06] bg-white/[0.02] text-[10px] uppercase font-bold tracking-wider text-text-muted">
+            <table className="w-full text-left min-w-[900px]">
+              <thead className="border-b border-white/[0.06] bg-white/[0.02] text-[0.625rem] uppercase font-bold tracking-wider text-text-muted">
                 <tr>
                   <th className="p-4">Transaction ID</th>
                   <th className="p-4">Amount</th>
@@ -2569,20 +2598,51 @@ function AnalyticsSection() {
     }));
   }, [analytics]);
 
-  // Devices & Technology data
+  // Devices & Platform data (App, Mobile Web, Desktop Web)
   const deviceData = useMemo(() => {
     const raw = (analytics && !Array.isArray(analytics) && analytics.demographics?.devices) || {
-      mobile: 68,
-      desktop: 26,
-      tablet: 6,
+      app: 0,
+      mobile: 0,
+      web: 0,
     };
-    const total = (raw.mobile || 0) + (raw.desktop || 0) + (raw.tablet || 0) || 100;
+    const appVal = Number(raw.app) || 0;
+    const mobileVal = Number(raw.mobile) || 0;
+    const webVal = Number(raw.web ?? raw.desktop) || 0;
+    const total = appVal + mobileVal + webVal || 1;
+
     return [
-      { name: 'Mobile', value: raw.mobile || 68, percentage: Math.round(((raw.mobile || 68) / total) * 100), icon: Smartphone, color: '#f4e059' },
-      { name: 'Desktop', value: raw.desktop || 26, percentage: Math.round(((raw.desktop || 26) / total) * 100), icon: Laptop, color: '#3B82F6' },
-      { name: 'Tablet', value: raw.tablet || 6, percentage: Math.round(((raw.tablet || 6) / total) * 100), icon: Tablet, color: '#22C55E' },
+      {
+        name: 'Native App',
+        shortName: 'App',
+        value: appVal,
+        percentage: Math.round((appVal / total) * 100),
+        icon: Smartphone,
+        color: '#A855F7',
+      },
+      {
+        name: 'Mobile Web',
+        shortName: 'Mobile',
+        value: mobileVal,
+        percentage: Math.round((mobileVal / total) * 100),
+        icon: Smartphone,
+        color: '#f4e059',
+      },
+      {
+        name: 'Desktop Web',
+        shortName: 'Web',
+        value: webVal,
+        percentage: Math.round((webVal / total) * 100),
+        icon: Laptop,
+        color: '#3B82F6',
+      },
     ];
   }, [analytics]);
+
+  const dominantDevice = useMemo(() => {
+    const sorted = [...deviceData].sort((a, b) => b.value - a.value);
+    if (!sorted[0] || sorted[0].value === 0) return 'Active';
+    return `${sorted[0].shortName} Dominant`;
+  }, [deviceData]);
 
   // Geography: Countries and Cities
   const countries = useMemo(() => {
@@ -2693,9 +2753,19 @@ function AnalyticsSection() {
     return engagement?.topStreamedMixes || [];
   }, [engagement]);
 
+  const [activityPlatformFilter, setActivityPlatformFilter] = useState<'all' | 'app' | 'mobile' | 'web' | 'stream'>('all');
+
   const recentActivity = useMemo(() => {
     return engagement?.recentActivity || [];
   }, [engagement]);
+
+  const filteredRecentActivity = useMemo(() => {
+    if (activityPlatformFilter === 'all') return recentActivity;
+    if (activityPlatformFilter === 'stream') {
+      return recentActivity.filter((act: any) => act.type === 'stream');
+    }
+    return recentActivity.filter((act: any) => act.platform === activityPlatformFilter);
+  }, [recentActivity, activityPlatformFilter]);
 
   const formatRelativeActivityTime = (dateString: string | Date): string => {
     const date = new Date(dateString);
@@ -2729,7 +2799,7 @@ function AnalyticsSection() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-xl font-bold uppercase tracking-tight text-text-primary">Platform Analytics</h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#f4e059]/10 text-[#f4e059] border border-[#f4e059]/30">
+                <span className="px-2 py-0.5 rounded-full text-[0.625rem] font-bold uppercase bg-[#f4e059]/10 text-[#f4e059] border border-[#f4e059]/30">
                   Live Intelligence
                 </span>
               </div>
@@ -2765,7 +2835,7 @@ function AnalyticsSection() {
               {selectedMonth && (
                 <button
                   onClick={() => setSelectedMonth('')}
-                  className="text-[10px] text-text-muted hover:text-[#f4e059] underline pl-1"
+                  className="text-[0.625rem] text-text-muted hover:text-[#f4e059] underline pl-1"
                   title="Clear month filter"
                 >
                   Clear
@@ -2814,11 +2884,14 @@ function AnalyticsSection() {
                 : 'All Recorded Time'}
             </strong>
           </div>
-          <span className="font-mono text-[11px] text-text-muted">
+          <span className="font-mono text-[0.6875rem] text-text-muted">
             {timeline.length} Data Points Analyzed
           </span>
         </div>
       </div>
+
+      {/* Role-Based Onboarding & Activation Analytics */}
+      <AdminOnboardingAndNotificationAnalytics mode="onboarding" />
 
       {/* Summary KPI Metrics (Exact filtered totals) */}
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
@@ -2880,7 +2953,7 @@ function AnalyticsSection() {
         />
       </div>
 
-      {/* 🎯 USER ENGAGEMENT & CONVERSION FUNNEL */}
+      {/*  USER ENGAGEMENT & CONVERSION FUNNEL */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -2889,7 +2962,7 @@ function AnalyticsSection() {
               User Engagement & Behavior Pulse
             </h3>
           </div>
-          <span className="text-[11px] text-text-muted">
+          <span className="text-[0.6875rem] text-text-muted">
             Tracking exact actions, visitor depth & content consumption
           </span>
         </div>
@@ -2905,7 +2978,7 @@ function AnalyticsSection() {
             <p className="font-mono text-2xl font-bold text-white">
               {(funnel?.uniqueVisitors || 0).toLocaleString()}
             </p>
-            <p className="text-[11px] text-text-muted mt-1">
+            <p className="text-[0.6875rem] text-text-muted mt-1">
               Deduplicated people vs {(summary?.totalVisits || 0).toLocaleString()} page hits
             </p>
           </div>
@@ -2920,7 +2993,7 @@ function AnalyticsSection() {
             <p className="font-mono text-2xl font-bold text-[#f4e059]">
               {funnel?.pagesPerVisitor || '1.0'} <span className="text-xs font-normal text-text-muted">pgs</span>
             </p>
-            <p className="text-[11px] text-text-muted mt-1">
+            <p className="text-[0.6875rem] text-text-muted mt-1">
               Average browsing depth per session
             </p>
           </div>
@@ -2935,7 +3008,7 @@ function AnalyticsSection() {
             <p className="font-mono text-2xl font-bold text-[#F97316]">
               {funnel?.streamConversionRate || 0}%
             </p>
-            <p className="text-[11px] text-text-muted mt-1">
+            <p className="text-[0.6875rem] text-text-muted mt-1">
               Visitors who clicked play on a mix
             </p>
           </div>
@@ -2950,14 +3023,14 @@ function AnalyticsSection() {
             <p className="font-mono text-2xl font-bold text-[#22C55E]">
               {(funnel?.totalUsers || 0).toLocaleString()}
             </p>
-            <p className="text-[11px] text-text-muted mt-1">
+            <p className="text-[0.6875rem] text-text-muted mt-1">
               Accounts created in this window
             </p>
           </div>
         </div>
       </div>
 
-      {/* 🧭 TRAFFIC SOURCES & TOP VISITED PAGES */}
+      {/*  TRAFFIC SOURCES & TOP VISITED PAGES */}
       <div className="grid lg:grid-cols-2 gap-6">
         {/* Traffic Sources / Referrers */}
         <motion.div
@@ -2974,7 +3047,7 @@ function AnalyticsSection() {
                   Traffic Sources (Where Visitors Come From)
                 </p>
               </div>
-              <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-[#f4e059]/10 text-[#f4e059] border border-[#f4e059]/20">
+              <span className="text-[0.625rem] uppercase font-bold px-2 py-0.5 rounded-full bg-[#f4e059]/10 text-[#f4e059] border border-[#f4e059]/20">
                 Acquisition
               </span>
             </div>
@@ -3024,7 +3097,7 @@ function AnalyticsSection() {
                 Top Visited Pages & Routes
               </p>
             </div>
-            <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
+            <span className="text-[0.625rem] uppercase font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
               Pageviews
             </span>
           </div>
@@ -3040,15 +3113,15 @@ function AnalyticsSection() {
               >
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-4 text-[11px] font-mono text-text-muted font-bold">#{i + 1}</span>
+                    <span className="w-4 text-[0.6875rem] font-mono text-text-muted font-bold">#{i + 1}</span>
                     <p className="text-white font-semibold truncate">{page.label}</p>
-                    <span className="px-1.5 py-0.5 rounded text-[9px] uppercase font-bold bg-white/[0.05] text-text-muted shrink-0">
+                    <span className="px-1.5 py-0.5 rounded text-[0.5625rem] uppercase font-bold bg-white/[0.05] text-text-muted shrink-0">
                       {page.category}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 font-mono shrink-0">
                     <span className="text-white font-bold">{page.visits} views</span>
-                    <span className="text-text-muted text-[11px]">({page.percentage}%)</span>
+                    <span className="text-text-muted text-[0.6875rem]">({page.percentage}%)</span>
                   </div>
                 </div>
                 <div className="h-1 rounded-full bg-white/[0.04] overflow-hidden">
@@ -3065,7 +3138,7 @@ function AnalyticsSection() {
         </motion.div>
       </div>
 
-      {/* 🎵 TOP STREAMED MIXES & ⚡ LIVE ACTIVITY PULSE */}
+      {/*  TOP STREAMED MIXES &  LIVE ACTIVITY PULSE */}
       <div className="grid lg:grid-cols-2 gap-6">
         {/* Most Streamed Mixes (This Window) */}
         <motion.div
@@ -3081,7 +3154,7 @@ function AnalyticsSection() {
                 Top Streamed Mixes (This Period)
               </p>
             </div>
-            <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20">
+            <span className="text-[0.625rem] uppercase font-bold px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20">
               Audio Activity
             </span>
           </div>
@@ -3116,14 +3189,14 @@ function AnalyticsSection() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-white truncate">{mix.title}</p>
-                      <p className="text-[11px] text-text-muted truncate">
+                      <p className="text-[0.6875rem] text-text-muted truncate">
                         by <span className="text-text-primary">{mix.djName}</span> · <span className="text-[#f4e059]">{mix.genre}</span>
                       </p>
                     </div>
                   </div>
                   <div className="text-right font-mono shrink-0 pl-2">
                     <span className="text-xs font-bold text-white">{mix.periodPlays} plays</span>
-                    <p className="text-[10px] text-text-muted">({mix.totalPlays} total)</p>
+                    <p className="text-[0.625rem] text-text-muted">({mix.totalPlays} total)</p>
                   </div>
                 </div>
               ))
@@ -3150,17 +3223,45 @@ function AnalyticsSection() {
                 Live Visitor Activity Stream
               </p>
             </div>
-            <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="text-[0.625rem] uppercase font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               Live Pulse
             </span>
           </div>
-          <p className="text-xs text-text-muted mb-4">
+          <p className="text-xs text-text-muted mb-3">
             Real-time feed of recent music streams, page navigations, and user interactions
           </p>
 
+          {/* Platform Filter Tabs (All, App, Mobile, Web, Streams) */}
+          <div className="flex flex-wrap items-center gap-1.5 mb-3.5 pb-2 border-b border-white/[0.04]">
+            {[
+              { id: 'all', label: 'All', icon: Activity },
+              { id: 'app', label: 'App', icon: Smartphone, color: 'text-purple-400' },
+              { id: 'mobile', label: 'Mobile', icon: Smartphone, color: 'text-[#f4e059]' },
+              { id: 'web', label: 'Web', icon: Laptop, color: 'text-blue-400' },
+              { id: 'stream', label: 'Streams', icon: Play, color: 'text-orange-400' },
+            ].map((f) => {
+              const Icon = f.icon;
+              const active = activityPlatformFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  onClick={() => setActivityPlatformFilter(f.id as any)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[0.6875rem] font-medium transition-all ${
+                    active
+                      ? 'bg-white/10 text-white border border-white/20 shadow-sm'
+                      : 'text-text-muted hover:text-white hover:bg-white/[0.04] border border-transparent'
+                  }`}
+                >
+                  <Icon className={`w-3 h-3 ${f.color || ''}`} />
+                  <span>{f.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
-            {recentActivity.length > 0 ? (
-              recentActivity.map((act: any) => (
+            {filteredRecentActivity.length > 0 ? (
+              filteredRecentActivity.map((act: any) => (
                 <div
                   key={act.id}
                   className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.04]"
@@ -3168,14 +3269,56 @@ function AnalyticsSection() {
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
                       className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                        act.type === 'stream' ? 'bg-[#F97316]/10 text-[#F97316]' : 'bg-[#3B82F6]/10 text-[#3B82F6]'
+                        act.type === 'stream'
+                          ? 'bg-[#F97316]/10 text-[#F97316]'
+                          : act.platform === 'app'
+                          ? 'bg-purple-500/10 text-purple-400'
+                          : act.platform === 'mobile'
+                          ? 'bg-[#f4e059]/10 text-[#f4e059]'
+                          : 'bg-[#3B82F6]/10 text-[#3B82F6]'
                       }`}
                     >
-                      {act.type === 'stream' ? <Play className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {act.type === 'stream' ? (
+                        <Play className="w-3.5 h-3.5" />
+                      ) : act.platform === 'app' ? (
+                        <Smartphone className="w-3.5 h-3.5" />
+                      ) : act.platform === 'mobile' ? (
+                        <Smartphone className="w-3.5 h-3.5" />
+                      ) : (
+                        <Laptop className="w-3.5 h-3.5" />
+                      )}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-white truncate">{act.title}</p>
-                      <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="text-xs font-medium text-white truncate">{act.title}</p>
+                        {act.platform && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.5625rem] font-bold uppercase tracking-wider ${
+                              act.platform === 'app'
+                                ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
+                                : act.platform === 'mobile'
+                                ? 'bg-[#f4e059]/15 text-[#f4e059] border border-[#f4e059]/30'
+                                : 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                            }`}
+                          >
+                            {act.platform === 'app' ? (
+                              <Smartphone className="w-2.5 h-2.5" />
+                            ) : act.platform === 'mobile' ? (
+                              <Smartphone className="w-2.5 h-2.5" />
+                            ) : (
+                              <Laptop className="w-2.5 h-2.5" />
+                            )}
+                            {act.platform}
+                          </span>
+                        )}
+                        {act.type === 'stream' && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.5625rem] font-bold uppercase tracking-wider bg-orange-500/15 text-orange-300 border border-orange-500/30">
+                            <Play className="w-2 h-2" />
+                            Stream
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[0.6875rem] text-text-muted">
                         <span className="truncate">{act.subtitle}</span>
                         <span>·</span>
                         <span className={act.isRegistered ? 'text-[#f4e059]' : 'text-text-muted'}>
@@ -3184,19 +3327,19 @@ function AnalyticsSection() {
                       </div>
                     </div>
                   </div>
-                  <span className="text-[11px] font-mono text-text-muted shrink-0 pl-2">
+                  <span className="text-[0.6875rem] font-mono text-text-muted shrink-0 pl-2">
                     {formatRelativeActivityTime(act.timestamp)}
                   </span>
                 </div>
               ))
             ) : (
-              <EmptyState message="No live activity recorded in this period." />
+              <EmptyState message="No live activity recorded for this platform filter." />
             )}
           </div>
         </motion.div>
       </div>
 
-      {/* 📊 BAR CHART: Activity & Platform Metrics Breakdown */}
+      {/*  BAR CHART: Activity & Platform Metrics Breakdown */}
       <motion.div
         className="rounded-2xl p-6 border border-white/[0.08] bg-[#101010]"
         initial={{ opacity: 0, y: 16 }}
@@ -3291,7 +3434,7 @@ function AnalyticsSection() {
         )}
       </motion.div>
 
-      {/* 📈 AREA CHARTS: Monthly Revenue & Monthly Site Visits (Retained) */}
+      {/*  AREA CHARTS: Monthly Revenue & Monthly Site Visits (Retained) */}
       <div className="grid lg:grid-cols-2 gap-6">
         <motion.div
           className="rounded-2xl p-6 border border-white/[0.08] bg-[#101010]"
@@ -3370,9 +3513,9 @@ function AnalyticsSection() {
         </motion.div>
       </div>
 
-      {/* 👥 DEMOGRAPHICS: Gender (Circle Chart) & Age (Bar Chart) */}
+      {/*  DEMOGRAPHICS: Gender (Circle Chart) & Age (Bar Chart) */}
       <div className="grid lg:grid-cols-2 gap-6">
-        {/* 🚻 GENDER DISTRIBUTION DONUT CHART */}
+        {/*  GENDER DISTRIBUTION DONUT CHART */}
         <motion.div
           className="rounded-2xl p-6 border border-white/[0.08] bg-[#101010]"
           initial={{ opacity: 0, y: 16 }}
@@ -3384,7 +3527,7 @@ function AnalyticsSection() {
               <Users className="w-4 h-4 text-[#3B82F6]" />
               <p className="text-xs font-semibold uppercase tracking-wider text-[#3B82F6]">Gender Distribution (Circle Chart)</p>
             </div>
-            <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-bold">
+            <span className="text-[0.625rem] uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-bold">
               User Base
             </span>
           </div>
@@ -3414,7 +3557,7 @@ function AnalyticsSection() {
               </ResponsiveContainer>
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                 <span className="text-xl font-bold font-mono text-white">100%</span>
-                <span className="text-[9px] uppercase tracking-wider text-text-muted">Split</span>
+                <span className="text-[0.5625rem] uppercase tracking-wider text-text-muted">Split</span>
               </div>
             </div>
 
@@ -3443,7 +3586,7 @@ function AnalyticsSection() {
           </div>
         </motion.div>
 
-        {/* 🎂 AGE BRACKETS BAR DISTRIBUTION */}
+        {/*  AGE BRACKETS BAR DISTRIBUTION */}
         <motion.div
           className="rounded-2xl p-6 border border-white/[0.08] bg-[#101010]"
           initial={{ opacity: 0, y: 16 }}
@@ -3455,7 +3598,7 @@ function AnalyticsSection() {
               <UserCheck className="w-4 h-4 text-[#f4e059]" />
               <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059]">Age Demographics (Age Chart)</p>
             </div>
-            <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#f4e059]/10 text-[#f4e059] border border-[#f4e059]/20 font-bold">
+            <span className="text-[0.625rem] uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#f4e059]/10 text-[#f4e059] border border-[#f4e059]/20 font-bold">
               Core: 18-34 yrs
             </span>
           </div>
@@ -3466,7 +3609,7 @@ function AnalyticsSection() {
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
                     <span className="w-14 text-text-primary font-semibold font-mono">{a.bracket} yrs</span>
-                    <span className="text-[10px] text-text-muted">({a.count} users)</span>
+                    <span className="text-[0.625rem] text-text-muted">({a.count} users)</span>
                   </div>
                   <span className="font-mono font-bold text-white">{a.percentage}%</span>
                 </div>
@@ -3485,9 +3628,9 @@ function AnalyticsSection() {
         </motion.div>
       </div>
 
-      {/* 📱 DEVICES (Circle Chart) & 🎵 STREAMING PLATFORMS */}
+      {/*  DEVICES (Circle Chart) &  STREAMING PLATFORMS */}
       <div className="grid lg:grid-cols-2 gap-6">
-        {/* Device Breakdown Donut Chart */}
+        {/* Platform & Device Share */}
         <motion.div
           className="rounded-2xl p-6 border border-white/[0.08] bg-[#101010]"
           initial={{ opacity: 0, y: 16 }}
@@ -3497,10 +3640,13 @@ function AnalyticsSection() {
           <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2">
               <Smartphone className="w-4 h-4 text-[#22C55E]" />
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#22C55E]">Technology & Device Share</p>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#22C55E]">Platform & Device Share</p>
+                <p className="text-[0.6875rem] text-text-muted">App vs Mobile Web vs Desktop Web</p>
+              </div>
             </div>
-            <span className="text-[10px] font-bold text-[#22C55E] bg-green-500/10 px-2 py-0.5 rounded-full border border-green-500/20">
-              Mobile Dominant
+            <span className="text-[0.625rem] font-bold text-[#22C55E] bg-green-500/10 px-2 py-0.5 rounded-full border border-green-500/20">
+              {dominantDevice}
             </span>
           </div>
 
@@ -3524,8 +3670,9 @@ function AnalyticsSection() {
                   <Tooltip contentStyle={{ backgroundColor: '#111', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', fontSize: '11px' }} />
                 </PieChart>
               </ResponsiveContainer>
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-lg font-bold font-mono text-white">Devices</span>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
+                <span className="text-sm font-bold font-mono text-white">Platform</span>
+                <span className="text-[0.5625rem] text-text-muted uppercase tracking-wider">Breakdown</span>
               </div>
             </div>
 
@@ -3538,7 +3685,10 @@ function AnalyticsSection() {
                       <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: `${d.color}20` }}>
                         <Icon className="w-3.5 h-3.5" style={{ color: d.color }} />
                       </div>
-                      <span className="text-xs text-white font-medium">{d.name}</span>
+                      <div>
+                        <span className="text-xs text-white font-medium block">{d.name}</span>
+                        <span className="text-[0.625rem] text-text-muted font-mono">{d.value.toLocaleString()} visits</span>
+                      </div>
                     </div>
                     <span className="font-mono text-xs font-bold text-white">{d.percentage}%</span>
                   </div>
@@ -3560,7 +3710,7 @@ function AnalyticsSection() {
               <Play className="w-4 h-4 text-[#f4e059]" />
               <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059]">Streaming Platforms Share</p>
             </div>
-            <span className="text-[10px] font-bold text-[#f4e059] bg-[#f4e059]/10 px-2 py-0.5 rounded-full border border-[#f4e059]/20">
+            <span className="text-[0.625rem] font-bold text-[#f4e059] bg-[#f4e059]/10 px-2 py-0.5 rounded-full border border-[#f4e059]/20">
               Integrations
             </span>
           </div>
@@ -3592,7 +3742,7 @@ function AnalyticsSection() {
         </motion.div>
       </div>
 
-      {/* 🌍 GEOGRAPHY & REGIONS (Geography Chart & Tables) */}
+      {/*  GEOGRAPHY & REGIONS (Geography Chart & Tables) */}
       <div className="grid lg:grid-cols-2 gap-6">
         <motion.div
           className="rounded-2xl p-6 border border-white/[0.08] bg-[#101010]"
@@ -3611,7 +3761,7 @@ function AnalyticsSection() {
                 <div key={c.name || `country-${i}`} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="w-4 text-[11px] font-mono text-text-muted font-bold">#{i + 1}</span>
+                      <span className="w-4 text-[0.6875rem] font-mono text-text-muted font-bold">#{i + 1}</span>
                       <span className="text-text-primary font-medium">{c.name || 'Unknown'}</span>
                     </div>
                     <span className="font-mono text-white font-semibold">{(c.visits || 0).toLocaleString()} visits</span>
@@ -3647,7 +3797,7 @@ function AnalyticsSection() {
                 <div key={c.name || `city-${i}`} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="w-4 text-[11px] font-mono text-text-muted font-bold">#{i + 1}</span>
+                      <span className="w-4 text-[0.6875rem] font-mono text-text-muted font-bold">#{i + 1}</span>
                       <span className="text-text-primary font-medium">{c.name || 'Unknown'}</span>
                     </div>
                     <span className="font-mono text-white font-semibold">{(c.visits || 0).toLocaleString()} visits</span>
@@ -3667,7 +3817,7 @@ function AnalyticsSection() {
         </motion.div>
       </div>
 
-      {/* 🏆 CONTENT & TALENT HIGHLIGHTS (Top DJs & Genres) */}
+      {/*  CONTENT & TALENT HIGHLIGHTS (Top DJs & Genres) */}
       <div className="grid lg:grid-cols-3 gap-6">
         <motion.div
           className="rounded-2xl p-6 border border-white/[0.08] bg-[#101010]"
@@ -3802,7 +3952,7 @@ function PlatformsSection() {
                   <p className="text-sm font-bold text-text-primary">{card.name}</p>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <div className="w-2 h-2 rounded-full" style={{ background: card.status === 'connected' ? '#22C55E' : '#EF4444' }} />
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted">{card.status === 'connected' ? 'Connected' : 'Disconnected'}</span>
+                    <span className="text-[0.625rem] uppercase tracking-wider text-text-muted">{card.status === 'connected' ? 'Connected' : 'Disconnected'}</span>
                   </div>
                 </div>
               </div>
@@ -3829,8 +3979,8 @@ function PlatformsSection() {
         ))}
       </div>
 
-      {/* System Bug Logs & Error Monitor */}
-      <SystemBugLogsWidget />
+      {/* Integrated API Monitoring, Automated Diagnostics & Free Trial Campaign */}
+      <AdminSystemVisibilityPanel />
     </div>
   );
 }
@@ -3994,7 +4144,7 @@ function VerificationSection() {
           { label: 'Rejected', value: stats.rejected, color: '#EF4444' },
         ].map((s) => (
           <div key={s.label} className="rounded-xl border border-white/5 bg-white/[0.03] p-3">
-            <p className="text-[10px] uppercase font-bold text-text-muted tracking-wider">{s.label}</p>
+            <p className="text-[0.625rem] uppercase font-bold text-text-muted tracking-wider">{s.label}</p>
             <p className="text-xl font-black mt-0.5" style={{ color: s.color }}>{s.value}</p>
           </div>
         ))}
@@ -4042,13 +4192,13 @@ function VerificationSection() {
                             {u.status && <StatusBadge status={u.status.toLowerCase()} />}
                             {isDj && <StatusBadge status={verifStatus.toLowerCase()} />}
                             {dj?.verificationBadgeType && dj?.verificationBadgeType !== 'null' && (
-                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-yellow-400/10 text-yellow-400 border border-yellow-400/30">
-                                {dj.verificationBadgeType === 'gold' ? '🥇 Gold' : '⚪ Grey'}
+                              <span className="text-[0.625rem] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-yellow-400/10 text-yellow-400 border border-yellow-400/30">
+                                {dj.verificationBadgeType === 'gold' ? 'Gold' : 'Grey'}
                               </span>
                             )}
                           </div>
                           <p className="text-xs text-text-muted mt-0.5 truncate">{u.email || '--'}</p>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-text-secondary">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[0.6875rem] text-text-secondary">
                             <span className="flex items-center gap-1">
                               <Clock className="w-3 h-3 text-text-muted" />
                               Joined {formatDate(u.createdAt)}
@@ -4110,7 +4260,7 @@ function VerificationSection() {
                       )}
 
                       {isDj && (
-                        <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
+                        <div className="mt-3 flex flex-wrap items-center gap-3 text-[0.6875rem] text-text-muted">
                           <span>Submitted: {formatDate(dj.updatedAt)}</span>
                           {dj.verifiedAt && <span>Verified: {formatDate(dj.verifiedAt)}</span>}
                           {dj.verified && (
@@ -4135,9 +4285,9 @@ function VerificationSection() {
                       {isDj && (dj.verified || verifStatus === 'approved' || verifStatus === 'verified') && (
                         <button
                           onClick={() => openAction(u, 'badge', { badge: dj.verificationBadgeType || 'grey' })}
-                          className="px-3 py-2 bg-yellow-500/10 text-yellow-400 rounded-xl text-xs font-bold hover:bg-yellow-500/20 flex items-center gap-1"
+                          className="px-3 py-2 bg-yellow-500/10 text-yellow-400 rounded-xl text-xs font-bold hover:bg-yellow-500/20 flex items-center gap-1.5"
                         >
-                          🏅 Change Badge
+                          <Award className="w-3.5 h-3.5" /> Change Badge
                         </button>
                       )}
                       {isDj && verifStatus !== 'rejected' && (
@@ -4192,8 +4342,8 @@ function VerificationSection() {
       )}
 
       {selected && action && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setAction(null)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 p-6 space-y-4" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setAction(null)}>
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 p-6 space-y-4" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-text-primary">
                 {action === 'approve' ? 'Approve Verification' : action === 'reject' ? 'Reject Verification' : action === 'badge' ? 'Change Badge Type' : 'Request More Info'}
@@ -4216,7 +4366,7 @@ function VerificationSection() {
                         : 'bg-white/5 border-white/10 text-text-muted hover:bg-white/10'
                     }`}
                   >
-                    ⚪ Grey — Standard Verified
+                    Grey — Standard Verified
                   </button>
                   <button
                     onClick={() => setBadgeType('gold')}
@@ -4226,7 +4376,7 @@ function VerificationSection() {
                         : 'bg-white/5 border-white/10 text-text-muted hover:bg-white/10'
                     }`}
                   >
-                    🥇 Gold — Monetized / VIP
+                    Gold — Monetized / VIP
                   </button>
                 </div>
               </div>
@@ -4289,7 +4439,7 @@ function NotificationsSection() {
     }
     testEmailMutation.mutate(testEmailAddr, {
       onSuccess: () => {
-        toast.success(`✅ Test email sent to ${testEmailAddr}!`);
+        toast.success(`Test email sent to ${testEmailAddr}!`);
       },
       onError: (err: any) => {
         toast.error(getApiErrorMessage(err, 'Failed to send test email'));
@@ -4317,7 +4467,7 @@ function NotificationsSection() {
     uploadMediaMutation.mutate(file, {
       onSuccess: (data) => {
         setUploadedMedia({ url: data.url, type: data.type });
-        toast.success(`${data.type === 'video' ? '🎬 Video' : '🖼️ Image'} uploaded!`);
+        toast.success(`${data.type === 'video' ? 'Video' : 'Image'} uploaded!`);
       },
       onError: (err: any) => {
         toast.error(getApiErrorMessage(err, 'Media upload failed'));
@@ -4369,7 +4519,7 @@ function NotificationsSection() {
           } else if (failed > 0) {
             toast.success(`Email sent to ${sent} user${sent !== 1 ? 's' : ''}. ${failed} failed — check server logs.`);
           } else if (sent > 0) {
-            toast.success(`✅ Email sent to ${sent} user${sent !== 1 ? 's' : ''}!`);
+            toast.success(`Email sent to ${sent} user${sent !== 1 ? 's' : ''}!`);
           } else {
             toast.success('No matching users found for the selected audience.');
           }
@@ -4386,6 +4536,8 @@ function NotificationsSection() {
   return (
     <div className="space-y-6">
       <SectionHeader title="Notification Center" subtitle="Send and manage platform notifications" />
+
+      <AdminOnboardingAndNotificationAnalytics mode="notifications" />
 
       {/* Quick SMTP Test Box */}
       <div className="rounded-2xl p-4 border border-[#f4e059]/20 bg-[#f4e059]/5 flex flex-col md:flex-row items-center justify-between gap-4">
@@ -4440,19 +4592,19 @@ function NotificationsSection() {
               {notifType === 'WhatsApp' && (
                 <div className="mt-2.5 p-3 rounded-xl bg-[#25D366]/10 border border-[#25D366]/30 flex items-center justify-between text-xs text-text-primary">
                   <div className="flex items-center gap-2">
-                    <span className="text-base">💬</span>
+                    <MessageSquare className="w-4 h-4 text-[#25D366] shrink-0" />
                     <div>
                       <p className="font-bold text-[#25D366]">Official WhatsApp Line (+232 72 011 156)</p>
-                      <p className="text-[11px] text-text-muted">Sends via official Deck Salone WhatsApp number or generates 1-click WhatsApp web links.</p>
+                      <p className="text-[0.6875rem] text-text-muted">Sends via official Deck Salone WhatsApp number or generates 1-click WhatsApp web links.</p>
                     </div>
                   </div>
                   <a
                     href={`https://wa.me/23272011156?text=${encodeURIComponent(title ? `${title}\n\n${message}` : 'Hello from Deck Salone Admin')}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-2.5 py-1 bg-[#25D366] text-black font-bold rounded-lg text-[11px] hover:brightness-110 flex items-center gap-1 shrink-0"
+                    className="px-2.5 py-1 bg-[#25D366] text-black font-bold rounded-lg text-[0.6875rem] hover:brightness-110 flex items-center gap-1 shrink-0"
                   >
-                    Test Line ➔
+                    Test Line 
                   </a>
                 </div>
               )}
@@ -4494,7 +4646,7 @@ function NotificationsSection() {
                     <Upload className="w-4 h-4 text-text-muted" />
                   </div>
                   <p className="text-xs text-text-primary font-medium">Drop image or video here</p>
-                  <p className="text-[10px] text-text-muted">JPG, PNG, WebP, GIF, MP4, WebM, MOV — max 50 MB</p>
+                  <p className="text-[0.625rem] text-text-muted">JPG, PNG, WebP, GIF, MP4, WebM, MOV — max 50 MB</p>
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -4518,7 +4670,7 @@ function NotificationsSection() {
                     </div>
                   )}
                   {uploadedMedia && (
-                    <div className="absolute top-2 left-2 bg-green-500/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <div className="absolute top-2 left-2 bg-green-500/90 text-white text-[0.625rem] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" /> Uploaded
                     </div>
                   )}
@@ -4583,7 +4735,7 @@ function NotificationsSection() {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-bold text-text-primary">{n.title}</p>
                       <p className="text-xs text-text-muted mt-0.5">{n.message}</p>
-                      <p className="text-[10px] text-text-muted mt-1 flex items-center gap-1">
+                      <p className="text-[0.625rem] text-text-muted mt-1 flex items-center gap-1">
                         <Clock className="w-3 h-3" /> {formatDate(n.createdAt)}
                       </p>
                     </div>
@@ -4618,7 +4770,7 @@ function SubscriptionsSection() {
       {
         onSuccess: () => {
           setReviewNotes({ ...reviewNotes, [id]: '' });
-          toast.success('✓ Subscription activated! DJ has been notified.');
+          toast.success(' Subscription activated! DJ has been notified.');
         },
         onError: (err: any) => toast.error(getApiErrorMessage(err, 'Failed to approve request')),
       }
@@ -4631,7 +4783,7 @@ function SubscriptionsSection() {
       {
         onSuccess: () => {
           setReviewNotes({ ...reviewNotes, [id]: '' });
-          toast.success('✓ Request rejected. DJ has been notified.');
+          toast.success(' Request rejected. DJ has been notified.');
         },
         onError: (err: any) => toast.error(getApiErrorMessage(err, 'Failed to reject request')),
       }
@@ -4666,23 +4818,23 @@ function SubscriptionsSection() {
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Revenue</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Revenue</p>
           <p className="font-mono text-2xl font-bold text-[#f4e059] mt-2">{formatCurrency(subs?.totalRevenue)}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Monthly Revenue</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Monthly Revenue</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{formatCurrency(subs?.mrr)}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Pro DJs</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Pro DJs</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{subs?.plans?.[1]?.users || 0}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Pro+ DJs</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Pro+ DJs</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{subs?.plans?.[2]?.users || 0}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Pending Proofs</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Pending Proofs</p>
           <p className="font-mono text-2xl font-bold text-[#F97316] mt-2">{pendingCount}</p>
         </div>
       </div>
@@ -4717,7 +4869,9 @@ function SubscriptionsSection() {
       <div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }}>
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059]">📱 Orange Money Subscription Requests</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] flex items-center gap-1.5">
+              <Smartphone className="w-3.5 h-3.5 text-[#f4e059]" /> Orange Money Subscription Requests
+            </p>
             <p className="text-sm text-text-muted mt-1">Review payment proofs sent by DJs and activate their subscriptions.</p>
           </div>
           <div className="flex gap-2 flex-wrap">
@@ -4758,11 +4912,11 @@ function SubscriptionsSection() {
                         status={request.status === 'pending' ? 'pending' : request.status === 'approved' ? 'verified' : 'rejected'}
                       />
                       {request.dj ? (
-                        <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <span className="text-[0.625rem] uppercase font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
                           DJ
                         </span>
                       ) : (
-                        <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                        <span className="text-[0.625rem] uppercase font-bold px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
                           FAN
                         </span>
                       )}
@@ -4777,8 +4931,8 @@ function SubscriptionsSection() {
                       <span>Payment: {request.paymentMethod} {request.paymentNumber}</span>
                       <span>Date: <span className="font-mono">{formatDate(request.createdAt)}</span></span>
                     </div>
-                    {request.note && <p className="text-xs text-orange mt-2">💬 DJ Note: {request.note}</p>}
-                    {request.adminNote && <p className="text-xs text-gold mt-2">📝 Admin Note: {request.adminNote}</p>}
+                    {request.note && <p className="text-xs text-orange mt-2">DJ Note: {request.note}</p>}
+                    {request.adminNote && <p className="text-xs text-gold mt-2">Admin Note: {request.adminNote}</p>}
                   </div>
 
                   <div className="flex flex-col gap-2">
@@ -4846,28 +5000,30 @@ function SecurityLogsSection() {
       <SectionHeader title="Security Logs" subtitle="Audit trail of platform events and actions" />
 
       <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
-        <table className="w-full text-left">
-          <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-            <tr>
-              <th className="p-4">Event</th>
-              <th className="p-4">User</th>
-              <th className="p-4">Details</th>
-              <th className="p-4">Severity</th>
-              <th className="p-4">Date</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(logs || []).map((log: any) => (
-              <tr key={log.id} className="border-b border-white/5 text-sm">
-                <td className="p-4 text-text-primary">{log.event}</td>
-                <td className="p-4 text-text-secondary">{log.user}</td>
-                <td className="p-4 text-text-secondary">{log.details}</td>
-                <td className="p-4"><StatusBadge status={log.severity} /></td>
-                <td className="p-4 font-mono text-text-secondary">{formatDate(log.createdAt)}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left min-w-[700px]">
+            <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+              <tr>
+                <th className="p-4">Event</th>
+                <th className="p-4">User</th>
+                <th className="p-4">Details</th>
+                <th className="p-4">Severity</th>
+                <th className="p-4">Date</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {(logs || []).map((log: any) => (
+                <tr key={log.id} className="border-b border-white/5 text-sm">
+                  <td className="p-4 text-text-primary">{log.event}</td>
+                  <td className="p-4 text-text-secondary">{log.user}</td>
+                  <td className="p-4 text-text-secondary">{log.details}</td>
+                  <td className="p-4"><StatusBadge status={log.severity} /></td>
+                  <td className="p-4 font-mono text-text-secondary">{formatDate(log.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {(logs || []).length === 0 && <EmptyState message="No security logs found." />}
       </div>
     </div>
@@ -5033,7 +5189,7 @@ function AdsManagerSection() {
           </div>
           <div>
             <p className="text-xs font-extrabold uppercase tracking-widest text-[#f4e059]">Home Ad Board</p>
-            <p className="text-[11px] text-text-muted">Live carousel on the homepage — auto-rotates every 5 seconds</p>
+            <p className="text-[0.6875rem] text-text-muted">Live carousel on the homepage — auto-rotates every 5 seconds</p>
           </div>
         </div>
 
@@ -5046,15 +5202,15 @@ function AdsManagerSection() {
           ].map((item) => (
             <div key={item.label} className="rounded-xl p-4 border border-white/5 bg-white/3 text-center">
               <p className="font-mono text-2xl font-black" style={{ color: item.color }}>{item.value}</p>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted mt-1">{item.label}</p>
-              <p className="text-[9px] text-text-muted/70 mt-0.5">{item.note}</p>
+              <p className="text-[0.625rem] font-bold uppercase tracking-wider text-text-muted mt-1">{item.label}</p>
+              <p className="text-[0.5625rem] text-text-muted/70 mt-0.5">{item.note}</p>
             </div>
           ))}
         </div>
 
         <div className="rounded-xl bg-[#f4e059]/5 border border-[#f4e059]/15 p-3 flex items-start gap-2">
-          <span className="text-[#f4e059] text-xs mt-0.5">ℹ</span>
-          <p className="text-[11px] text-text-muted leading-relaxed">
+          <Info className="w-3.5 h-3.5 text-[#f4e059] shrink-0 mt-0.5" />
+          <p className="text-[0.6875rem] text-text-muted leading-relaxed">
             <strong className="text-text-primary">Paid ad campaigns</strong> with <strong className="text-[#f4e059]">Active</strong> status appear first in the carousel (highest budget → first). Top events, DJs, and mixes fill remaining slots automatically. To remove something from the board, set its campaign status to <strong>Paused</strong> or <strong>Completed</strong>.
           </p>
         </div>
@@ -5073,19 +5229,19 @@ function AdsManagerSection() {
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-              <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Budget</p>
+              <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Budget</p>
               <p className="font-mono text-2xl font-bold text-text-primary mt-2">{formatCurrency(totalBudget)}</p>
             </div>
             <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-              <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Spent</p>
+              <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Spent</p>
               <p className="font-mono text-2xl font-bold text-[#f4e059] mt-2">{formatCurrency(totalSpent)}</p>
             </div>
             <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-              <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Active Campaigns</p>
+              <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Active Campaigns</p>
               <p className="font-mono text-2xl font-bold text-green-400 mt-2">{campaigns.filter((c: any) => c.status === 'active').length}</p>
             </div>
             <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-              <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Pending Approval</p>
+              <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Pending Approval</p>
               <p className="font-mono text-2xl font-bold text-orange-400 mt-2">{campaigns.filter((c: any) => c.status === 'pending_payment').length}</p>
             </div>
           </div>
@@ -5093,7 +5249,7 @@ function AdsManagerSection() {
           <div className="rounded-2xl border border-white/5 overflow-hidden" style={{ background: 'var(--bg-card)' }}>
             <div className="overflow-x-auto">
               <table className="w-full text-left min-w-[850px]">
-                <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
+                <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
                   <tr>
                     <th className="p-4">Campaign</th>
                     <th className="p-4">Advertiser</th>
@@ -5121,7 +5277,7 @@ function AdsManagerSection() {
                           <div>
                             <p className="font-bold text-text-primary">{c.name}</p>
                             {c.ctaUrl && (
-                              <a href={c.ctaUrl} target="_blank" rel="noreferrer" className="text-[10px] text-gold hover:underline flex items-center gap-0.5">
+                              <a href={c.ctaUrl} target="_blank" rel="noreferrer" className="text-[0.625rem] text-gold hover:underline flex items-center gap-0.5">
                                 CTA <ExternalLink className="w-3 h-3" />
                               </a>
                             )}
@@ -5177,12 +5333,12 @@ function AdsManagerSection() {
       )}
 
       {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => { setIsCreateOpen(false); resetForm(); }}>
-          <div className="w-full max-w-lg rounded-2xl border border-white/10 p-6 space-y-5 max-h-[90vh] overflow-y-auto overscroll-contain" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => { setIsCreateOpen(false); resetForm(); }}>
+          <div className="w-full max-w-lg rounded-2xl border border-white/10 p-6 space-y-5 max-h-[90dvh] overflow-y-auto overscroll-contain" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-text-primary">Create Ad Campaign</h3>
-                <p className="text-[11px] text-text-muted mt-0.5">Appears on the Home Board carousel</p>
+                <p className="text-[0.6875rem] text-text-muted mt-0.5">Appears on the Home Board carousel</p>
               </div>
               <button onClick={() => { setIsCreateOpen(false); resetForm(); }} className="p-1.5 rounded-lg hover:bg-white/5 text-text-muted"><XIcon className="w-4 h-4" /></button>
             </div>
@@ -5218,11 +5374,11 @@ function AdsManagerSection() {
                 <label className="block text-xs font-semibold text-text-muted mb-2">Ad Image</label>
                 {/* Toggle */}
                 <div className="flex gap-2 mb-3">
-                  <button type="button" onClick={() => setImageMode('upload')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${ imageMode === 'upload' ? 'border-[#f4e059]/60 bg-[#f4e059]/10 text-[#f4e059]' : 'border-white/5 bg-white/5 text-text-muted hover:bg-white/10' }`}>
-                    📁 Upload File
+                  <button type="button" onClick={() => setImageMode('upload')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${ imageMode === 'upload' ? 'border-[#f4e059]/60 bg-[#f4e059]/10 text-[#f4e059]' : 'border-white/5 bg-white/5 text-text-muted hover:bg-white/10' }`}>
+                    <Upload className="w-3.5 h-3.5" /> Upload File
                   </button>
-                  <button type="button" onClick={() => setImageMode('url')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${ imageMode === 'url' ? 'border-[#f4e059]/60 bg-[#f4e059]/10 text-[#f4e059]' : 'border-white/5 bg-white/5 text-text-muted hover:bg-white/10' }`}>
-                    🔗 Image URL
+                  <button type="button" onClick={() => setImageMode('url')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 ${ imageMode === 'url' ? 'border-[#f4e059]/60 bg-[#f4e059]/10 text-[#f4e059]' : 'border-white/5 bg-white/5 text-text-muted hover:bg-white/10' }`}>
+                    <LinkIcon className="w-3.5 h-3.5" /> Image URL
                   </button>
                 </div>
 
@@ -5233,9 +5389,9 @@ function AdsManagerSection() {
                         <img src={imagePreview} alt="preview" className="h-full w-full object-cover rounded-xl" />
                       ) : (
                         <div className="text-center">
-                          <p className="text-[#f4e059] text-xl mb-1">📸</p>
+                          <Camera className="w-6 h-6 text-[#f4e059] mx-auto mb-1" />
                           <p className="text-xs text-text-muted">Click to upload image</p>
-                          <p className="text-[10px] text-text-muted/60 mt-0.5">JPG, PNG, WEBP — max 5 MB</p>
+                          <p className="text-[0.625rem] text-text-muted/60 mt-0.5">JPG, PNG, WEBP — max 5 MB</p>
                         </div>
                       )}
                     </div>
@@ -5274,7 +5430,7 @@ function AdsManagerSection() {
               {/* CTA Button Preview */}
               {(form.name || form.ctaUrl) && (
                 <div className="rounded-xl border border-[#f4e059]/20 bg-[#f4e059]/5 p-4">
-                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#f4e059] mb-2">📺 Homepage Preview</p>
+                  <p className="text-[0.625rem] font-extrabold uppercase tracking-widest text-[#f4e059] mb-2">Homepage Preview</p>
                   <div className="flex items-center gap-3">
                     {(imagePreview) ? (
                       <img src={imagePreview} alt="" className="w-14 h-14 rounded-xl object-cover flex-shrink-0 border border-white/10" onError={() => {}} />
@@ -5284,9 +5440,9 @@ function AdsManagerSection() {
                       </div>
                     )}
                     <div className="flex-1 min-w-0">
-                      <span className="text-[9px] font-extrabold uppercase tracking-widest text-[#f4e059]">PAID AD</span>
+                      <span className="text-[0.5625rem] font-extrabold uppercase tracking-widest text-[#f4e059]">PAID AD</span>
                       <p className="text-sm font-black text-white leading-tight truncate mt-0.5">{form.name || 'Campaign Title'}</p>
-                      {form.description && <p className="text-[11px] text-white/60 mt-0.5 truncate">{form.description}</p>}
+                      {form.description && <p className="text-[0.6875rem] text-white/60 mt-0.5 truncate">{form.description}</p>}
                       {form.ctaUrl && (
                         <div className="mt-2">
                           <a
@@ -5294,7 +5450,7 @@ function AdsManagerSection() {
                             target="_blank"
                             rel="noreferrer"
                             onClick={(e) => e.preventDefault()}
-                            className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-[#f4e059] text-black text-[11px] font-extrabold uppercase tracking-wider hover:bg-[#f4e059]/90 transition-all shadow-[0_0_12px_rgba(244, 224, 89,0.35)]"
+                            className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-[#f4e059] text-black text-[0.6875rem] font-extrabold uppercase tracking-wider hover:bg-[#f4e059]/90 transition-all shadow-[0_0_12px_rgba(244, 224, 89,0.35)]"
                           >
                             Learn More <ExternalLink className="w-3 h-3" />
                           </a>
@@ -5375,12 +5531,12 @@ function AdsManagerSection() {
 
       {/* ─── Edit Campaign Modal ─── */}
       {editingCampaign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setEditingCampaign(null)}>
-          <div className="w-full max-w-lg rounded-2xl border border-white/10 p-6 space-y-5 max-h-[90vh] overflow-y-auto overscroll-contain" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setEditingCampaign(null)}>
+          <div className="w-full max-w-lg rounded-2xl border border-white/10 p-6 space-y-5 max-h-[90dvh] overflow-y-auto overscroll-contain" style={{ background: 'var(--bg-modal)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-text-primary">Edit Campaign</h3>
-                <p className="text-[11px] text-text-muted mt-0.5 truncate max-w-xs">{editingCampaign.name}</p>
+                <p className="text-[0.6875rem] text-text-muted mt-0.5 truncate max-w-xs">{editingCampaign.name}</p>
               </div>
               <button onClick={() => setEditingCampaign(null)} className="p-1.5 rounded-lg hover:bg-white/5 text-text-muted"><XIcon className="w-4 h-4" /></button>
             </div>
@@ -5410,10 +5566,10 @@ function AdsManagerSection() {
                 />
                 <div className="mt-2 flex items-center gap-2">
                   <label className="flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-lg border border-white/5 bg-white/5 hover:bg-white/10 text-xs text-text-muted">
-                    📁 Upload instead
+                    <Upload className="w-3.5 h-3.5" /> Upload instead
                     <input type="file" accept="image/*" className="hidden" onChange={handleEditImageFile} />
                   </label>
-                  {editImagePreview && <span className="text-[10px] text-green-400">✓ Image set</span>}
+                  {editImagePreview && <span className="text-[0.625rem] text-green-400"> Image set</span>}
                 </div>
                 {editImagePreview && (
                   <div className="mt-2 rounded-xl overflow-hidden h-24 border border-white/10">
@@ -5431,7 +5587,7 @@ function AdsManagerSection() {
               {/* Live preview */}
               {(editForm.name || editForm.ctaUrl) && (
                 <div className="rounded-xl border border-[#f4e059]/20 bg-[#f4e059]/5 p-4">
-                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#f4e059] mb-2">📺 Homepage Preview</p>
+                  <p className="text-[0.625rem] font-extrabold uppercase tracking-widest text-[#f4e059] mb-2">Homepage Preview</p>
                   <div className="flex items-center gap-3">
                     {editImagePreview ? (
                       <img src={editImagePreview} alt="" className="w-14 h-14 rounded-xl object-cover flex-shrink-0 border border-white/10" onError={() => {}} />
@@ -5441,12 +5597,12 @@ function AdsManagerSection() {
                       </div>
                     )}
                     <div className="flex-1 min-w-0">
-                      <span className="text-[9px] font-extrabold uppercase tracking-widest text-[#f4e059]">PAID AD</span>
+                      <span className="text-[0.5625rem] font-extrabold uppercase tracking-widest text-[#f4e059]">PAID AD</span>
                       <p className="text-sm font-black text-white leading-tight truncate mt-0.5">{editForm.name || 'Campaign Title'}</p>
-                      {editForm.description && <p className="text-[11px] text-white/60 mt-0.5 truncate">{editForm.description}</p>}
+                      {editForm.description && <p className="text-[0.6875rem] text-white/60 mt-0.5 truncate">{editForm.description}</p>}
                       {editForm.ctaUrl && (
                         <div className="mt-2">
-                          <span className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-[#f4e059] text-black text-[11px] font-extrabold uppercase tracking-wider shadow-[0_0_12px_rgba(244, 224, 89,0.35)]">
+                          <span className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-[#f4e059] text-black text-[0.6875rem] font-extrabold uppercase tracking-wider shadow-[0_0_12px_rgba(244, 224, 89,0.35)]">
                             Learn More <ExternalLink className="w-3 h-3" />
                           </span>
                         </div>
@@ -5525,6 +5681,8 @@ function RolesSection() {
     <div className="space-y-8">
       <SectionHeader title="Roles & Permissions" subtitle="Manage staff roles and user access levels" />
 
+      <PlatformRoleFeaturesCard />
+
       <div className="grid gap-6">
         <div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }}>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] mb-4">Staff Members</p>
@@ -5539,19 +5697,60 @@ function RolesSection() {
 
           {!isLoading && !error && (
             <div className="rounded-xl border border-white/5 overflow-hidden">
-              <table className="w-full text-left">
-                <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-                  <tr><th className="p-4">Email</th><th className="p-4">Role</th><th className="p-4">Joined</th><th className="p-4 text-right">Actions</th></tr>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left min-w-[650px]">
+                  <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                    <tr><th className="p-4">Email</th><th className="p-4">Role</th><th className="p-4">Joined</th><th className="p-4 text-right">Actions</th></tr>
+                  </thead>
+                  <tbody>
+                    {staff.map((s: any) => (
+                      <tr key={s.id} className="border-b border-white/5 text-sm">
+                        <td className="p-4 text-text-primary">{s.email}</td>
+                        <td className="p-4"><StatusBadge status={s.role || 'user'} /></td>
+                        <td className="p-4 font-mono text-text-secondary">{formatDate(s.createdAt)}</td>
+                        <td className="p-4">
+                          <select
+                            onChange={(e) => handleChangeRole(s.id, e.target.value)}
+                            className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none ml-auto block"
+                          >
+                            <option value="">Change Role</option>
+                            <option value="USER">User</option>
+                            <option value="DJ">DJ</option>
+                            <option value="EVENT_ORGANIZER">Event Organizer</option>
+                            <option value="ADMIN">Admin</option>
+                            <option value="MODERATOR">Moderator</option>
+                            <option value="FINANCE_ADMIN">Finance Admin</option>
+                            <option value="VERIFICATION_ADMIN">Verification Admin</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {staff.length === 0 && <EmptyState message="No staff found." />}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }}>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] mb-4">All Users</p>
+          <div className="rounded-xl border border-white/5 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left min-w-[700px]">
+                <thead className="border-b border-white/5 text-[0.625rem] uppercase text-text-muted">
+                  <tr><th className="p-4">Email</th><th className="p-4">Username</th><th className="p-4">Role</th><th className="p-4">Joined</th><th className="p-4 text-right">Actions</th></tr>
                 </thead>
                 <tbody>
-                  {staff.map((s: any) => (
-                    <tr key={s.id} className="border-b border-white/5 text-sm">
-                      <td className="p-4 text-text-primary">{s.email}</td>
-                      <td className="p-4"><StatusBadge status={s.role || 'user'} /></td>
-                      <td className="p-4 font-mono text-text-secondary">{formatDate(s.createdAt)}</td>
+                  {users.map((u: any) => (
+                    <tr key={u.id} className="border-b border-white/5 text-sm">
+                      <td className="p-4 text-text-primary">{u.email}</td>
+                      <td className="p-4 text-text-primary">{u.username || '--'}</td>
+                      <td className="p-4"><StatusBadge status={u.role || 'user'} /></td>
+                      <td className="p-4 font-mono text-text-secondary">{formatDate(u.createdAt)}</td>
                       <td className="p-4">
                         <select
-                          onChange={(e) => handleChangeRole(s.id, e.target.value)}
+                          onChange={(e) => handleChangeRole(u.id, e.target.value)}
                           className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none ml-auto block"
                         >
                           <option value="">Change Role</option>
@@ -5567,43 +5766,7 @@ function RolesSection() {
                   ))}
                 </tbody>
               </table>
-              {staff.length === 0 && <EmptyState message="No staff found." />}
             </div>
-          )}
-        </div>
-
-        <div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] mb-4">All Users</p>
-          <div className="rounded-xl border border-white/5 overflow-hidden">
-            <table className="w-full text-left">
-              <thead className="border-b border-white/5 text-[10px] uppercase text-text-muted">
-                <tr><th className="p-4">Email</th><th className="p-4">Username</th><th className="p-4">Role</th><th className="p-4">Joined</th><th className="p-4 text-right">Actions</th></tr>
-              </thead>
-              <tbody>
-                {users.map((u: any) => (
-                  <tr key={u.id} className="border-b border-white/5 text-sm">
-                    <td className="p-4 text-text-primary">{u.email}</td>
-                    <td className="p-4 text-text-primary">{u.username || '--'}</td>
-                    <td className="p-4"><StatusBadge status={u.role || 'user'} /></td>
-                    <td className="p-4 font-mono text-text-secondary">{formatDate(u.createdAt)}</td>
-                    <td className="p-4">
-                      <select
-                        onChange={(e) => handleChangeRole(u.id, e.target.value)}
-                        className="px-3 py-1.5 text-xs rounded-lg bg-white/5 text-text-primary border border-white/5 focus:outline-none ml-auto block"
-                      >
-                        <option value="">Change Role</option>
-                        <option value="USER">User</option>
-                        <option value="DJ">DJ</option>
-                        <option value="ADMIN">Admin</option>
-                        <option value="MODERATOR">Moderator</option>
-                        <option value="FINANCE_ADMIN">Finance Admin</option>
-                        <option value="VERIFICATION_ADMIN">Verification Admin</option>
-                      </select>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
             {users.length === 0 && <EmptyState message="No users found." />}
           </div>
         </div>
@@ -5682,7 +5845,7 @@ function SubscriptionPaymentSettings() {
             onChange={(e) => { setPaymentNumber(e.target.value); setDirty(true); }}
             className="w-full px-3 py-2 bg-white/5 border border-white/5 rounded-lg text-sm text-text-primary focus:outline-none focus:border-[#f4e059]/50"
           />
-          <p className="text-[10px] text-text-muted mt-1">Manual payment number shown to DJs subscribing to Pro / Pro+.</p>
+          <p className="text-[0.625rem] text-text-muted mt-1">Manual payment number shown to DJs subscribing to Pro / Pro+.</p>
         </div>
         <div>
           <label className="block text-xs text-text-muted mb-1">WhatsApp Number</label>
@@ -5692,7 +5855,7 @@ function SubscriptionPaymentSettings() {
             onChange={(e) => { setWhatsappNumber(e.target.value); setDirty(true); }}
             className="w-full px-3 py-2 bg-white/5 border border-white/5 rounded-lg text-sm text-text-primary focus:outline-none focus:border-[#f4e059]/50"
           />
-          <p className="text-[10px] text-text-muted mt-1">Used for the &ldquo;Confirm via WhatsApp&rdquo; link.</p>
+          <p className="text-[0.625rem] text-text-muted mt-1">Used for the &ldquo;Confirm via WhatsApp&rdquo; link.</p>
         </div>
         <div>
           <label className="block text-xs text-text-muted mb-1">Currency</label>
@@ -5758,6 +5921,155 @@ function SubscriptionPaymentSettings() {
   );
 }
 
+function PlatformRoleFeaturesCard() {
+  const { data: platformConfig, isLoading } = useAdminPlatformConfig();
+  const updatePlatformConfig = useUpdatePlatformConfig();
+
+  const organizerEnabled = Boolean(platformConfig?.eventOrganizerEnabled);
+  const phoneOtpEnabled = platformConfig?.phoneOtpSignupEnabled !== false;
+  const totalOrganizers = platformConfig?.totalOrganizers ?? 0;
+
+  const handleToggleOrganizer = () => {
+    const next = !organizerEnabled;
+    updatePlatformConfig.mutate(
+      { eventOrganizerEnabled: next },
+      {
+        onSuccess: () => {
+          toast.success(
+            next
+              ? 'Event Organizer sign-up & role activated on /register!'
+              : 'Event Organizer sign-up deactivated on /register.'
+          );
+        },
+        onError: (err: any) => {
+          toast.error(getApiErrorMessage(err, 'Failed to update Event Organizer status'));
+        },
+      }
+    );
+  };
+
+  const handleTogglePhoneOtp = () => {
+    const next = !phoneOtpEnabled;
+    updatePlatformConfig.mutate(
+      { phoneOtpSignupEnabled: next },
+      {
+        onSuccess: () => {
+          toast.success(
+            next
+              ? 'Mobile Phone OTP Sign-Up enabled!'
+              : 'Mobile Phone OTP Sign-Up disabled.'
+          );
+        },
+        onError: (err: any) => {
+          toast.error(getApiErrorMessage(err, 'Failed to update Mobile OTP status'));
+        },
+      }
+    );
+  };
+
+  return (
+    <div className="rounded-2xl p-6 border border-[#f4e059]/20" style={{ background: 'var(--bg-card)' }}>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059]">
+            Platform Roles & Sign-Up Access Controls
+          </p>
+          <p className="text-xs text-text-muted mt-0.5">
+            Activate or deactivate public Event Organizer registration and Mobile OTP sign-up at any time.
+          </p>
+        </div>
+        <span className="px-3 py-1 rounded-full text-[0.6875rem] font-mono bg-white/5 text-text-secondary border border-white/10 self-start sm:self-auto">
+          Registered Organizers: <strong className="text-[#f4e059]">{totalOrganizers}</strong>
+        </span>
+      </div>
+
+      {isLoading ? (
+        <div className="py-4 text-xs text-text-muted flex items-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#f4e059]" /> Loading role configuration...
+        </div>
+      ) : (
+        <div className="grid md:grid-cols-2 gap-4">
+          {/* Event Organizer Toggle */}
+          <div className="rounded-xl p-4 bg-white/[0.03] border border-white/10 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-[#f4e059] shrink-0" />
+                <p className="text-sm font-bold text-text-primary">Event Organizer Role & Sign-Up</p>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[0.625rem] font-bold uppercase ${
+                    organizerEnabled
+                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                      : 'bg-white/10 text-text-muted border border-white/10'
+                  }`}
+                >
+                  {organizerEnabled ? 'Active' : 'Deactivated'}
+                </span>
+              </div>
+              <p className="text-xs text-text-muted mt-1 leading-relaxed">
+                When active, the &ldquo;Event Organizer&rdquo; card appears on <code className="text-white/80">/register</code> and new organizers get the Event Organizer Studio dashboard.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleOrganizer}
+              disabled={updatePlatformConfig.isPending}
+              className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider shrink-0 transition-all ${
+                organizerEnabled
+                  ? 'bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25'
+                  : 'bg-[#f4e059] text-black hover:bg-[#f4e059]/90'
+              }`}
+            >
+              {updatePlatformConfig.isPending
+                ? 'Saving...'
+                : organizerEnabled
+                ? 'Deactivate'
+                : 'Activate Role'}
+            </button>
+          </div>
+
+          {/* Mobile Phone OTP Sign-Up Toggle */}
+          <div className="rounded-xl p-4 bg-white/[0.03] border border-white/10 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-[#f4e059] shrink-0" />
+                <p className="text-sm font-bold text-text-primary">Mobile OTP Sign-Up (Sent.dm)</p>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[0.625rem] font-bold uppercase ${
+                    phoneOtpEnabled
+                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                      : 'bg-white/10 text-text-muted border border-white/10'
+                  }`}
+                >
+                  {phoneOtpEnabled ? 'Active' : 'Deactivated'}
+                </span>
+              </div>
+              <p className="text-xs text-text-muted mt-1 leading-relaxed">
+                Allows users without an email address to sign up and sign in using their phone number + 6-digit OTP via WhatsApp or SMS.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleTogglePhoneOtp}
+              disabled={updatePlatformConfig.isPending}
+              className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider shrink-0 transition-all ${
+                phoneOtpEnabled
+                  ? 'bg-white/10 text-text-primary border border-white/15 hover:bg-white/15'
+                  : 'bg-[#f4e059] text-black hover:bg-[#f4e059]/90'
+              }`}
+            >
+              {updatePlatformConfig.isPending
+                ? 'Saving...'
+                : phoneOtpEnabled
+                ? 'Disable'
+                : 'Enable'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ─────────────────────── Section 17: Settings ─────────────────────── */
 
 function SettingsSection() {
@@ -5766,6 +6078,7 @@ function SettingsSection() {
       <SectionHeader title="Settings" subtitle="Platform configuration and preferences" />
 
       <div className="grid gap-6">
+        <PlatformRoleFeaturesCard />
         <div className="rounded-2xl p-6 border border-white/5" style={{ background: 'var(--bg-card)' }}>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#f4e059] mb-4">Branding</p>
           <div className="grid md:grid-cols-3 gap-4">
@@ -5797,7 +6110,7 @@ function SettingsSection() {
             </div>
             <div>
               <label className="block text-xs text-text-muted mb-1">Username</label>
-              <input type="text" disabled placeholder="notifications@soundit.com" className="w-full px-3 py-2 bg-white/5 border border-white/5 rounded-lg text-sm text-text-primary disabled:opacity-50 placeholder:text-text-muted" />
+              <input type="text" disabled placeholder="notifications@decksalone.com" className="w-full px-3 py-2 bg-white/5 border border-white/5 rounded-lg text-sm text-text-primary disabled:opacity-50 placeholder:text-text-muted" />
             </div>
             <div>
               <label className="block text-xs text-text-muted mb-1">Password</label>
@@ -6182,8 +6495,8 @@ function ViolationsSection() {
       ) : (
         <div className="bg-[#121212] rounded-2xl border border-white/10 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-white">
-              <thead className="bg-white/5 uppercase text-text-muted font-bold text-[10px] tracking-wider border-b border-white/10">
+            <table className="w-full text-left text-xs text-white min-w-[850px]">
+              <thead className="bg-white/5 uppercase text-text-muted font-bold text-[0.625rem] tracking-wider border-b border-white/10">
                 <tr>
                   <th className="p-4">Report ID / Date</th>
                   <th className="p-4">Category</th>
@@ -6199,12 +6512,12 @@ function ViolationsSection() {
                   <tr key={r.id} className="hover:bg-white/[0.02]">
                     <td className="p-4 font-mono">
                       #{r.id.slice(-6)}
-                      <span className="block text-[10px] text-text-muted mt-0.5">
+                      <span className="block text-[0.625rem] text-text-muted mt-0.5">
                         {formatDate(r.createdAt)}
                       </span>
                     </td>
                     <td className="p-4">
-                      <span className="px-2 py-1 rounded bg-red-500/10 border border-red-500/30 text-red-400 font-bold uppercase text-[10px]">
+                      <span className="px-2 py-1 rounded bg-red-500/10 border border-red-500/30 text-red-400 font-bold uppercase text-[0.625rem]">
                         {r.reason}
                       </span>
                     </td>
@@ -6215,7 +6528,7 @@ function ViolationsSection() {
                       {r.targetUser ? (
                         <div>
                           <div className="font-bold text-white">{r.targetUser.name || r.targetUser.username}</div>
-                          <div className="text-[10px] text-text-muted">{r.targetUser.email}</div>
+                          <div className="text-[0.625rem] text-text-muted">{r.targetUser.email}</div>
                           <div className="mt-1">
                             <StatusBadge status={r.targetUser.status.toLowerCase()} />
                           </div>
@@ -6232,7 +6545,7 @@ function ViolationsSection() {
                       {r.details}
                     </td>
                     <td className="p-4">
-                      <span className={`px-2 py-1 rounded font-bold text-[10px] uppercase ${
+                      <span className={`px-2 py-1 rounded font-bold text-[0.625rem] uppercase ${
                         r.status === 'PENDING' ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30' : 'bg-green-500/20 text-green-400 border border-green-500/30'
                       }`}>
                         {r.status}
@@ -6244,14 +6557,14 @@ function ViolationsSection() {
                           <button
                             onClick={() => handleUserAction(r.targetUser.id, 'SUSPENDED', r.reason)}
                             disabled={processingId === r.targetUser.id}
-                            className="px-2.5 py-1 rounded bg-yellow-500/20 hover:bg-yellow-500/30 border border-yellow-500/40 text-yellow-300 font-bold text-[10px] uppercase transition-colors"
+                            className="px-2.5 py-1 rounded bg-yellow-500/20 hover:bg-yellow-500/30 border border-yellow-500/40 text-yellow-300 font-bold text-[0.625rem] uppercase transition-colors"
                           >
                             Suspend
                           </button>
                           <button
                             onClick={() => handleUserAction(r.targetUser.id, 'BANNED', r.reason)}
                             disabled={processingId === r.targetUser.id}
-                            className="px-2.5 py-1 rounded bg-red-600/30 hover:bg-red-600/50 border border-red-500 text-red-300 font-bold text-[10px] uppercase transition-colors"
+                            className="px-2.5 py-1 rounded bg-red-600/30 hover:bg-red-600/50 border border-red-500 text-red-300 font-bold text-[0.625rem] uppercase transition-colors"
                           >
                             Ban User
                           </button>
@@ -6260,7 +6573,7 @@ function ViolationsSection() {
                       {r.status === 'PENDING' && (
                         <button
                           onClick={() => handleResolveReport(r.id, 'DISMISSED')}
-                          className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-bold text-[10px] uppercase transition-colors"
+                          className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-bold text-[0.625rem] uppercase transition-colors"
                         >
                           Resolve / Dismiss
                         </button>
@@ -6323,7 +6636,7 @@ function DirectEmailSenderWidget() {
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
-            📧 Send Direct Custom Email
+            <Mail className="w-4 h-4 text-gold" /> Send Direct Custom Email
           </h3>
           <p className="text-xs text-text-muted">Dispatch a branded Deck Salone email to any selected user or email address</p>
         </div>
@@ -6393,115 +6706,6 @@ function DirectEmailSenderWidget() {
   );
 }
 
-/* ─────────────────────── System Bug & Error Logs Widget ─────────────────────── */
-
-function SystemBugLogsWidget() {
-  const { data: errorRes, isLoading } = useAdminSystemErrors();
-  const triggerDigest = useTriggerBugReportDigest();
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-
-  const errors = errorRes?.data || [];
-
-
-  return (
-    <div className="rounded-2xl border border-red-500/20 p-6 space-y-4" style={{ background: 'var(--bg-card)' }}>
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
-            🚨 Captured System Bug & Error Logs
-          </h3>
-          <p className="text-xs text-text-muted">
-            Automated capture of backend 500 errors and uncaught exceptions. Daily digest sent automatically to support@decksalone.com
-          </p>
-        </div>
-
-        <button
-          onClick={() =>
-            triggerDigest.mutate(undefined, {
-              onSuccess: (res: any) => toast.success(res?.data?.message || 'Daily bug report email sent to support@decksalone.com!'),
-              onError: (err: any) => toast.error(getApiErrorMessage(err, 'Failed to dispatch bug report')),
-            })
-          }
-          disabled={triggerDigest.isPending}
-          className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md disabled:opacity-50 transition-colors"
-        >
-          {triggerDigest.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-          Dispatch Bug Report to support@decksalone.com
-        </button>
-      </div>
-
-      {isLoading ? (
-        <LoadingCenter />
-      ) : errors.length === 0 ? (
-        <div className="p-8 text-center rounded-xl bg-emerald-500/5 border border-emerald-500/20">
-          <p className="text-emerald-400 font-bold text-sm">✅ Zero System Errors Logged</p>
-          <p className="text-text-muted text-xs mt-1">All API routes and application services are operating cleanly without exceptions.</p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-white/10">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-white/5 text-text-muted uppercase text-[10px] tracking-wider border-b border-white/10">
-              <tr>
-                <th className="p-3">Level</th>
-                <th className="p-3">Source / Path</th>
-                <th className="p-3">Message</th>
-                <th className="p-3">User</th>
-                <th className="p-3">Time</th>
-                <th className="p-3 text-right">Details</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {errors.map((err: any) => (
-                <React.Fragment key={err.id}>
-                  <tr className="hover:bg-white/[0.02]">
-                    <td className="p-3 font-bold text-red-400">
-                      <span className="px-2 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30 text-[10px]">
-                        {err.level}
-                      </span>
-                    </td>
-                    <td className="p-3 font-mono text-text-primary">
-                      {err.method ? <span className="font-bold text-[#f4e059] mr-1">{err.method}</span> : null}
-                      {err.path || err.source}
-                    </td>
-                    <td className="p-3 text-text-secondary max-w-xs truncate font-mono text-[11px]">
-                      {err.message}
-                    </td>
-                    <td className="p-3 text-text-muted">
-                      {err.userEmail || err.userId || 'Guest'}
-                    </td>
-                    <td className="p-3 text-text-muted">
-                      {new Date(err.createdAt).toLocaleTimeString()}
-                    </td>
-                    <td className="p-3 text-right">
-                      {err.stackTrace && (
-                        <button
-                          onClick={() => setExpandedId(expandedId === err.id ? null : err.id)}
-                          className="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-text-muted text-[10px] uppercase font-bold"
-                        >
-                          {expandedId === err.id ? 'Hide Stack' : 'View Stack'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                  {expandedId === err.id && (
-                    <tr>
-                      <td colSpan={6} className="p-3 bg-black-elevated/80 border-b border-white/10">
-                        <pre className="text-[10px] font-mono text-red-300/90 whitespace-pre-wrap overflow-x-auto max-h-40 p-2 bg-black rounded">
-                          {err.stackTrace}
-                        </pre>
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /* ─────────────────────── Incomplete Profiles & 5-Step Nudge Widget ─────────────────────── */
 
 function IncompleteProfilesWidget() {
@@ -6515,7 +6719,7 @@ function IncompleteProfilesWidget() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
-            📋 Incomplete Profiles & 5-Step Activation Checklist
+            Incomplete Profiles & 5-Step Activation Checklist
           </h3>
           <p className="text-xs text-text-muted">
             Track users with incomplete profiles (&lt; 100%). Send automated 5-step checklist nudge emails to activate their accounts.
@@ -6546,13 +6750,13 @@ function IncompleteProfilesWidget() {
         <LoadingCenter />
       ) : incompleteUsers.length === 0 ? (
         <div className="p-8 text-center rounded-xl bg-emerald-500/5 border border-emerald-500/20">
-          <p className="text-emerald-400 font-bold text-sm">🎉 All User Profiles Are 100% Complete!</p>
+          <p className="text-emerald-400 font-bold text-sm">All User Profiles Are 100% Complete!</p>
           <p className="text-text-muted text-xs mt-1">Every registered user and DJ has completed their profile photo, bio, mix, and email verification.</p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-white/10">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-white/5 text-text-muted uppercase text-[10px] tracking-wider border-b border-white/10">
+          <table className="w-full text-left text-xs min-w-[700px]">
+            <thead className="bg-white/5 text-text-muted uppercase text-[0.625rem] tracking-wider border-b border-white/10">
               <tr>
                 <th className="p-3">User / DJ</th>
                 <th className="p-3">Role</th>
@@ -6578,18 +6782,18 @@ function IncompleteProfilesWidget() {
                         />
                         <div>
                           <p className="font-bold text-text-primary">{u.stageName || u.name || u.username}</p>
-                          <p className="text-[10px] text-text-muted">{u.email}</p>
+                          <p className="text-[0.625rem] text-text-muted">{u.email}</p>
                         </div>
                       </div>
                     </td>
                     <td className="p-3">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.role === 'DJ' ? 'bg-amber-500/20 text-amber-400' : 'bg-blue-500/20 text-blue-400'}`}>
+                      <span className={`px-2 py-0.5 rounded text-[0.625rem] font-bold ${u.role === 'DJ' ? 'bg-amber-500/20 text-amber-400' : 'bg-blue-500/20 text-blue-400'}`}>
                         {u.role}
                       </span>
                     </td>
                     <td className="p-3">
                       <div className="w-32">
-                        <div className="flex justify-between items-center text-[10px] font-bold mb-1">
+                        <div className="flex justify-between items-center text-[0.625rem] font-bold mb-1">
                           <span className="text-amber-400">{completion.percentage}%</span>
                           <span className="text-text-muted">{completion.completedCount}/5</span>
                         </div>
@@ -6601,7 +6805,7 @@ function IncompleteProfilesWidget() {
                     <td className="p-3">
                       <div className="flex flex-wrap gap-1 max-w-xs">
                         {pendingSteps.map((s: any) => (
-                          <span key={s.id} className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[9px] text-text-muted">
+                          <span key={s.id} className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[0.5625rem] text-text-muted">
                             {s.title.split('.')[1] || s.title}
                           </span>
                         ))}
@@ -6622,7 +6826,7 @@ function IncompleteProfilesWidget() {
                           )
                         }
                         disabled={nudgeMutation.isPending}
-                        className="px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/40 rounded-lg font-bold text-[10px] uppercase transition-colors"
+                        className="px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/40 rounded-lg font-bold text-[0.625rem] uppercase transition-colors"
                       >
                         Send Nudge Email
                       </button>
@@ -6653,7 +6857,7 @@ function BirthdayWidget() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>
           <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
-            🎂 Birthday Celebrants & Automated Wishes
+            Birthday Celebrants & Automated Wishes
           </h3>
           <p className="text-xs text-text-muted">Users and DJs celebrating their birthday today and in the next 30 days (16+ only)</p>
         </div>
@@ -6680,7 +6884,7 @@ function BirthdayWidget() {
           {/* Today's Celebrants */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-[#f4e059] mb-3 flex items-center gap-1.5">
-              🎉 Celebrating Today ({todaysCelebrants.length})
+              Celebrating Today ({todaysCelebrants.length})
             </h4>
 
             {todaysCelebrants.length > 0 ? (
@@ -6719,8 +6923,8 @@ function BirthdayWidget() {
           {/* Upcoming Birthdays */}
           {upcomingBirthdays.length > 0 && (
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-text-muted mb-3">
-                🗓️ Upcoming Birthdays (Next 30 Days)
+              <h4 className="text-xs font-bold uppercase tracking-wider text-text-muted mb-3 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-gold" /> Upcoming Birthdays (Next 30 Days)
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                 {upcomingBirthdays.map((u: any) => (
@@ -6729,10 +6933,10 @@ function BirthdayWidget() {
                       <img src={getAvatarImageUrl(u.avatar)} alt={u.displayName} className="w-8 h-8 rounded-full object-cover" />
                       <div>
                         <p className="text-xs font-bold text-white">{u.displayName}</p>
-                        <p className="text-[10px] text-text-muted">In {u.daysUntil} day{u.daysUntil > 1 ? 's' : ''} ({new Date(u.dateOfBirth).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})</p>
+                        <p className="text-[0.625rem] text-text-muted">In {u.daysUntil} day{u.daysUntil > 1 ? 's' : ''} ({new Date(u.dateOfBirth).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})</p>
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono font-bold text-[#f4e059] bg-[#f4e059]/10 px-2 py-0.5 rounded-md">
+                    <span className="text-[0.625rem] font-mono font-bold text-[#f4e059] bg-[#f4e059]/10 px-2 py-0.5 rounded-md">
                       Age {u.age + 1}
                     </span>
                   </div>
@@ -6850,11 +7054,11 @@ function PromoSection() {
             </button>
             <button
               onClick={() => setFilterEligible(true)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
                 filterEligible ? 'bg-green-500 text-black' : 'bg-white/5 text-text-muted hover:text-white'
               }`}
             >
-              🎁 Eligible for Pro+ ({eligibleCount})
+              <Gift className="w-3.5 h-3.5" /> Eligible for Pro+ ({eligibleCount})
             </button>
           </div>
         </div>
@@ -6869,8 +7073,8 @@ function PromoSection() {
 
         {!isLoading && !error && (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-text-secondary">
-              <thead className="bg-white/5 text-text-muted uppercase text-[10px] tracking-wider">
+            <table className="w-full text-left text-sm text-text-secondary min-w-[700px]">
+              <thead className="bg-white/5 text-text-muted uppercase text-[0.625rem] tracking-wider">
                 <tr>
                   <th className="p-4">DJ Name</th>
                   <th className="p-4">Current Tier</th>
@@ -6899,7 +7103,7 @@ function PromoSection() {
                       </td>
                       <td className="p-4">
                         <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+                          className={`px-2.5 py-1 rounded-full text-[0.625rem] font-bold uppercase ${
                             dj.subscriptionTier === 'legend'
                               ? 'bg-[#f4e059]/20 text-[#f4e059] border border-[#f4e059]/40'
                               : dj.subscriptionTier === 'pro'
@@ -6940,8 +7144,8 @@ function PromoSection() {
                             <CheckCircle2 className="w-3.5 h-3.5" /> Pro+ Active (Expires {formatDate(dj.promoExpiresAt)})
                           </span>
                         ) : dj.isEligible ? (
-                          <span className="text-xs font-bold text-[#f4e059] animate-pulse">
-                            🎁 Eligible for 1 Mo Free Pro+
+                          <span className="text-xs font-bold text-[#f4e059] animate-pulse flex items-center gap-1">
+                            <Gift className="w-3.5 h-3.5" /> Eligible for 1 Mo Free Pro+
                           </span>
                         ) : (
                           <span className="text-xs text-text-muted">
@@ -6956,7 +7160,7 @@ function PromoSection() {
                               activatePromo.mutate(
                                 { djId: dj.id },
                                 {
-                                  onSuccess: () => toast.success(`🎉 1 Month Free Pro+ activated for ${dj.stageName}!`),
+                                  onSuccess: () => toast.success(`1 Month Free Pro+ activated for ${dj.stageName}!`),
                                   onError: (err: any) => toast.error(getApiErrorMessage(err, 'Failed to activate promo')),
                                 }
                               )
@@ -6994,21 +7198,21 @@ function PromoSection() {
         )}
       </div>
 
-      {/* 🎂 Birthday Celebrants & Automated Wishes Section */}
+      {/*  Birthday Celebrants & Automated Wishes Section */}
       <BirthdayWidget />
 
-      {/* 📋 Incomplete Profiles & 5-Step Activation Nudges */}
+      {/*  Incomplete Profiles & 5-Step Activation Nudges */}
       <IncompleteProfilesWidget />
 
 
       {/* Grant Plan Modal */}
 
       {showGrantModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="w-full max-w-md bg-[#111] border border-white/10 rounded-2xl p-6 space-y-4 text-left"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-[#111] border border-white/10 rounded-2xl p-6 space-y-4 text-left"
           >
             <div className="flex justify-between items-center pb-3 border-b border-white/10">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -7133,19 +7337,19 @@ function AdminFeedSection() {
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10">
-          <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Feed Stream Mixes</p>
+          <p className="text-[0.625rem] font-bold text-text-muted uppercase tracking-wider">Feed Stream Mixes</p>
           <p className="text-xl font-bold text-white mt-1">{mixesData?.data?.length || 0}</p>
         </div>
         <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10">
-          <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Featured DJs</p>
+          <p className="text-[0.625rem] font-bold text-text-muted uppercase tracking-wider">Featured DJs</p>
           <p className="text-xl font-bold text-[#f4e059] mt-1">{djsData?.data?.length || 0}</p>
         </div>
         <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10">
-          <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Live Events</p>
+          <p className="text-[0.625rem] font-bold text-text-muted uppercase tracking-wider">Live Events</p>
           <p className="text-xl font-bold text-cyan-400 mt-1">{eventsData?.data?.length || 0}</p>
         </div>
         <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10">
-          <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Feed Status</p>
+          <p className="text-[0.625rem] font-bold text-text-muted uppercase tracking-wider">Feed Status</p>
           <p className="text-xs font-bold text-emerald-400 mt-2 flex items-center gap-1">
             <CheckCircle2 className="w-4 h-4" /> Live Broadcast Active
           </p>
@@ -7187,7 +7391,7 @@ function AdminFeedSection() {
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[9px] font-extrabold uppercase bg-purple-500/20 text-purple-300 border border-purple-500/30">PUBLIC MIX</span>
+                      <span className="px-2 py-0.5 rounded text-[0.5625rem] font-extrabold uppercase bg-purple-500/20 text-purple-300 border border-purple-500/30">PUBLIC MIX</span>
                       <span className="text-xs text-text-muted font-mono">{formatDate(mix.createdAt)}</span>
                     </div>
                     <p className="text-sm font-bold text-white truncate mt-0.5">{mix.title}</p>
@@ -7239,6 +7443,8 @@ export default function AdminDashboard() {
   const [isDesktop, setIsDesktop] = useState(() => typeof window === 'undefined' ? true : window.innerWidth >= 768);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [bellOpen, setBellOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileNavSearch, setMobileNavSearch] = useState('');
   const { user, logout } = useAuthStore();
 
   useEffect(() => {
@@ -7297,10 +7503,181 @@ export default function AdminDashboard() {
   const adminName = user?.username || user?.email?.split('@')[0] || 'Admin';
 
   return (
-    <div className="h-screen max-h-screen overflow-hidden flex bg-[#080808] text-text-primary" style={{ fontFamily: "'Inter', sans-serif" }}>
-      {/* ──────────────── SIDEBAR ──────────────── */}
+    <div className="h-dvh max-h-dvh overflow-hidden flex bg-[#080808] text-text-primary" style={{ fontFamily: "'Inter', sans-serif" }}>
+      {/* ──────────────── MOBILE SLIDE-OUT DRAWER ──────────────── */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-[140] md:hidden flex">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileMenuOpen(false)}
+              className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+            />
+
+            {/* Slide-out Drawer */}
+            <motion.div
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', damping: 26, stiffness: 280 }}
+              className="relative w-[85%] max-w-[320px] h-full bg-[#0A0A0A] border-r border-white/10 flex flex-col z-10 shadow-2xl"
+              style={{
+                paddingTop: 'max(calc(env(safe-area-inset-top, 0px) + 12px), 54px)',
+                paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
+              }}
+            >
+              {/* Drawer Header */}
+              <div className="p-4 border-b border-white/[0.08] flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-9 w-9 rounded-xl border border-[#f4e059]/30 bg-[#f4e059]/10 flex items-center justify-center overflow-hidden flex-shrink-0">
+                    <img src="/logo-web.png?v=4" alt="Deck Salone" className="h-7 w-auto object-contain" />
+                  </div>
+                  <div>
+                    <p className="font-display text-xs font-bold text-text-primary uppercase tracking-[0.1em]">Deck Salone</p>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse" />
+                      <p className="text-[0.5625rem] text-[#f4e059] font-bold uppercase tracking-[0.2em]">Admin Console</p>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="p-2 rounded-xl text-text-muted hover:text-white hover:bg-white/5 transition-colors"
+                  aria-label="Close menu"
+                >
+                  <XIcon className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Drawer Search */}
+              <div className="p-3 border-b border-white/[0.06] bg-black/30">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-muted" />
+                  <input
+                    type="text"
+                    placeholder="Search sections..."
+                    value={mobileNavSearch}
+                    onChange={(e) => setMobileNavSearch(e.target.value)}
+                    className="w-full pl-9 pr-7 py-2 bg-white/5 border border-white/10 rounded-xl text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-[#f4e059]/50"
+                  />
+                  {mobileNavSearch && (
+                    <button
+                      onClick={() => setMobileNavSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-white"
+                    >
+                      <XIcon className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Drawer Nav Items Grouped */}
+              <nav className="flex-1 overflow-y-auto p-3 space-y-4 scrollbar-none">
+                {sidebarGroups.map((group) => {
+                  const groupColorMap: Record<string, string> = {
+                    Control: '#f4e059',
+                    Marketplace: '#3B82F6',
+                    Operations: '#F97316',
+                    Growth: '#22C55E',
+                    System: '#8B5CF6',
+                  };
+                  const groupColor = groupColorMap[group] || '#6B7280';
+                  const itemsInGroup = sidebarItems.filter(
+                    (item) =>
+                      item.group === group &&
+                      (!mobileNavSearch ||
+                        item.label.toLowerCase().includes(mobileNavSearch.toLowerCase()) ||
+                        item.group.toLowerCase().includes(mobileNavSearch.toLowerCase()))
+                  );
+
+                  if (itemsInGroup.length === 0) return null;
+
+                  return (
+                    <div key={group} className="space-y-1">
+                      <div className="flex items-center gap-2 px-2 py-1">
+                        <div className="w-1.5 h-1.5 rounded-full" style={{ background: groupColor }} />
+                        <p className="text-[0.625rem] font-bold uppercase tracking-[0.25em] text-text-muted">{group}</p>
+                        <span className="text-[0.5625rem] font-mono text-text-muted/60 ml-auto">{itemsInGroup.length}</span>
+                      </div>
+                      <div className="space-y-1">
+                        {itemsInGroup.map((item) => {
+                          const isActive = section === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              onClick={() => {
+                                setSection(item.id);
+                                setMobileMenuOpen(false);
+                              }}
+                              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all ${
+                                isActive
+                                  ? 'text-black font-bold shadow-lg'
+                                  : 'text-text-muted hover:text-text-primary hover:bg-white/[0.05]'
+                              }`}
+                              style={isActive ? { background: '#f4e059', boxShadow: '0 4px 16px rgba(244,224,89,0.25)' } : {}}
+                            >
+                              <div
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors ${
+                                  isActive ? 'bg-black/15' : ''
+                                }`}
+                                style={!isActive ? { background: `${groupColor}20` } : {}}
+                              >
+                                <item.icon
+                                  className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-black' : 'text-current'}`}
+                                />
+                              </div>
+                              <span className="text-xs truncate font-medium">{item.label}</span>
+                              {isActive && (
+                                <div className="ml-auto w-1.5 h-1.5 rounded-full bg-black" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </nav>
+
+              {/* Drawer Footer User Profile & Actions */}
+              <div className="p-3 border-t border-white/[0.08] bg-[#0E0E0E] flex-shrink-0 space-y-2">
+                <div className="flex items-center gap-3 p-2 rounded-xl bg-white/[0.03] border border-white/5">
+                  <div className="w-9 h-9 rounded-xl bg-[#f4e059]/15 border border-[#f4e059]/25 flex items-center justify-center flex-shrink-0">
+                    <Crown className="w-4 h-4 text-[#f4e059]" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-text-primary truncate">{adminName}</p>
+                    <p className="text-[0.625rem] text-[#f4e059] font-bold uppercase tracking-wider">Super Admin</p>
+                  </div>
+                  <button
+                    onClick={() => logout()}
+                    className="p-2 text-text-muted hover:text-red-400 transition-colors rounded-lg hover:bg-red-500/10"
+                    title="Logout"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </div>
+                <a
+                  href="/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-text-secondary text-xs font-semibold transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> View Public Site
+                </a>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ──────────────── SIDEBAR (DESKTOP) ──────────────── */}
       <motion.aside
-        className="fixed top-0 left-0 h-screen z-50 hidden md:flex flex-col border-r border-white/[0.06] bg-[#0A0A0A]"
+        className="fixed top-0 left-0 h-dvh z-40 hidden md:flex flex-col border-r border-white/[0.06] bg-[#0A0A0A]"
         style={{ width: sidebarCollapsed ? 72 : 280 }}
         animate={{ width: sidebarCollapsed ? 72 : 280 }}
         transition={{ duration: 0.22, ease: 'easeInOut' }}
@@ -7313,10 +7690,10 @@ export default function AdminDashboard() {
                 <img src="/logo-web.png?v=4" alt="Deck Salone" className="h-7 w-auto object-contain" />
               </div>
               <div className="min-w-0">
-                <p className="font-display text-[13px] font-bold text-text-primary uppercase tracking-[0.1em] truncate">Deck Salone</p>
+                <p className="font-display text-[0.8125rem] font-bold text-text-primary uppercase tracking-[0.1em] truncate">Deck Salone</p>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <div className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse" />
-                  <p className="text-[10px] text-text-muted uppercase tracking-[0.2em]">Admin Console</p>
+                  <p className="text-[0.625rem] text-text-muted uppercase tracking-[0.2em]">Admin Console</p>
                 </div>
               </div>
             </a>
@@ -7343,7 +7720,7 @@ export default function AdminDashboard() {
                 {!sidebarCollapsed && (
                   <div className="flex items-center gap-2 px-2 mb-1.5">
                     <div className="w-1.5 h-1.5 rounded-full" style={{ background: groupColor }} />
-                    <p className="text-[9px] font-bold uppercase tracking-[0.28em] text-text-muted/70">{group}</p>
+                    <p className="text-[0.5625rem] font-bold uppercase tracking-[0.28em] text-text-muted/70">{group}</p>
                   </div>
                 )}
                 <div className="space-y-0.5">
@@ -7370,7 +7747,7 @@ export default function AdminDashboard() {
                         />
 
                       </div>
-                      {!sidebarCollapsed && <span className="text-[13px] font-medium truncate">{item.label}</span>}
+                      {!sidebarCollapsed && <span className="text-[0.8125rem] font-medium truncate">{item.label}</span>}
                     </button>
                   ))}
                 </div>
@@ -7394,9 +7771,9 @@ export default function AdminDashboard() {
                 <Crown className="w-4 h-4 text-[#f4e059]" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-semibold text-text-primary truncate">{adminName}</p>
+                <p className="text-[0.8125rem] font-semibold text-text-primary truncate">{adminName}</p>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold text-[#f4e059] uppercase tracking-wider">Super Admin</span>
+                  <span className="text-[0.625rem] font-bold text-[#f4e059] uppercase tracking-wider">Super Admin</span>
                 </div>
               </div>
               <button
@@ -7413,12 +7790,24 @@ export default function AdminDashboard() {
 
       {/* ──────────────── MAIN CONTENT ──────────────── */}
       <main
-        className="flex-1 flex flex-col h-screen max-h-screen overflow-hidden min-w-0"
+        className="flex-1 flex flex-col h-dvh max-h-dvh overflow-hidden min-w-0"
         style={{ marginLeft: isDesktop ? (sidebarCollapsed ? 72 : 280) : 0, transition: 'margin-left 0.22s ease-in-out' }}
       >
         {/* Header */}
-        <header className="shrink-0 sticky top-0 z-40 border-b border-white/[0.06] bg-[#080808]/95 backdrop-blur-xl px-4 sm:px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <header
+          className="shrink-0 sticky top-0 z-40 border-b border-white/[0.06] bg-[#080808]/95 backdrop-blur-xl px-3 sm:px-6 flex items-center justify-between"
+          style={{
+            paddingTop: isDesktop
+              ? '14px'
+              : 'max(calc(env(safe-area-inset-top, 0px) + 14px), 56px)',
+            paddingBottom: isDesktop ? '14px' : '10px',
+            minHeight: isDesktop
+              ? '64px'
+              : 'calc(max(env(safe-area-inset-top, 0px), 44px) + 52px)',
+          }}
+        >
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {/* Desktop collapse button */}
             <button
               onClick={() => setSidebarCollapsed((c) => !c)}
               className="hidden md:flex p-2 rounded-xl text-text-muted hover:bg-white/[0.06] hover:text-white transition-all"
@@ -7426,37 +7815,70 @@ export default function AdminDashboard() {
             >
               {sidebarCollapsed ? <ChevronsRight className="w-4 h-4" /> : <ChevronsLeft className="w-4 h-4" />}
             </button>
-            <select
-              value={section}
-              onChange={(event) => setSection(event.target.value as AdminSection)}
-              className="md:hidden max-w-[150px] rounded-xl border border-white/[0.08] bg-[#111111] px-3 py-2 text-xs font-semibold text-text-primary focus:outline-none focus:border-[#f4e059]/50"
-              aria-label="Admin section"
+
+            {/* Mobile Hamburger Drawer Trigger */}
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-white transition active:scale-95 flex-shrink-0"
+              aria-label="Open admin navigation menu"
             >
-              {sidebarItems.map((item) => (
-                <option key={item.id} value={item.id}>{item.label}</option>
-              ))}
-            </select>
+              <Menu className="w-4 h-4 text-[#f4e059]" />
+              <span className="text-[0.6875rem] font-bold uppercase tracking-wider">Menu</span>
+            </button>
+
+            {/* Current Section Badge / Trigger */}
             {currentSection && (
-              <div className="w-9 h-9 rounded-xl bg-[#f4e059]/10 border border-[#f4e059]/20 flex items-center justify-center">
-                <currentSection.icon className="w-4 h-4 text-[#f4e059]" />
-              </div>
+              <button
+                onClick={() => setMobileMenuOpen(true)}
+                className="flex items-center gap-2 min-w-0 text-left hover:opacity-85 transition group"
+              >
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#f4e059]/10 border border-[#f4e059]/20 flex items-center justify-center flex-shrink-0">
+                  <currentSection.icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#f4e059]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    <h1 className="font-display text-[0.8125rem] sm:text-[0.9375rem] font-bold uppercase tracking-[0.06em] text-text-primary leading-tight truncate">
+                      {currentLabel}
+                    </h1>
+                    <ChevronDown className="w-3 h-3 text-text-muted md:hidden" />
+                  </div>
+                  <p className="text-[0.625rem] sm:text-[0.6875rem] text-text-muted truncate hidden sm:block">
+                    {currentTime.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
+                  </p>
+                </div>
+              </button>
             )}
-            <div>
-              <h1 className="font-display text-[15px] font-bold uppercase tracking-[0.08em] text-text-primary leading-tight">{currentLabel}</h1>
-              <p className="text-[11px] text-text-muted">
-                {currentTime.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
-              </p>
-            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl text-text-muted hover:bg-white/[0.06] hover:text-white border border-white/[0.06] text-xs font-medium transition-all">
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="hidden sm:flex md:hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-text-muted hover:bg-white/[0.06] hover:text-white border border-white/[0.06] text-xs font-medium transition-all"
+            >
               <Search className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Search...</span>
+              <span>Search</span>
+            </button>
+            <button
+              className="hidden md:flex items-center gap-2 px-3 py-2 rounded-xl text-text-muted hover:bg-white/[0.06] hover:text-white border border-white/[0.06] text-xs font-medium transition-all"
+              onClick={() => {
+                const searchPrompt = prompt('Search Admin Console:');
+                if (searchPrompt) {
+                  const match = sidebarItems.find(
+                    (i) =>
+                      i.label.toLowerCase().includes(searchPrompt.toLowerCase()) ||
+                      i.group.toLowerCase().includes(searchPrompt.toLowerCase())
+                  );
+                  if (match) setSection(match.id);
+                }
+              }}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Search...</span>
             </button>
             <div className="relative">
               <AdminBellButton bellOpen={bellOpen} setBellOpen={setBellOpen} />
               {bellOpen && (
-                <div className="absolute right-0 top-full mt-2 w-80 rounded-2xl border border-white/[0.08] shadow-2xl overflow-hidden z-50" style={{ background: '#0E0E0E' }}>
+                <div className="absolute right-0 top-full mt-2 w-[calc(100vw-32px)] max-w-sm sm:w-80 rounded-2xl border border-white/[0.08] shadow-2xl overflow-hidden z-[160]" style={{ background: '#0E0E0E' }}>
                   <AdminBellDropdown setBellOpen={setBellOpen} />
                 </div>
               )}
@@ -7466,15 +7888,36 @@ export default function AdminDashboard() {
                 <Crown className="w-3.5 h-3.5 text-[#f4e059]" />
               </div>
               <div className="hidden md:block">
-                <p className="text-[12px] font-semibold text-text-primary leading-tight">{adminName}</p>
-                <p className="text-[10px] text-[#f4e059] font-bold uppercase tracking-wider">Super Admin</p>
+                <p className="text-[0.75rem] font-semibold text-text-primary leading-tight">{adminName}</p>
+                <p className="text-[0.625rem] text-[#f4e059] font-bold uppercase tracking-wider">Super Admin</p>
               </div>
             </div>
           </div>
         </header>
 
+        {/* Mobile Horizontal Quick Navigation Strip */}
+        <div className="md:hidden shrink-0 bg-[#0C0C0C] border-b border-white/[0.06] px-2 py-1.5 overflow-x-auto scrollbar-none flex items-center gap-1.5 z-30">
+          {sidebarItems.map((item) => {
+            const isActive = section === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setSection(item.id)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex-shrink-0 ${
+                  isActive
+                    ? 'bg-[#f4e059] text-black shadow-md'
+                    : 'bg-white/[0.04] text-text-muted hover:text-white hover:bg-white/[0.08] border border-white/[0.04]'
+                }`}
+              >
+                <item.icon className={`w-3 h-3 ${isActive ? 'text-black' : 'text-[#f4e059]'}`} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 sm:px-6 xl:px-8 py-6">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3 sm:px-6 xl:px-8 py-4 sm:py-6 pb-[max(24px,calc(env(safe-area-inset-bottom,0px)+24px))]">
           <AnimatePresence mode="wait">
             <motion.div
               key={section}
@@ -7501,7 +7944,7 @@ function AdminBellButton({ bellOpen, setBellOpen }: { bellOpen: boolean; setBell
     <button onClick={() => setBellOpen(!bellOpen)} className="p-2 rounded-lg text-text-muted hover:bg-white/5 relative">
       <Bell className="w-4 h-4" />
       {unreadCount > 0 && (
-        <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#f4e059] text-[9px] font-bold text-black flex items-center justify-center">
+        <span className="absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#f4e059] text-[0.5625rem] font-bold text-black flex items-center justify-center">
           {unreadCount > 9 ? '9+' : unreadCount}
         </span>
       )}
@@ -7522,7 +7965,7 @@ function AdminBellDropdown({ setBellOpen }: { setBellOpen: (v: boolean) => void 
         <div className="flex items-center gap-2">
           <p className="text-xs font-bold text-text-primary">Notifications</p>
           {unreadCount > 0 && (
-            <span className="text-[10px] bg-[#f4e059]/20 text-[#f4e059] px-1.5 py-0.5 rounded-full">{unreadCount} new</span>
+            <span className="text-[0.625rem] bg-[#f4e059]/20 text-[#f4e059] px-1.5 py-0.5 rounded-full">{unreadCount} new</span>
           )}
         </div>
         <div className="flex items-center gap-1">
@@ -7530,7 +7973,7 @@ function AdminBellDropdown({ setBellOpen }: { setBellOpen: (v: boolean) => void 
             <button
               onClick={(e) => { e.stopPropagation(); markAllRead.mutate(); }}
               disabled={markAllRead.isPending}
-              className="text-[10px] text-text-muted hover:text-text-primary px-1.5 py-0.5"
+              className="text-[0.625rem] text-text-muted hover:text-text-primary px-1.5 py-0.5"
               title="Mark all read"
             >
               {markAllRead.isPending ? '...' : 'Mark read'}
@@ -7540,13 +7983,13 @@ function AdminBellDropdown({ setBellOpen }: { setBellOpen: (v: boolean) => void 
             <button
               onClick={(e) => { e.stopPropagation(); clearAll.mutate(); }}
               disabled={clearAll.isPending}
-              className="text-[10px] text-red hover:text-red/80 px-1.5 py-0.5"
+              className="text-[0.625rem] text-red hover:text-red/80 px-1.5 py-0.5"
               title="Clear all"
             >
               {clearAll.isPending ? '...' : 'Clear all'}
             </button>
           )}
-          <button onClick={() => setBellOpen(false)} className="text-[10px] text-text-muted hover:text-text-primary px-1.5 py-0.5">Close</button>
+          <button onClick={() => setBellOpen(false)} className="text-[0.625rem] text-text-muted hover:text-text-primary px-1.5 py-0.5">Close</button>
         </div>
       </div>
 
@@ -7564,8 +8007,8 @@ function AdminBellDropdown({ setBellOpen }: { setBellOpen: (v: boolean) => void 
               </div>
               <div className="flex-1 min-w-0">
                 <p className={`text-xs truncate ${!n.read ? 'font-bold text-text-primary' : 'text-text-secondary'}`}>{n.title}</p>
-                <p className="text-[10px] text-text-muted truncate">{n.message}</p>
-                <p className="text-[10px] text-text-muted mt-0.5">{formatDate(n.createdAt)}</p>
+                <p className="text-[0.625rem] text-text-muted truncate">{n.message}</p>
+                <p className="text-[0.625rem] text-text-muted mt-0.5">{formatDate(n.createdAt)}</p>
               </div>
               {!n.read && <div className="w-1.5 h-1.5 rounded-full bg-[#f4e059] flex-shrink-0 mt-1" />}
             </div>
@@ -7603,11 +8046,11 @@ function OpportunitiesSection() {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Total Opportunities</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Total Opportunities</p>
           <p className="font-mono text-2xl font-bold text-text-primary mt-2">{(opportunities || []).length}</p>
         </div>
         <div className="rounded-2xl p-5 border border-white/5" style={{ background: 'var(--bg-card)' }}>
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold">Pending Applications</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold">Pending Applications</p>
           <p className="font-mono text-2xl font-bold text-[#F97316] mt-2">{pendingCount}</p>
         </div>
       </div>

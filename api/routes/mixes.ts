@@ -9,8 +9,19 @@ const { recordMixPlay, recalculateMonthlyListeners, hashIp, wasPlayRecentlyRecor
 const { uploadMix, extFromMime } = require('../utils/upload');
 const { uploadBuffer } = require('../utils/storage');
 const { processMixCover } = require('../utils/imageProcessor');
-const { withCache, clearCache } = require('../utils/cache');
+const { withCache, clearCachePrefix, clearCache } = require('../utils/redis');
 const { resolveAudioUrl, resolveHearthisSet } = require('../utils/audioResolver');
+
+async function invalidateMixCaches() {
+  const clearFn = typeof clearCachePrefix === 'function' ? clearCachePrefix : clearCache;
+  if (typeof clearFn !== 'function') return;
+  await Promise.all([
+    Promise.resolve(clearFn('mixes:')),
+    Promise.resolve(clearFn('discover:mixes:')),
+    Promise.resolve(clearFn('discover:playlists:')),
+    Promise.resolve(clearFn('discover:feed:')),
+  ]).catch(() => {});
+}
 const { requireTrialOrSubscription, calculateTrialStatus } = require('../utils/trial');
 const { createNotification, createNotificationForDj } = require('../utils/notifications');
 const { parsePagination } = require('../utils/pagination');
@@ -19,12 +30,100 @@ const { asyncHandler } = require('../middleware/asyncHandler');
 const { generateUniqueMixSlug, slugify } = require('../utils/slug');
 const { toPublicAudioUrl } = require('../utils/mixAudio');
 const { verifyToken } = require('../utils/jwt');
+const { trackEvent } = require('../services/trackingService');
 
 const router = express.Router();
+
+async function handleMixPublishedSideEffects(mix: any, djProfile: any, actorUserId: string) {
+  if (!mix || mix.isPublic === false) return;
+  try {
+    // 1. Mark DJ first-mix onboarding activation if not already set
+    if (actorUserId && prisma.user?.findUnique && prisma.user?.update) {
+      const userRecord = await prisma.user
+        .findUnique({
+          where: { id: actorUserId },
+          select: { id: true, djFirstMixPublishedAt: true, onboardingCompletedAt: true, onboardingState: true },
+        })
+        .catch(() => null);
+
+      if (userRecord && !userRecord.djFirstMixPublishedAt) {
+        const now = new Date();
+        const prevState =
+          userRecord.onboardingState && typeof userRecord.onboardingState === 'object'
+            ? (userRecord.onboardingState as Record<string, any>)
+            : {};
+        await prisma.user
+          .update({
+            where: { id: actorUserId },
+            data: {
+              djFirstMixPublishedAt: now,
+              onboardingCompletedAt: userRecord.onboardingCompletedAt || now,
+              onboardingState: {
+                ...prevState,
+                firstMixPublishedId: mix.id,
+                djFirstMixPublishedAt: now.toISOString(),
+              },
+            },
+          })
+          .catch(() => {});
+      }
+
+      trackEvent({
+        userId: actorUserId,
+        eventType: 'dj_first_mix_published',
+        entityId: mix.id,
+        entityType: 'MIX',
+        metadata: { title: mix.title, genre: mix.genre, djId: mix.djId },
+      }).catch(() => {});
+    }
+
+    // 2. Notify DJ of successful publication
+    if (actorUserId) {
+      createNotification({
+        userId: actorUserId,
+        type: 'NEW_MIX',
+        title: 'Mix published successfully',
+        body: `Your mix "${mix.title}" is now live on Deck Salone.`,
+        actionUrl: `/mix/${mix.id}`,
+        entityId: mix.id,
+        entityType: 'MIX',
+        idempotencyKey: `mix_pub_owner:${mix.id}`,
+      }).catch(() => {});
+    }
+
+    // 3. Notify followers of new mix release
+    if (mix.djId && prisma.follow?.findMany) {
+      const followers = await prisma.follow
+        .findMany({
+          where: { djId: mix.djId },
+          select: { userId: true },
+        })
+        .catch(() => []);
+      const djName = djProfile?.stageName || 'A DJ you follow';
+      for (const f of followers || []) {
+        if (f.userId && f.userId !== actorUserId) {
+          createNotification({
+            userId: f.userId,
+            type: 'NEW_MIX',
+            title: `New mix from ${djName}`,
+            body: `${djName} just dropped "${mix.title}"`,
+            actionUrl: `/mix/${mix.id}`,
+            entityId: mix.id,
+            entityType: 'MIX',
+            idempotencyKey: `mix_pub_follower:${mix.id}:${f.userId}`,
+          }).catch(() => {});
+        }
+      }
+    }
+  } catch {
+    // Non-blocking side effects
+  }
+}
 
 const mixFilterSchema = z.object({
   category: z.string().optional(),
   genre: z.string().optional(),
+  city: z.string().optional(),
   djId: z.string().optional(),
   search: z.string().max(200).optional(),
   featured: z.string().optional(),
@@ -177,106 +276,117 @@ router.get('/', conditionalSearchLimiter, async (req, res) => {
       return fail(res, 400, 'Invalid filter parameters');
     }
 
-    const { category, genre, djId, search, featured, sortBy, order, page, limit } = parsed.data;
+    const { category, genre, city, djId, search, featured, sortBy, order, page, limit } = parsed.data;
 
     const { page: pageNum, limit: limitNum, skip } = parsePagination({ page, limit });
 
-    // Build where clause using explicit AND array for clean Prisma queries
-    const andConditions: any[] = [];
+    const cacheKey = `mixes:list:${category || 'all'}:${genre || 'all'}:${city || 'all'}:${djId || 'all'}:${search || 'all'}:${featured || 'all'}:${sortBy || 'default'}:${order || 'desc'}:${pageNum}:${limitNum}`;
 
-    // Genre filter: match either genre OR category OR title OR tags (smart genre search)
-    if (genre) {
-      andConditions.push({
-        OR: [
-          { genre: { equals: genre, mode: 'insensitive' } },
-          { category: { equals: genre, mode: 'insensitive' } },
-          { title: { contains: genre, mode: 'insensitive' } },
-          { tags: { has: genre } },
-        ],
-      });
-    }
+    const result = await withCache(cacheKey, 120, async () => {
+      // Build where clause using explicit AND array for clean Prisma queries
+      const andConditions: any[] = [];
 
-    // Category filter (legacy support)
-    if (category) {
-      andConditions.push({
-        OR: [
-          { category: { equals: category, mode: 'insensitive' } },
-          { genre: { equals: category, mode: 'insensitive' } },
-        ],
-      });
-    }
+      // Genre filter: match either genre OR category OR title OR tags (smart genre search)
+      if (genre) {
+        andConditions.push({
+          OR: [
+            { genre: { equals: genre, mode: 'insensitive' } },
+            { category: { equals: genre, mode: 'insensitive' } },
+            { title: { contains: genre, mode: 'insensitive' } },
+            { tags: { has: genre } },
+          ],
+        });
+      }
 
-    if (djId) andConditions.push({ djId });
-    if (featured === 'true') andConditions.push({ featured: true });
+      // Category filter (legacy support)
+      if (category) {
+        andConditions.push({
+          OR: [
+            { category: { equals: category, mode: 'insensitive' } },
+            { genre: { equals: category, mode: 'insensitive' } },
+          ],
+        });
+      }
 
-    if (search) {
-      andConditions.push({
-        OR: [
-          { title: { contains: search, mode: 'insensitive' } },
-          { description: { contains: search, mode: 'insensitive' } },
-          { tags: { has: search } },
-        ],
-      });
-    }
+      if (city) {
+        andConditions.push({
+          dj: { city: { contains: city, mode: 'insensitive' } },
+        });
+      }
+      if (djId) andConditions.push({ djId });
+      if (featured === 'true') andConditions.push({ featured: true });
 
-    const where: any = { isPublic: true };
-    if (andConditions.length > 0) {
-      where.AND = andConditions;
-    }
+      if (search) {
+        andConditions.push({
+          OR: [
+            { title: { contains: search, mode: 'insensitive' } },
+            { description: { contains: search, mode: 'insensitive' } },
+            { tags: { has: search } },
+          ],
+        });
+      }
 
-    const orderBy: any = [];
-    if (sortBy === 'plays' || sortBy === 'trending' || sortBy === 'streamed') {
-      orderBy.push({ plays: order === 'asc' ? 'asc' : 'desc' });
-      orderBy.push({ createdAt: 'desc' });
-    } else if (sortBy === 'likes') {
-      orderBy.push({ likes: order === 'asc' ? 'asc' : 'desc' });
-      orderBy.push({ createdAt: 'desc' });
-    } else if (sortBy === 'downloads') {
-      orderBy.push({ downloads: order === 'asc' ? 'asc' : 'desc' });
-      orderBy.push({ createdAt: 'desc' });
-    } else {
-      orderBy.push({ promotedUntil: { sort: 'desc', nulls: 'last' } });
-      orderBy.push({ createdAt: 'desc' });
-    }
+      const where: any = { isPublic: true };
+      if (andConditions.length > 0) {
+        where.AND = andConditions;
+      }
 
-    const [mixes, total] = await Promise.all([
-      prisma.mix.findMany({
-        where,
-        orderBy,
-        skip,
-        take: limitNum,
-        include: {
-          dj: {
-            select: {
-              id: true,
-              stageName: true,
-              avatar: true,
-              city: true,
-              country: true,
-              verified: true,
-              subscriptionTier: true,
-              isPro: true,
-              promotionPoints: true,
+      const orderBy: any = [];
+      if (sortBy === 'plays' || sortBy === 'trending' || sortBy === 'streamed') {
+        orderBy.push({ plays: order === 'asc' ? 'asc' : 'desc' });
+        orderBy.push({ createdAt: 'desc' });
+      } else if (sortBy === 'likes') {
+        orderBy.push({ likes: order === 'asc' ? 'asc' : 'desc' });
+        orderBy.push({ createdAt: 'desc' });
+      } else if (sortBy === 'downloads') {
+        orderBy.push({ downloads: order === 'asc' ? 'asc' : 'desc' });
+        orderBy.push({ createdAt: 'desc' });
+      } else {
+        orderBy.push({ promotedUntil: { sort: 'desc', nulls: 'last' } });
+        orderBy.push({ createdAt: 'desc' });
+      }
+
+      const [mixes, total] = await Promise.all([
+        prisma.mix.findMany({
+          where,
+          orderBy,
+          skip,
+          take: limitNum,
+          include: {
+            dj: {
+              select: {
+                id: true,
+                stageName: true,
+                avatar: true,
+                city: true,
+                country: true,
+                verified: true,
+                subscriptionTier: true,
+                isPro: true,
+                promotionPoints: true,
+              },
+            },
+            _count: {
+              select: {
+                mixLikes: true,
+                reups: true,
+                mixComments: true,
+              },
             },
           },
-          _count: {
-            select: {
-              mixLikes: true,
-              reups: true,
-              mixComments: true,
-            },
-          },
-        },
-      }),
-      prisma.mix.count({ where }),
-    ]);
+        }),
+        prisma.mix.count({ where }),
+      ]);
 
-    return res.json({
-      success: true,
-      // UPL-1: never hand out raw local audio paths; stream via /:id/audio
-      data: mixes.map(toPublicAudioUrl),
-      meta: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
+      return {
+        success: true,
+        // UPL-1: never hand out raw local audio paths; stream via /:id/audio
+        data: mixes.map(toPublicAudioUrl),
+        meta: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
+      };
     });
+
+    return res.json(result);
   } catch (error) {
     console.error('[Mixes API] Error:', error.message);
     return fail(res, 500, 'Internal server error');
@@ -409,37 +519,41 @@ router.put('/reorder', authMiddleware, requireDjProfile, async (req, res) => {
   }
 });
 
-// GET /api/mixes/hall-of-fame - Legendary mixes in Hall of Fame
+// GET /api/mixes/hall-of-fame - Legendary mixes in Hall of Fame (cached 5m)
 router.get('/hall-of-fame', asyncHandler(async (req, res) => {
   const { limit: limitNum } = parsePagination({ limit: req.query.limit }, { defaultLimit: 6, maxLimit: 20 });
 
-  let mixes = await prisma.mix.findMany({
-    where: { hallOfFame: true, isPublic: true },
-    orderBy: [{ plays: 'desc' }, { likes: 'desc' }],
-    take: limitNum,
-    include: {
-      dj: { select: DJ_PUBLIC_SELECT },
-    },
-  });
-
-  // Fallback: if no Hall of Fame mixes, return top trending mixes
-  if (mixes.length === 0) {
-    mixes = await prisma.mix.findMany({
-      where: { isPublic: true },
+  const data = await withCache(`mixes:hall-of-fame:${limitNum}`, 300, async () => {
+    let mixes = await prisma.mix.findMany({
+      where: { hallOfFame: true, isPublic: true },
       orderBy: [{ plays: 'desc' }, { likes: 'desc' }],
       take: limitNum,
       include: {
         dj: { select: DJ_PUBLIC_SELECT },
       },
     });
-  }
 
-  return ok(res, mixes.map(toPublicAudioUrl));
+    // Fallback: if no Hall of Fame mixes, return top trending mixes
+    if (mixes.length === 0) {
+      mixes = await prisma.mix.findMany({
+        where: { isPublic: true },
+        orderBy: [{ plays: 'desc' }, { likes: 'desc' }],
+        take: limitNum,
+        include: {
+          dj: { select: DJ_PUBLIC_SELECT },
+        },
+      });
+    }
+
+    return mixes.map(toPublicAudioUrl);
+  });
+
+  return ok(res, data);
 }));
 
-// GET /api/mixes/categories - Get all categories (alias for genres) (cached 60s)
+// GET /api/mixes/categories - Get all categories (alias for genres) (cached 300s)
 router.get('/categories', asyncHandler(async (req, res) => {
-  const categories = await withCache('mixes:categories', 60000, async () => {
+  const categories = await withCache('mixes:categories', 300, async () => {
     const rows = await prisma.$queryRaw`
       SELECT genre as name, COUNT(*)::int as count
       FROM mixes
@@ -457,68 +571,75 @@ router.get('/categories', asyncHandler(async (req, res) => {
   return ok(res, categories);
 }));
 
-// GET /api/mixes/genres - Get all distinct genres with mix counts
+// GET /api/mixes/genres - Get all distinct genres with mix counts (cached 300s)
 router.get('/genres', asyncHandler(async (req, res) => {
-  const rows = await prisma.$queryRaw`
-    SELECT genre, COUNT(*) as count
-    FROM mixes
-    WHERE "isPublic" = true AND genre IS NOT NULL AND genre <> ''
-    GROUP BY genre
-    ORDER BY count DESC, genre ASC
-  `;
-  return ok(res, rows.map((r: any) => ({
+  const genres = await withCache('mixes:genres', 300, async () => {
+    const rows = await prisma.$queryRaw`
+      SELECT genre, COUNT(*) as count
+      FROM mixes
+      WHERE "isPublic" = true AND genre IS NOT NULL AND genre <> ''
+      GROUP BY genre
+      ORDER BY count DESC, genre ASC
+    `;
+    return (rows || []).map((r: any) => ({
       name: r.genre,
       count: Number(r.count),
-    })));
+    }));
+  });
+  return ok(res, genres);
 }));
 
-// GET /api/mixes/trending - Trending mixes
+// GET /api/mixes/trending - Trending mixes (cached 180s)
 router.get('/trending', asyncHandler(async (req, res) => {
   const { limit: limitNum } = parsePagination({ limit: req.query.limit }, { defaultLimit: 10, maxLimit: 20 });
   const genre = req.query.genre;
 
-  const where: any = { isPublic: true };
-  if (genre) {
-    // Smart genre search: match genre, category, title, or tags
-    where.AND = {
-      OR: [
-        { genre: { equals: genre, mode: 'insensitive' } },
-        { category: { equals: genre, mode: 'insensitive' } },
-        { title: { contains: genre, mode: 'insensitive' } },
-        { tags: { has: genre } },
-      ],
-    };
-  }
+  const data = await withCache(`mixes:trending:${limitNum}:${genre || 'all'}`, 180, async () => {
+    const where: any = { isPublic: true };
+    if (genre) {
+      // Smart genre search: match genre, category, title, or tags
+      where.AND = {
+        OR: [
+          { genre: { equals: genre, mode: 'insensitive' } },
+          { category: { equals: genre, mode: 'insensitive' } },
+          { title: { contains: genre, mode: 'insensitive' } },
+          { tags: { has: genre } },
+        ],
+      };
+    }
 
-  const mixes = await prisma.mix.findMany({
-    where,
-    orderBy: [{ plays: 'desc' }, { likes: 'desc' }],
-    take: limitNum,
-    include: {
-      dj: {
-        select: {
-          id: true,
-          stageName: true,
-          avatar: true,
-          city: true,
-          country: true,
-          verified: true,
-          subscriptionTier: true,
-          isPro: true,
-          promotionPoints: true,
+    const mixes = await prisma.mix.findMany({
+      where,
+      orderBy: [{ plays: 'desc' }, { likes: 'desc' }],
+      take: limitNum,
+      include: {
+        dj: {
+          select: {
+            id: true,
+            stageName: true,
+            avatar: true,
+            city: true,
+            country: true,
+            verified: true,
+            subscriptionTier: true,
+            isPro: true,
+            promotionPoints: true,
+          },
+        },
+        _count: {
+          select: {
+            mixLikes: true,
+            reups: true,
+            mixComments: true,
+          },
         },
       },
-      _count: {
-        select: {
-          mixLikes: true,
-          reups: true,
-          mixComments: true,
-        },
-      },
-    },
+    });
+
+    return mixes.map(toPublicAudioUrl);
   });
 
-  return ok(res, mixes.map(toPublicAudioUrl));
+  return ok(res, data);
 }));
 
 // POST /api/mixes/import-hearthis - Bulk import Hearthis.at track URLs for the authenticated DJ
@@ -741,7 +862,7 @@ router.get('/by-slug/:djIdentifier/:slug', softAuthMiddleware, asyncHandler(asyn
   // Private mixes are only visible to the owner or an admin
   if (!mix.isPublic) {
     const isOwner = req.user?.id && mix.dj?.user?.id === req.user.id;
-    const isAdmin = req.user?.role === 'ADMIN';
+    const isAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'SUPER_ADMIN';
     if (!isOwner && !isAdmin) {
       return fail(res, 404, 'Mix not found');
     }
@@ -782,7 +903,7 @@ router.get('/:id', softAuthMiddleware, asyncHandler(async (req, res) => {
   // Private mixes are only visible to the owner or an admin
   if (!mix.isPublic) {
     const isOwner = req.user?.id && mix.dj?.user?.id === req.user.id;
-    const isAdmin = req.user?.role === 'ADMIN';
+    const isAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'SUPER_ADMIN';
     if (!isOwner && !isAdmin) {
       return fail(res, 404, 'Mix not found');
     }
@@ -972,7 +1093,13 @@ router.post('/', authMiddleware, requireTrialOrSubscription, uploadLimiter, uplo
     data: { totalMixes: { increment: 1 } },
   });
 
-  return res.status(201).json({ success: true, data: mix });
+  await invalidateMixCaches();
+
+  if (mix.isPublic !== false) {
+    handleMixPublishedSideEffects(mix, dj, req.user.id).catch(() => {});
+  }
+
+  return res.status(201).json({ success: true, data: toPublicAudioUrl(mix) });
 }));
 
 // PUT /api/mixes/:id - Update mix
@@ -1075,6 +1202,11 @@ router.put('/:id', authMiddleware, uploadLimiter, uploadMix, asyncHandler(async 
   } else if (updateData.coverImage === '' || updateData.coverImage === null) {
     // Fallback to artist avatar only when explicitly cleared
     updateData.coverImage = mix.dj?.avatar || req.user.avatar || null;
+  } else if (
+    typeof updateData.coverImage === 'string' &&
+    (!/^(https?:\/\/|\/uploads\/)/i.test(updateData.coverImage) || updateData.coverImage.includes('..'))
+  ) {
+    return fail(res, 400, 'Invalid cover image URL');
   }
 
   const updated = await prisma.mix.update({
@@ -1082,7 +1214,13 @@ router.put('/:id', authMiddleware, uploadLimiter, uploadMix, asyncHandler(async 
     data: updateData,
   });
 
-  return ok(res, updated);
+  await invalidateMixCaches();
+
+  if (!mix.isPublic && updated.isPublic) {
+    handleMixPublishedSideEffects(updated, mix.dj, mix.dj?.userId || req.user.id).catch(() => {});
+  }
+
+  return ok(res, toPublicAudioUrl(updated));
 }));
 
 // DELETE /api/mixes/:id - Delete mix
@@ -1104,6 +1242,8 @@ router.delete('/:id', authMiddleware, asyncHandler(async (req, res) => {
     where: { id: mix.djId },
     data: { totalMixes: { decrement: 1 } },
   });
+
+  await invalidateMixCaches();
 
   return ok(res, { message: 'Mix deleted' });
 }));
@@ -1221,6 +1361,46 @@ router.post('/:id/play', softAuthMiddleware, playLimiter, asyncHandler(async (re
 
   // Update cached monthly listener count asynchronously (do not block response)
   recalculateMonthlyListeners(mix.djId).catch(() => {});
+
+  // Listener first-mix onboarding activation when authenticated user plays a mix
+  if (req.user?.id) {
+    const listenerId = req.user.id;
+    if (prisma.user?.findUnique && prisma.user?.update) {
+      prisma.user
+        .findUnique({
+          where: { id: listenerId },
+          select: { id: true, role: true, listenerActivatedAt: true, onboardingCompletedAt: true },
+        })
+        .then((u: any) => {
+          if (u && !u.listenerActivatedAt) {
+            const now = new Date();
+            return prisma.user.update({
+              where: { id: listenerId },
+              data: {
+                listenerActivatedAt: now,
+                ...(u.role === 'USER' ? { onboardingCompletedAt: u.onboardingCompletedAt || now } : {}),
+              },
+            });
+          }
+          return null;
+        })
+        .catch(() => {});
+    }
+    trackEvent({
+      userId: listenerId,
+      eventType: 'listener_first_mix_played',
+      entityId: mix.id,
+      entityType: 'MIX',
+      metadata: { djId: mix.djId },
+    }).catch(() => {});
+    trackEvent({
+      userId: listenerId,
+      eventType: 'STREAM_START',
+      entityId: mix.id,
+      entityType: 'MIX',
+      metadata: { djId: mix.djId },
+    }).catch(() => {});
+  }
 
   return ok(res, { plays: updated.plays });
 }));
@@ -1456,6 +1636,10 @@ router.post('/:id/promote', authMiddleware, async (req, res) => {
   try {
     const mixId = req.params.id;
     const { durationDays = 1 } = req.body || {};
+    const parsedDays = Number(durationDays);
+    if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 30) {
+      return fail(res, 400, 'durationDays must be a valid integer between 1 and 30');
+    }
 
     const dj = await prisma.djProfile.findUnique({
       where: { userId: req.user.id },
@@ -1473,9 +1657,9 @@ router.post('/:id/promote', authMiddleware, async (req, res) => {
 
     // Point pricing: 1 day = 100 pts, 3 days = 250 pts, 7 days = 500 pts
     let pointsCost = 100;
-    if (durationDays >= 7) pointsCost = 500;
-    else if (durationDays >= 3) pointsCost = 250;
-    else pointsCost = Math.max(1, durationDays) * 100;
+    if (parsedDays >= 7) pointsCost = 500;
+    else if (parsedDays >= 3) pointsCost = 250;
+    else pointsCost = Math.max(1, parsedDays) * 100;
 
     if ((dj.promotionPoints || 0) < pointsCost) {
       return fail(res, 400, `Insufficient promotion points. You have ${dj.promotionPoints || 0} pts, but this boost requires ${pointsCost} pts.`, { requiredPoints: pointsCost, currentPoints: dj.promotionPoints || 0 });
@@ -1490,7 +1674,7 @@ router.post('/:id/promote', authMiddleware, async (req, res) => {
       return fail(res, 404, 'Mix not found');
     }
 
-    if (mix.djId !== dj.id && req.user.role !== 'ADMIN') {
+    if (mix.djId !== dj.id && !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)) {
       return fail(res, 403, 'You can only promote your own mixes');
     }
 
@@ -1498,7 +1682,7 @@ router.post('/:id/promote', authMiddleware, async (req, res) => {
       ? new Date(mix.promotedUntil)
       : new Date();
 
-    const newExpiry = new Date(currentExpiry.getTime() + durationDays * 24 * 60 * 60 * 1000);
+    const newExpiry = new Date(currentExpiry.getTime() + parsedDays * 24 * 60 * 60 * 1000);
 
     const [updatedMix, updatedDj] = await prisma.$transaction([
       prisma.mix.update({
@@ -1561,6 +1745,9 @@ router.get('/:id/audio', softAuthMiddleware, audioLimiter, async (req, res) => {
     // header, so also accept the JWT via ?token= for this endpoint only.
     if (!req.user && typeof req.query.token === 'string' && req.query.token) {
       const decoded = verifyToken(req.query.token);
+      if (decoded && typeof decoded === 'object' && decoded.role === 'onsite_staff') {
+        return res.status(401).send('Invalid or expired token');
+      }
       const userId = decoded && typeof decoded === 'object' ? (decoded.id || decoded.userId) : null;
       if (userId) {
         const tokenUser = await prisma.user.findUnique({
@@ -1650,6 +1837,15 @@ router.get('/:id/download-file', softAuthMiddleware, audioLimiter, async (req, r
       return res.status(404).send('Audio file not found.');
     }
 
+    // RT-03: Private mixes are only downloadable by the owner or an admin
+    if (mix.isPublic === false) {
+      const isOwner = req.user?.id && mix.dj?.userId === req.user.id;
+      const isAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'SUPER_ADMIN';
+      if (!isOwner && !isAdmin) {
+        return res.status(404).send('Audio file not found.');
+      }
+    }
+
     // Check download access (supports authenticated users and guest instant download for public mixes)
     const access = await checkDownloadAccess(mix, req.user);
 
@@ -1721,6 +1917,15 @@ router.post('/:id/download', softAuthMiddleware, downloadLimiter, async (req, re
       return fail(res, 404, 'Mix not found');
     }
 
+    // RT-03: Private mixes are only downloadable by the owner or an admin
+    if (mix.isPublic === false) {
+      const isOwner = req.user?.id && mix.dj?.userId === req.user.id;
+      const isAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'SUPER_ADMIN';
+      if (!isOwner && !isAdmin) {
+        return fail(res, 404, 'Mix not found');
+      }
+    }
+
     if (!mix.audioUrl) {
       return fail(res, 400, 'No audio file available for this mix.');
     }
@@ -1759,6 +1964,19 @@ router.post('/:id/download', softAuthMiddleware, downloadLimiter, async (req, re
       data: { downloads: { increment: 1 } },
       select: { id: true, downloads: true, title: true },
     });
+
+    if (mix.dj?.userId && mix.dj.userId !== req.user?.id) {
+      createNotification({
+        userId: mix.dj.userId,
+        type: 'MIX_DOWNLOADED',
+        title: 'Your mix was downloaded',
+        body: `"${mix.title || 'Untitled'}" was downloaded (${updated.downloads} total downloads).`,
+        actionUrl: `/mix/${mixId}`,
+        entityId: mixId,
+        entityType: 'MIX',
+        idempotencyKey: `mix_dl:${mixId}:${req.user?.id || 'guest'}:${Math.floor(Date.now() / 60000)}`,
+      }).catch(() => {});
+    }
 
     // UPL-8: never leak the raw audio URL; the client only gets the gated
     // download-file endpoint (local) or follows its redirect (external).
@@ -1958,33 +2176,33 @@ router.post('/:id/comments', authMiddleware, async (req: any, res: any) => {
         type: 'MIX_COMMENTED',
         title: 'New Comment on Your Mix',
         body: `${authorName} commented on "${mix.title || 'your mix'}"`,
-        actionUrl: `/mixes/${mix.id}#comments`,
+        actionUrl: `/mix/${mix.id}#comments`,
         entityId: mix.id,
-        entityType: 'mix',
+        entityType: 'MIX',
         sendEmail: true,
         emailSubject: 'New comment on your mix',
-        emailBody: `${authorName} commented on your mix "${mix.title || 'your mix'}". View it here: https://decksalone.com/mixes/${mix.id}#comments`,
+        emailBody: `${authorName} commented on your mix "${mix.title || 'your mix'}". View it here: https://decksalone.com/mix/${mix.id}#comments`,
       }).catch((err: any) => console.error('[Mix Comments Notification Error]:', err));
     }
 
-    // Notify parent comment author when someone replies to their comment
+    // Notify parent comment author when someone replies to their comment (avoid duplicate if parent author is also the DJ)
     if (parentId) {
       const parentComment = await prisma.mixComment.findUnique({
         where: { id: parentId },
         select: { userId: true },
       });
-      if (parentComment && parentComment.userId !== userId) {
+      if (parentComment && parentComment.userId !== userId && parentComment.userId !== mix.dj?.userId) {
         createNotification({
           userId: parentComment.userId,
-          type: 'MIX_COMMENTED',
+          type: 'COMMENT_REPLIED',
           title: 'New Reply to Your Comment',
           body: `${authorName} replied to your comment on "${mix.title || 'a mix'}"`,
-          actionUrl: `/mixes/${mix.id}#comments`,
+          actionUrl: `/mix/${mix.id}#comments`,
           entityId: mix.id,
-          entityType: 'mix',
+          entityType: 'MIX',
           sendEmail: true,
           emailSubject: 'New reply to your comment',
-          emailBody: `${authorName} replied to your comment on "${mix.title || 'a mix'}". View it here: https://decksalone.com/mixes/${mix.id}#comments`,
+          emailBody: `${authorName} replied to your comment on "${mix.title || 'a mix'}". View it here: https://decksalone.com/mix/${mix.id}#comments`,
         }).catch((err: any) => console.error('[Comment Reply Notification Error]:', err));
       }
     }

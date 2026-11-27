@@ -74,7 +74,7 @@ export function useUnreupMix() {
       const previousStatus = queryClient.getQueryData<ReupStatus>(['reup-status', mixId]);
       queryClient.setQueryData<ReupStatus>(['reup-status', mixId], {
         reupped: false,
-        count: Math.max(0, (previousStatus?.count || 1) - 1),
+        count: Math.max(0, (previousStatus?.count ?? 0) - 1),
       });
       return { previousStatus };
     },

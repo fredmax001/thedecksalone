@@ -42,12 +42,47 @@ model User {
   subscriptionTier        String       @default("free")
   subscriptionActivatedAt DateTime?
   subscriptionExpiresAt   DateTime? // null on paid tier = lifetime; enforced via grace period
+  trialActivatedAt        DateTime?
+  trialExpiresAt          DateTime?
+  trialSource             String?      // "AUTO_SIGNUP_1M" | "PROMO_CAMPAIGN_1M" | "PROMO_CAMPAIGN_14D"
+  trialConsumed           Boolean      @default(false)
+  trialPromoNotifiedAt    DateTime?
+  trialReminder7dSentAt   DateTime?
+  trialReminder24hSentAt  DateTime?
+  trialExpiredNotifiedAt  DateTime?
   deletedAt               DateTime?
   deletionEmailSentAt     DateTime?
 
 
   notificationPreferences Json?
   privacyPreferences      Json?
+
+  // ─── Multi-Role & Persistent Role-Based Onboarding State ────────────────
+  roles                       String[]                 @default(["USER"])
+  onboardingVersion           Int                      @default(1)
+  onboardingState             Json?
+  onboardingStartedAt         DateTime?
+  onboardingCompletedAt       DateTime?
+  listenerActivatedAt         DateTime?
+  djFirstMixPublishedAt       DateTime?
+  organiserProfileCompletedAt DateTime?
+
+  // ─── Local Time Zone & Availability Preferences ─────────────────────────
+  timezone                     String                   @default("Africa/Freetown")
+  timezoneAutoDetected         Boolean                  @default(true)
+  preferredNotificationStart   String                   @default("09:00") // Local 24h format (HH:mm)
+  preferredNotificationEnd     String                   @default("21:00") // Local 24h format (HH:mm)
+  workingDays                  Int[]                    @default([1, 2, 3, 4, 5]) // 0=Sun, 1=Mon, ..., 6=Sat
+  daysOff                      Int[]                    @default([0, 6])
+  quietHoursStart              String?                  @default("22:00")
+  quietHoursEnd                String?                  @default("08:00")
+  dndUntil                     DateTime?
+  allowWeekendNotifications    Boolean                  @default(true)
+  notificationFrequencyLimit   Int                      @default(3)
+
+  engagementProfile            UserEngagementProfile?
+  notificationLogs             NotificationLog[]
+  interactionEvents            AppInteractionEvent[]
   notifications           Notification[]
   pushTokens              PushToken[]
   auditLogs               AuditLog[]   @relation("ActorAuditLogs")
@@ -95,23 +130,31 @@ model User {
 }
 
 model Notification {
-  id        String           @id @default(cuid())
-  userId    String
-  type      NotificationType
-  title     String
-  body      String
-  read      Boolean          @default(false)
-  actionUrl String?
-  entityId  String?          // ID of related entity (bookingId, messageId, etc.)
-  entityType String?         // Type of related entity
-  metadata  Json?
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String               @id @default(cuid())
+  userId      String
+  type        NotificationType
+  category    String?              @default("SYSTEM")
+  priority    NotificationPriority @default(NORMAL)
+  title       String
+  body        String
+  read        Boolean              @default(false)
+  readAt      DateTime?
+  dismissedAt DateTime?
+  actionUrl   String?
+  entityId    String?              // ID of related entity (bookingId, messageId, etc.)
+  entityType  String?              // Type of related entity
+  actorId     String?
+  groupKey    String?
+  metadata    Json?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, read])
   @@index([userId, read, createdAt])
   @@index([userId, createdAt])
+  @@index([userId, category, createdAt])
+  @@index([userId, groupKey])
   @@index([type])
   @@map("notifications")
 }
@@ -276,6 +319,11 @@ model DjProfile {
   @@index([isPublic, rankingScore])
   @@index([isPublic, rankingScoredAt])
   @@index([isPublic, totalFollowers])
+  @@index([isPublic, totalStreams])
+  @@index([isPublic, totalMixes])
+  @@index([isPublic, totalBookings])
+  @@index([isPublic, averageRating])
+  @@index([hallOfFame, isPublic, rankingScore])
   @@index([isPublic, city, rankingScore])
   @@index([isPublic, city, rankingScoredAt])
   @@index([updatedAt])
@@ -401,6 +449,10 @@ model Mix {
   @@index([isPublic, hallOfFame, discoveryScore])
   @@index([hallOfFame, isPublic, createdAt])
   @@index([hallOfFame, isPublic, discoveryScore])
+  @@index([isPublic, promotedUntil, createdAt])
+  @@index([isPublic, downloads, createdAt])
+  @@index([djId, originalUrl])
+  @@index([djId, isPublic, releaseDate, createdAt])
   @@index([djId, isPublic])
   @@map("mixes")
 }
@@ -622,7 +674,10 @@ model Booking {
 
   @@index([clientId])
   @@index([clientId, createdAt])
+  @@index([clientId, updatedAt])
+  @@index([clientId, status])
   @@index([djId])
+  @@index([djId, createdAt])
   @@index([djId, status])
   @@index([djId, status, eventDate])
   @@index([status])
@@ -698,6 +753,10 @@ model Message {
   @@index([senderId])
   @@index([receiverId])
   @@index([receiverId, createdAt])
+  @@index([receiverId, readAt, deletedByReceiver])
+  @@index([senderId, receiverId, readAt, deletedByReceiver])
+  @@index([senderId, deletedBySender, receiverId])
+  @@index([receiverId, deletedByReceiver, senderId])
   @@index([senderId, receiverId, createdAt])
   @@index([senderId, createdAt])
   @@index([bookingId])
@@ -857,6 +916,9 @@ model Event {
   @@index([publishStatus, status, date])
   @@index([publishStatus, date])
   @@index([publishStatus, city, date])
+  @@index([publishStatus, type, date])
+  @@index([publishStatus, isOpenSlot, date])
+  @@index([status, createdAt])
   @@index([city, date])
   @@index([isTicketed])
   @@index([soundItSaloneEventId])
@@ -1016,6 +1078,8 @@ model Review {
 
   @@unique([userId, djId])
   @@index([djId])
+  @@index([djId, createdAt])
+  @@index([userId, createdAt])
   @@index([rating])
   @@index([createdAt])
   @@map("reviews")
@@ -1083,6 +1147,7 @@ model RankingHistory {
 
   @@unique([djId, week])
   @@index([djId])
+  @@index([djId, week(sort: Desc)])
   @@index([week])
   @@map("ranking_history")
 }
@@ -1227,7 +1292,25 @@ enum NotificationType {
   TICKET_APPROVED
   TICKET_DECLINED
   MIX_COMMENTED
+  COMMENT_REPLIED
   COMMENT_LIKED
+  MIX_DOWNLOADED
+  MIX_UPLOAD_FAILED
+  EVENT_CREATED
+  EVENT_UPDATED
+  EVENT_CANCELLED
+  SECURITY_ALERT
+  RECOMMENDATION
+  INACTIVITY_NUDGE
+  DJ_MILESTONE
+  WEEKEND_WARMUP
+}
+
+enum NotificationPriority {
+  CRITICAL
+  HIGH
+  NORMAL
+  LOW
 }
 
 enum Gender {
@@ -1247,6 +1330,7 @@ enum UserStatus {
 enum Role {
   USER
   DJ
+  EVENT_ORGANIZER
   ADMIN
   MODERATOR
   FINANCE_ADMIN
@@ -1358,12 +1442,18 @@ model SystemErrorLog {
   userId      String?
   userEmail   String?
   ipAddress   String?
-  metadata    Json?
-  reported    Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  metadata         Json?
+  reported         Boolean   @default(false)
+  resolutionStatus String    @default("OPEN") // "OPEN" | "ACKNOWLEDGED" | "IN_PROGRESS" | "RESOLVED"
+  assignedTo       String?
+  resolutionNotes  String?   @db.Text
+  resolvedAt       DateTime?
+  resolvedBy       String?
+  createdAt        DateTime  @default(now())
 
   @@index([level])
   @@index([reported])
+  @@index([resolutionStatus])
   @@index([createdAt])
   @@map("system_error_logs")
 }
@@ -1528,4 +1618,103 @@ model Popup {
 
   @@index([isActive])
   @@map("popups")
+}
+
+// ─── INTELLIGENT NOTIFICATION ENGINE MODELS ─────────────────────────────────
+
+model UserEngagementProfile {
+  id                         String    @id @default(cuid())
+  userId                     String    @unique
+  favoriteGenres             String[]  @default([])
+  topDjIds                   String[]  @default([])
+  activeHoursDistribution    Json      @default("{}") // { "0": count, ..., "23": count }
+  activeDaysDistribution     Json      @default("{}") // { "0": SunCount, ..., "6": SatCount }
+  totalMixesListened         Int       @default(0)
+  totalPlayTimeSeconds       Int       @default(0)
+  totalEventsViewed          Int       @default(0)
+  totalBookingsInitiated     Int       @default(0)
+  lastActiveAt               DateTime  @default(now())
+  lastListeningAt            DateTime?
+  lastNotificationOpenedAt   DateTime?
+  inactivityDays             Int       @default(0)
+  djUploadStreakWeeks        Int       @default(0)
+  djLastMixUploadedAt        DateTime?
+  djMilestonesAchieved       Json      @default("[]")
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  user                       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([lastActiveAt])
+  @@index([inactivityDays])
+  @@map("user_engagement_profiles")
+}
+
+model AppInteractionEvent {
+  id           String    @id @default(cuid())
+  userId       String?
+  sessionId    String?
+  eventType    String
+  entityId     String?
+  entityType   String?
+  metadata     Json?
+  createdAt    DateTime  @default(now())
+
+  user         User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([eventType, createdAt])
+  @@map("app_interaction_events")
+}
+
+model NotificationRule {
+  id                   String               @id @default(cuid())
+  code                 String               @unique
+  name                 String
+  category             String               // RECOMMENDATION, SOCIAL, MILESTONE, RETENTION, SYSTEM
+  targetRole           Role?
+  priority             NotificationPriority @default(NORMAL)
+  templateTitle        String
+  templateBody         String
+  actionUrlTemplate    String?
+  cooldownHours        Int                  @default(72)
+  respectQuietHours    Boolean              @default(true)
+  respectDaysOff       Boolean              @default(true)
+  enabled              Boolean              @default(true)
+  metadata             Json?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  logs                 NotificationLog[]
+
+  @@map("notification_rules")
+}
+
+model NotificationLog {
+  id             String               @id @default(cuid())
+  userId         String
+  ruleId         String?
+  idempotencyKey String               @unique
+  category       String
+  priority       NotificationPriority @default(NORMAL)
+  channel        String               // PUSH, IN_APP, EMAIL, SMS
+  title          String
+  body           String
+  actionUrl      String?
+  status         String               // DELIVERED, SCHEDULED, SUPPRESSED_QUIET_HOURS, SUPPRESSED_FREQUENCY, FAILED, OPENED
+  scheduledFor   DateTime?
+  sentAt         DateTime?
+  openedAt       DateTime?
+  failureReason  String?
+  metadata       Json?
+  createdAt      DateTime             @default(now())
+
+  rule           NotificationRule?    @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([idempotencyKey])
+  @@map("notification_logs")
 }

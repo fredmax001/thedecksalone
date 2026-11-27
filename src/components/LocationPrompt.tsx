@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, X, Navigation } from 'lucide-react';
 import { usePlayerStore } from '@/stores/playerStore';
+import { useLocationStore } from '@/stores/locationStore';
 
 const STORAGE_KEY = 'deck-salone-location-preference';
 
@@ -47,15 +48,9 @@ export default function LocationPrompt() {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          // Store coordinates for later use (events, nearby DJs, etc.)
-          localStorage.setItem(
-            'deck-salone-location',
-            JSON.stringify({
-              lat: position.coords.latitude,
-              lng: position.coords.longitude,
-              timestamp: Date.now(),
-            })
-          );
+          useLocationStore
+            .getState()
+            .setCoordsAndDetectCity(position.coords.latitude, position.coords.longitude, true);
         },
         (error) => {
           console.warn('Geolocation error:', error.message);
@@ -80,7 +75,7 @@ export default function LocationPrompt() {
     <AnimatePresence>
       {isVisible && (
         <motion.div
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[9998] w-[calc(100%-2rem)] max-w-md"
+          className="fixed bottom-[calc(var(--bottom-nav-height,0px)+var(--mini-player-height,0px)+env(safe-area-inset-bottom,0px)+0.75rem)] md:bottom-6 left-1/2 -translate-x-1/2 z-[140] w-[calc(100%-2rem)] max-w-md"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

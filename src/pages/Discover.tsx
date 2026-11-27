@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Play,
@@ -10,18 +10,22 @@ import {
   RefreshCw,
   AlertCircle,
   Disc3,
+  Loader2,
 } from 'lucide-react';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
 import SEOHead from '@/components/SEOHead';
+import SearchModal from '@/components/SearchModal';
+import { Search as SearchIcon, ArrowUpRight } from 'lucide-react';
 import { useDJs } from '@/hooks/useDJs';
 import { useMixes, useTrendingMixes } from '@/hooks/useMixes';
 import { useRecommendedDjs } from '@/hooks/useRecommendations';
 import { usePlayerStore, type MixTrack } from '@/stores/playerStore';
-import { imageFallback, getAvatarImageUrl } from '@/lib/utils';
+import { imageFallback, getAvatarImageUrl, stripEmojis } from '@/lib/utils';
 import { getMediaUrl } from '@/lib/api';
 import { formatCurrency } from '@/lib/formatting';
 import { FeedSectionSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
+import { useLocationStore } from '@/stores/locationStore';
 
 /* ─────────────────── Helpers ─────────────────── */
 
@@ -64,10 +68,10 @@ function toMixTrack(m: any): MixTrack {
   }
   return {
     id: m.id || '',
-    title: m.title || 'Mix',
-    dj: m.dj?.stageName || m.dj || 'DJ',
+    title: stripEmojis(m.title) || 'Mix',
+    dj: stripEmojis(m.dj?.stageName || m.dj) || 'DJ',
     duration: typeof m.duration === 'number' ? m.duration : parseInt(m.duration) || 0,
-    cover: getMediaUrl(m.coverImage || m.cover) || '',
+    cover: getMediaUrl(m.coverImage || m.cover, 400) || '',
     genre: m.genre || '',
     plays: typeof m.plays === 'number' ? m.plays : parseInt(m.plays) || 0,
     audioUrl: getMediaUrl(m.audioUrl) || '',
@@ -78,12 +82,53 @@ function toMixTrack(m: any): MixTrack {
 
 /* ─────────────────── Section Header ─────────────────── */
 
+const EXPLORE_CATEGORIES = [
+  {
+    name: 'Afrobeats',
+    subtitle: 'West African Heat',
+    query: 'Afrobeats',
+    bgStyle: 'linear-gradient(135deg, #9a3412 0%, #ea580c 45%, #f59e0b 100%)',
+  },
+  {
+    name: 'Amapiano',
+    subtitle: 'SA Piano House',
+    query: 'Amapiano',
+    bgStyle: 'linear-gradient(135deg, #4c1d95 0%, #9333ea 50%, #ec4899 100%)',
+  },
+  {
+    name: 'R&B',
+    subtitle: 'Slow Jamz & Soul',
+    query: 'R&B',
+    bgStyle: 'linear-gradient(135deg, #881337 0%, #e11d48 50%, #fb7185 100%)',
+  },
+  {
+    name: 'Hip Hop',
+    subtitle: 'Street & Club',
+    query: 'Hip Hop',
+    bgStyle: 'linear-gradient(135deg, #0c4a6e 0%, #0284c7 50%, #22d3ee 100%)',
+  },
+  {
+    name: 'Dancehall',
+    subtitle: 'Island Energy',
+    query: 'Dancehall',
+    bgStyle: 'linear-gradient(135deg, #064e3b 0%, #059669 50%, #84cc16 100%)',
+  },
+  {
+    name: 'Old School',
+    subtitle: 'Classic Throwbacks',
+    query: 'Throwback',
+    bgStyle: 'linear-gradient(135deg, #78350f 0%, #b45309 50%, #fde047 100%)',
+  },
+];
+
 function DiscoverSectionHeader({
   title,
   viewAllLink,
+  viewAllLabel = 'View All',
 }: {
   title: string;
   viewAllLink?: string;
+  viewAllLabel?: string;
 }) {
   return (
     <div className="flex items-center justify-between mb-3 sm:mb-4">
@@ -95,7 +140,7 @@ function DiscoverSectionHeader({
           to={viewAllLink}
           className="text-xs sm:text-sm font-bold text-white/80 hover:text-gold transition-colors inline-flex items-center gap-1"
         >
-          View All
+          {viewAllLabel}
           <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </Link>
       )}
@@ -114,8 +159,6 @@ function RecommendedDjCard({
 }) {
   if (!dj) return null;
   const avatarUrl = getAvatarImageUrl(dj.avatar);
-  const location = [dj.community, dj.city].filter(Boolean).join(', ') || 'Sierra Leone';
-  const followersCount = dj.totalFollowers || dj._count?.followers || 0;
   const playsCount = dj.totalPlays || 0;
   const mixesCount = dj.totalMixes || dj._count?.mixes || 0;
   const djIdentifier = dj.user?.username || dj.username || dj.id || '';
@@ -129,7 +172,7 @@ function RecommendedDjCard({
       >
         <img
           src={avatarUrl}
-          alt={dj.stageName || 'DJ'}
+          alt={stripEmojis(dj.stageName) || 'DJ'}
           onError={imageFallback}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
@@ -144,24 +187,19 @@ function RecommendedDjCard({
             className="block min-w-0"
           >
             <h3 className="font-display text-sm sm:text-base font-bold text-white uppercase tracking-tight truncate group-hover:text-gold transition-colors">
-              {dj.stageName || 'DJ'}
+              {stripEmojis(dj.stageName) || 'DJ'}
             </h3>
           </Link>
           {dj.verified && <VerifiedBadge dj={dj} size={15} className="shrink-0" />}
         </div>
 
         {/* Plays / Mixes (real data only) */}
-        <div className="font-bold text-xs sm:text-sm text-white/90 mt-0.5 truncate">
+        <div className="font-bold text-xs sm:text-sm text-white/90 mt-1 truncate">
           {playsCount > 0 ? `${formatNumber(playsCount)} Plays` : `${formatNumber(mixesCount)} Mixes`}
         </div>
 
-        {/* Location & followers */}
-        <div className="text-[11px] sm:text-xs text-text-muted truncate mt-0.5">
-          {location} · {followersCount} followers
-        </div>
-
         {/* Action Row */}
-        <div className="flex items-center gap-2 mt-2 sm:mt-2.5">
+        <div className="flex items-center gap-2 mt-2.5">
           <Link
             to={`/dj/${djIdentifier}`}
             className="px-3 sm:px-4 py-1.5 rounded-full bg-gold hover:brightness-110 text-black text-xs font-bold uppercase tracking-wider transition-transform hover:scale-105 shrink-0"
@@ -191,7 +229,7 @@ function RoundedMixCard({
   onClick: (mix: any) => void;
 }) {
   if (!mix) return null;
-  const coverUrl = getMediaUrl(mix.coverImage || mix.cover) || '/images/genres/salone-mix.jpg';
+  const coverUrl = getMediaUrl(mix.coverImage || mix.cover, 400) || '/images/genres/salone-mix.jpg';
   const title = mix.genre || mix.title || 'Mix';
   const subtitle = mix.title || `${mix.genre || 'Afrobeats'} Mix`;
 
@@ -222,7 +260,7 @@ function RoundedMixCard({
         <h4 className="font-display font-bold text-xs sm:text-sm md:text-base text-white truncate group-hover:text-gold transition-colors">
           {title}
         </h4>
-        <p className="text-[11px] sm:text-xs text-text-secondary truncate mt-0.5">
+        <p className="text-[0.6875rem] sm:text-xs text-text-secondary truncate mt-0.5">
           {subtitle}
         </p>
       </div>
@@ -257,7 +295,7 @@ function RankedDjRow({ dj, rank }: { dj: any; rank: number }) {
       >
         <img
           src={avatarUrl}
-          alt={dj.stageName || 'DJ'}
+          alt={stripEmojis(dj.stageName) || 'DJ'}
           onError={imageFallback}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           loading="lazy"
@@ -271,13 +309,13 @@ function RankedDjRow({ dj, rank }: { dj: any; rank: number }) {
             to={`/dj/${djIdentifier}`}
             className="font-display text-sm sm:text-base font-bold text-white uppercase tracking-tight truncate group-hover:text-gold transition-colors"
           >
-            {dj.stageName || 'DJ'}
+            {stripEmojis(dj.stageName) || 'DJ'}
           </Link>
           {dj.verified && <VerifiedBadge dj={dj} size={15} className="shrink-0" />}
         </div>
 
         {/* Location & followers */}
-        <div className="flex items-center gap-1 text-[11px] sm:text-xs text-text-muted mt-0.5 truncate">
+        <div className="flex items-center gap-1 text-[0.6875rem] sm:text-xs text-text-muted mt-0.5 truncate">
           <MapPin className="w-3 h-3 text-text-muted shrink-0" />
           <span className="truncate">{location}</span>
           <span className="text-text-muted/50">·</span>
@@ -290,7 +328,7 @@ function RankedDjRow({ dj, rank }: { dj: any; rank: number }) {
             {genres.slice(0, 3).map((g: string) => (
               <span
                 key={g}
-                className="px-2 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider rounded-md bg-white/[0.06] text-text-secondary border border-white/5"
+                className="px-2 py-0.5 text-[0.5625rem] sm:text-[0.625rem] font-bold uppercase tracking-wider rounded-md bg-white/[0.06] text-text-secondary border border-white/5"
               >
                 {g}
               </span>
@@ -334,8 +372,15 @@ function RankedDjRow({ dj, rank }: { dj: any; rank: number }) {
 /* ─────────────────── Main Discover Component ─────────────────── */
 
 export default function Discover() {
-  const { play, setQueue } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
+  const selectedCity = useLocationStore((s) => s.selectedCity);
+  const availableCities = useLocationStore((s) => s.availableCities);
+  const setSelectedCity = useLocationStore((s) => s.setSelectedCity);
   const [forceShow, setForceShow] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const cityFilterParam = selectedCity && selectedCity !== 'All Cities' ? selectedCity : undefined;
 
   // Safety net: never block the page for more than 4s under poor network conditions
   useEffect(() => {
@@ -348,7 +393,7 @@ export default function Discover() {
   const recommendedDjs = recDjsQuery.data || [];
 
   /* ── 2. All/Top DJs for circular avatars & leaderboard ── */
-  const djsFilter = useMemo(() => ({ limit: 16, sortBy: 'ranking' }), []);
+  const djsFilter = useMemo(() => ({ limit: 16, sortBy: 'ranking', city: cityFilterParam }), [cityFilterParam]);
   const djsQuery = useDJs(djsFilter);
   const djs: any[] = (djsQuery.data as any)?.data || [];
 
@@ -356,14 +401,58 @@ export default function Discover() {
   const trendingQuery = useTrendingMixes(10);
   const trendingMixes: any[] = (trendingQuery.data as any) || [];
 
-  /* ── 4. Recently Added (Newest Mixes) ── */
-  const newestFilter = useMemo(() => ({ sortBy: 'newest', limit: 10 }), []);
-  const newestMixesQuery = useMixes(newestFilter);
-  const newestMixes: any[] = (newestMixesQuery.data as any)?.data || [];
+  /* ── 4. Recently Added (Newest Mixes) & Infinite Scroll ── */
+  const [discoverPage, setDiscoverPage] = useState(1);
+  const [infiniteMixes, setInfiniteMixes] = useState<any[]>([]);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  /* ── 5. Recently Played (from store or popular mixes fallback) ── */
-  const playerHistory = usePlayerStore((s) => s.history);
+  useEffect(() => {
+    setDiscoverPage(1);
+    setInfiniteMixes([]);
+  }, [cityFilterParam]);
+
+  const newestFilter = useMemo(
+    () => ({ sortBy: 'newest', page: discoverPage, limit: 12, city: cityFilterParam }),
+    [discoverPage, cityFilterParam]
+  );
+  const newestMixesQuery = useMixes(newestFilter);
+  const newestMixesData: any = newestMixesQuery.data;
+  const newestMixes: any[] = infiniteMixes.length > 0 ? infiniteMixes : newestMixesData?.data || [];
+  const hasMoreDiscoverMixes = (newestMixesData?.meta?.totalPages || 0) > discoverPage;
+
+  useEffect(() => {
+    const pageItems = newestMixesData?.data;
+    if (!Array.isArray(pageItems) || pageItems.length === 0) return;
+    if (discoverPage === 1) {
+      setInfiniteMixes(pageItems);
+    } else {
+      setInfiniteMixes((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        const next = pageItems.filter((m: any) => m?.id && !seen.has(m.id));
+        return [...prev, ...next];
+      });
+    }
+  }, [newestMixesData, discoverPage]);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasMoreDiscoverMixes && !newestMixesQuery.isFetching) {
+          setDiscoverPage((p) => p + 1);
+        }
+      },
+      { rootMargin: '300px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMoreDiscoverMixes, newestMixesQuery.isFetching]);
+
+  /* ── 5. Recently Played (read once on track change to avoid 3s playback position re-renders) ── */
+  const currentTrackId = usePlayerStore((s) => s.currentTrack?.id);
   const recentlyPlayedList = useMemo(() => {
+    const playerHistory = usePlayerStore.getState().history;
     const list = Object.values(playerHistory || {})
       .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
       .map((item) => item?.track)
@@ -372,7 +461,7 @@ export default function Discover() {
     if (list.length > 0) return list.slice(0, 10);
     // Fallback to top mixes if history is empty
     return trendingMixes.slice(0, 10);
-  }, [playerHistory, trendingMixes]);
+  }, [currentTrackId, trendingMixes]);
 
   /* ── Playback Handlers ── */
   const handlePlayMix = (mix: any) => {
@@ -433,26 +522,84 @@ export default function Discover() {
   return (
     <div className="min-h-[100dvh] bg-black pb-32 text-white">
       <SEOHead
-        title="Discover"
-        description="Discover top trending Sierra Leonean DJs, today's hits, recently added mixes, and book verified DJs on Deck Salone."
+        title="Explore"
+        description="Explore music categories, trending Sierra Leonean DJs, popular sets, and book verified DJs on Deck Salone."
       />
 
       {/* Main Container */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-10 sm:space-y-12">
-        {/* ════════ Page Header: Discover ════════ */}
-        <div className="flex items-center justify-between">
-          <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-black uppercase tracking-tight text-white">
-            Discover
+        {/* ════════ Page Header: Explore ════════ */}
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="font-display text-2xl sm:text-4xl font-black tracking-tight text-white">
+            Explore
           </h1>
-          {/* Subtle refresh button */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex items-center">
+              <MapPin className="w-3.5 h-3.5 text-gold absolute left-3 pointer-events-none" />
+              <select
+                aria-label="Select city"
+                value={selectedCity}
+                onChange={(e) => setSelectedCity(e.target.value)}
+                className="h-9 pl-8 pr-3 rounded-full bg-white/[0.06] border border-white/10 text-xs font-bold text-white focus:outline-none focus:border-gold cursor-pointer"
+              >
+                {availableCities.map((city) => (
+                  <option key={city} value={city} className="bg-black text-white">
+                    {city}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {/* Subtle refresh button */}
+            <button
+              onClick={handleRefetchAll}
+              className="p-2 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-text-muted hover:text-gold transition-colors cursor-pointer"
+              title="Refresh Feed"
+              aria-label="Refresh Feed"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* ════════ Search & Categories Grid ════════ */}
+        <div className="space-y-6 -mt-4 sm:-mt-6">
           <button
-            onClick={handleRefetchAll}
-            className="p-2 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-text-muted hover:text-gold transition-colors cursor-pointer"
-            title="Refresh Feed"
-            aria-label="Refresh Feed"
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="w-full flex items-center gap-3 rounded-2xl bg-[#1B1B1B] border border-white/[0.08] px-4 h-12 text-left text-text-muted hover:border-gold/40 transition-colors"
+            aria-label="Search for music, DJs, sets, events"
           >
-            <RefreshCw className="w-4 h-4" />
+            <SearchIcon className="w-[18px] h-[18px] shrink-0" />
+            <span className="text-sm">Search for music, DJs, sets, events...</span>
           </button>
+
+          <div>
+            <DiscoverSectionHeader title="Categories" viewAllLink="/mixes" viewAllLabel="See All" />
+            <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-6 gap-3">
+              {EXPLORE_CATEGORIES.map((cat) => (
+                <Link
+                  key={cat.name}
+                  to={`/mixes?genre=${encodeURIComponent(cat.query)}`}
+                  style={{ background: cat.bgStyle }}
+                  className="group relative aspect-[4/3] rounded-2xl overflow-hidden border border-white/15 hover:border-gold/60 transition-all shadow-lg"
+                >
+                  {/* Subtle centered watermark text matching the genre covers */}
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none px-2 text-center opacity-20 group-hover:opacity-30 group-hover:scale-105 transition-all duration-300">
+                    <span className="text-[0.6875rem] sm:text-xs font-bold uppercase tracking-widest text-white">
+                      {cat.name}
+                    </span>
+                    <span className="text-[0.5rem] sm:text-[0.5625rem] font-medium text-white/80 mt-0.5 truncate max-w-full">
+                      {cat.subtitle}
+                    </span>
+                  </div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+                  <span className="absolute bottom-2.5 left-3 right-3 text-xs sm:text-sm font-bold text-white truncate drop-shadow">
+                    {cat.name}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* ════════ SKELETON LOADER ════════ */}
@@ -485,7 +632,7 @@ export default function Discover() {
         )}
 
         {/* ════════ EMPTY CONTENT FALLBACK ════════ */}
-        {!showSkeleton && !isAllError && !hasAnyContent && (
+        {!isInitialLoading && !showSkeleton && !isAllError && !hasAnyContent && (
           <div className="rounded-3xl border border-white/10 bg-neutral-900/50 p-8 sm:p-12 text-center space-y-4 max-w-xl mx-auto">
             <div className="w-12 h-12 rounded-full bg-gold/10 text-gold flex items-center justify-center mx-auto">
               <Disc3 className="w-6 h-6" />
@@ -521,7 +668,7 @@ export default function Discover() {
             </h2>
             <div className="flex items-center gap-3 sm:gap-4 md:gap-5 overflow-x-auto scrollbar-hide py-1">
               {recommendedDjs.map((dj: any) => (
-                <div key={dj.id} className="w-[280px] xs:w-[320px] sm:w-[360px] md:w-[380px] shrink-0">
+                <div key={dj.id} className="w-[min(280px,82vw)] sm:w-[360px] md:w-[380px] shrink-0">
                   <RecommendedDjCard dj={dj} onPlay={handlePlayDj} />
                 </div>
               ))}
@@ -529,42 +676,69 @@ export default function Discover() {
           </section>
         )}
 
-        {/* ════════ Section 2: DJs (Circular Avatars) ════════ */}
+        {/* ════════ Section 2: Trending DJs (5 DJs) ════════ */}
         {!showSkeleton && djs.length > 0 && (
           <section>
-            <DiscoverSectionHeader title="DJs" viewAllLink="/rankings" />
-            <div className="flex items-center gap-4 sm:gap-6 overflow-x-auto scrollbar-hide py-2">
-              {djs.map((dj: any) => {
+            <DiscoverSectionHeader title="Trending DJs" viewAllLink="/rankings" viewAllLabel="See All" />
+            <div className="flex items-start justify-start gap-4 sm:gap-6 md:gap-8 lg:gap-10 overflow-x-auto scrollbar-hide py-2">
+              {djs.slice(0, 5).map((dj: any) => {
                 const djIdentifier = dj.user?.username || dj.username || dj.id || '';
+                const genreLabel = Array.isArray(dj.genres) && dj.genres.length > 0 ? dj.genres[0] : '';
                 return (
                   <Link
                     key={dj.id}
                     to={`/dj/${djIdentifier}`}
-                    className="flex flex-col items-center gap-2 shrink-0 group"
+                    className="flex flex-col items-center gap-2 group shrink-0 w-[82px] xs:w-[90px] sm:w-[110px]"
                   >
-                    <div className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-full overflow-hidden border-2 border-white/10 group-hover:border-gold transition-all duration-300 group-hover:scale-105 shadow-md bg-neutral-900">
+                    <div
+                      className={`relative w-[76px] h-[76px] xs:w-[84px] xs:h-[84px] sm:w-[96px] sm:h-[96px] rounded-full border-2 ${
+                        dj.verified ? 'border-gold' : 'border-transparent'
+                      } p-[2px] transition-transform duration-300 group-hover:scale-105`}
+                    >
                       <img
                         src={getAvatarImageUrl(dj.avatar)}
-                        alt={dj.stageName || 'DJ'}
+                        alt={stripEmojis(dj.stageName) || 'DJ'}
                         onError={imageFallback}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full rounded-full object-cover bg-neutral-900"
                         loading="lazy"
                       />
+                      {dj.verified && (
+                        <span className="absolute -bottom-0.5 -right-0.5 w-[22px] h-[22px] rounded-full bg-gold text-black flex items-center justify-center">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                        </span>
+                      )}
                     </div>
-                    <span className="text-xs font-bold text-text-secondary group-hover:text-gold transition-colors truncate max-w-[90px] sm:max-w-[110px] text-center">
-                      {dj.stageName || 'DJ'}
-                    </span>
+                    <div className="w-full text-center min-w-0">
+                      <p className="text-xs font-bold text-white group-hover:text-gold transition-colors truncate">
+                        {stripEmojis(dj.stageName) || 'DJ'}
+                      </p>
+                      {genreLabel && <p className="text-[0.6875rem] text-text-muted truncate mt-0.5">{genreLabel}</p>}
+                    </div>
                   </Link>
                 );
               })}
             </div>
+
+            {/* Book a DJ CTA */}
+            <Link
+              to="/booking"
+              className="mt-6 flex items-center justify-between gap-4 rounded-2xl bg-[#0d0d0d] border border-white/[0.08] p-5 hover:border-gold/40 transition-colors"
+            >
+              <div className="min-w-0">
+                <h3 className="font-display text-lg font-black uppercase tracking-tight text-white">Need a DJ for your event?</h3>
+                <p className="text-xs text-text-muted mt-1">Pick a DJ, send your date and budget, and get a reply.</p>
+              </div>
+              <span className="shrink-0 w-11 h-11 rounded-full bg-gold text-black flex items-center justify-center">
+                <ArrowUpRight className="w-5 h-5" />
+              </span>
+            </Link>
           </section>
         )}
 
-        {/* ════════ Section 3: Todays hits ════════ */}
+        {/* ════════ Section 3: Popular Sets ════════ */}
         {!showSkeleton && trendingMixes.length > 0 && (
           <section>
-            <DiscoverSectionHeader title="Todays hits" viewAllLink="/mixes?sortBy=trending" />
+            <DiscoverSectionHeader title="Popular Sets" viewAllLink="/mixes?sortBy=trending" viewAllLabel="See All" />
             <div className="flex items-start gap-4 sm:gap-5 overflow-x-auto scrollbar-hide py-1">
               {trendingMixes.map((mix: any) => (
                 <RoundedMixCard key={mix.id} mix={mix} onClick={handlePlayMix} />
@@ -590,7 +764,7 @@ export default function Discover() {
           <section>
             <DiscoverSectionHeader title="Recently Added" viewAllLink="/mixes?sortBy=newest" />
             <div className="flex items-start gap-4 sm:gap-5 overflow-x-auto scrollbar-hide py-1">
-              {newestMixes.map((mix: any) => (
+              {newestMixes.slice(0, 10).map((mix: any) => (
                 <RoundedMixCard key={mix.id} mix={mix} onClick={handlePlayMix} />
               ))}
             </div>
@@ -608,7 +782,62 @@ export default function Discover() {
             </div>
           </section>
         )}
+
+        {/* ════════ Section 7: Explore All Sets (Infinite Scroll) ════════ */}
+        {!showSkeleton && newestMixes.length > 0 && (
+          <section className="space-y-4 pt-4">
+            <DiscoverSectionHeader title="Explore All Sets" viewAllLink="/mixes" viewAllLabel="See All" />
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+              {newestMixes.map((mix: any) => {
+                const coverUrl = getMediaUrl(mix.coverImage || mix.cover) || '/images/genres/salone-mix.jpg';
+                const title = stripEmojis(mix.title) || 'Mix';
+                const djName = stripEmojis(mix.dj?.stageName || mix.dj) || 'DJ';
+                return (
+                  <div
+                    key={mix.id}
+                    onClick={() => handlePlayMix(mix)}
+                    className="group cursor-pointer select-none"
+                  >
+                    <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 group-hover:border-gold/40 transition-all shadow-md">
+                      <img
+                        src={coverUrl}
+                        alt={title}
+                        onError={imageFallback}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        loading="lazy"
+                      />
+                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <div className="w-10 h-10 rounded-full bg-gold text-black flex items-center justify-center shadow-lg">
+                          <Play className="w-4 h-4 fill-black ml-0.5" />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2 px-0.5">
+                      <h4 className="font-bold text-xs sm:text-sm text-white truncate group-hover:text-gold transition-colors">
+                        {title}
+                      </h4>
+                      <p className="text-[0.6875rem] sm:text-xs text-text-secondary truncate mt-0.5">
+                        {djName}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Infinite Scroll Sentinel */}
+            <div ref={loadMoreRef} className="py-6 flex justify-center">
+              {newestMixesQuery.isFetching && discoverPage > 1 && (
+                <div className="inline-flex items-center gap-2 text-xs font-medium text-text-muted">
+                  <Loader2 className="w-4 h-4 animate-spin text-gold" />
+                  <span>Loading more sets...</span>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       </div>
+      <SearchModal open={searchOpen} onOpenChange={setSearchOpen} />
     </div>
   );
 }

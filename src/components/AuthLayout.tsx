@@ -57,7 +57,7 @@ export default function AuthLayout({ children, quote, statLine }: AuthLayoutProp
           transition={{ duration: 0.6, delay: 0.3 }}
           className="relative z-10 max-w-md mt-4"
         >
-          <p className="text-[18px] leading-relaxed text-text-secondary font-body">
+          <p className="text-[1.125rem] leading-relaxed text-text-secondary font-body">
             {quote}
           </p>
           {statLine && (
@@ -92,7 +92,7 @@ export default function AuthLayout({ children, quote, statLine }: AuthLayoutProp
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, delay: 0.2 }}
-        className="flex flex-1 items-center justify-center bg-black-elevated p-4 sm:p-6 lg:p-8"
+        className="flex flex-1 items-start lg:items-center justify-center bg-black lg:bg-black-elevated px-4 pb-8 pt-[max(16px,env(safe-area-inset-top,0px))] sm:p-6 lg:p-8"
       >
         <div className="w-full max-w-[440px]">
           <Link to="/" className="lg:hidden mb-6 text-center hover:opacity-80 transition-opacity block">

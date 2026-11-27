@@ -66,7 +66,7 @@ router.post('/', softAuthMiddleware, reportLimiter, async (req: any, res: any) =
       const notifications = adminUsers.map((admin: any) => ({
         userId: admin.id,
         type: 'SYSTEM',
-        title: `⚠️ Violation Reported (${reason})`,
+        title: `Violation Reported (${reason})`,
         body: `Report #${report.id.slice(-6)}: ${details.slice(0, 100)}...`,
         actionUrl: `/admin?tab=violations&reportId=${report.id}`,
         entityId: report.id,

@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, Outlet, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useSyncAppHeaderHeight } from '@/lib/scrollManager';
 import {
   Bell,
   ChevronRight,
@@ -19,13 +19,14 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { usePlayerStore } from '@/stores/playerStore';
-import MobileTabBar from '@/components/MobileTabBar';
+import BottomNav from '@/components/BottomNav';
 import NotificationBell from '@/components/NotificationBell';
 import UserDropdownMenu from '@/components/UserDropdownMenu';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import { getAvatarImageUrl } from '@/lib/utils';
+import { useNotificationBadges } from '@/hooks/useNotifications';
 
 const navItems = [
   { icon: CalendarCheck, label: 'My Bookings', path: '/user/bookings' },
@@ -46,8 +47,11 @@ export default function UserDashboardLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [manualCollapse, setManualCollapse] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const headerRef = useRef<HTMLElement | null>(null);
+  useSyncAppHeaderHeight(headerRef);
 
   const displayName = user?.username || user?.email?.split('@')[0] || 'User';
+  const { data: badgeCounts } = useNotificationBadges();
   const avatarUrl = getAvatarImageUrl(user?.avatar || user?.djProfile?.avatar);
   const initials = displayName.slice(0, 2).toUpperCase();
 
@@ -77,27 +81,45 @@ export default function UserDashboardLayout() {
   const NavItem = ({ item }: { item: typeof navItems[0] }) => {
     const active = isActive(item.path);
     const Icon = item.icon;
+    const badgeCount =
+      item.path.includes('/bookings')
+        ? badgeCounts?.bookings || 0
+        : item.path.includes('/messages')
+        ? badgeCounts?.messages || 0
+        : item.path.includes('/notifications')
+        ? badgeCounts?.notifications || 0
+        : 0;
 
     return (
       <Link
         to={item.path}
         className={cn(
-          'flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 group',
+          'flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 group relative',
           active
             ? 'bg-gold/10 text-gold'
             : 'text-text-secondary hover:text-text-primary hover:bg-black-elevated'
         )}
       >
         <div className={cn(
-          'flex items-center justify-center w-9 h-9 rounded-lg transition-colors',
+          'relative flex items-center justify-center w-9 h-9 rounded-lg transition-colors',
           active ? 'bg-gold/20' : 'bg-transparent group-hover:bg-black-surface'
         )}>
           <Icon className="w-5 h-5" />
+          {collapsed && badgeCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#FFF559] text-black text-[0.5625rem] font-extrabold flex items-center justify-center">
+              {badgeCount > 99 ? '99+' : badgeCount}
+            </span>
+          )}
         </div>
         {!collapsed && (
           <span className="text-sm font-medium flex-1">{item.label}</span>
         )}
-        {!collapsed && active && (
+        {!collapsed && badgeCount > 0 && (
+          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#FFF559] text-black text-[0.6875rem] font-extrabold flex items-center justify-center">
+            {badgeCount > 99 ? '99+' : badgeCount}
+          </span>
+        )}
+        {!collapsed && active && badgeCount === 0 && (
           <ChevronRight className="w-4 h-4 text-gold/60" />
         )}
       </Link>
@@ -118,7 +140,7 @@ export default function UserDashboardLayout() {
         />
         {!collapsed && (
           <div className="overflow-hidden">
-            <p className="text-[10px] text-text-muted uppercase tracking-wider">Fan Space</p>
+            <p className="text-[0.625rem] text-text-muted uppercase tracking-wider">Fan Space</p>
           </div>
         )}
       </Link>
@@ -184,10 +206,10 @@ export default function UserDashboardLayout() {
   );
 
   return (
-    <div className="min-h-screen bg-black flex">
+    <div className="min-h-dvh bg-black flex">
       {/* Desktop Sidebar */}
       <aside
-        className="hidden md:flex flex-col fixed top-0 left-0 h-screen border-r border-dark-gray transition-all duration-300 z-40 bg-black"
+        className="hidden md:flex flex-col fixed top-0 left-0 h-dvh border-r border-dark-gray transition-all duration-300 z-40 bg-black"
         style={{ width: sidebarWidth }}
       >
         <SidebarContent />
@@ -196,12 +218,12 @@ export default function UserDashboardLayout() {
       {/* Main Content Area */}
       <div
         className={cn(
-          'flex-1 flex flex-col min-h-screen min-w-0 transition-all duration-300 ml-0',
+          'flex-1 flex flex-col min-h-dvh min-w-0 overflow-x-clip transition-all duration-300 ml-0',
           collapsed ? 'md:ml-[72px]' : 'md:ml-[260px]'
         )}
       >
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 bg-black/90 backdrop-blur-xl border-b border-dark-gray pt-[env(safe-area-inset-top,0px)]">
+        <header ref={headerRef} data-app-header className="sticky top-0 z-30 bg-black/90 backdrop-blur-xl border-b border-dark-gray pt-[env(safe-area-inset-top,0px)]">
           <div className="flex items-center justify-between h-14 sm:h-16 px-3 sm:px-4 lg:px-6">
             {/* Left: Sidebar toggle + Breadcrumb */}
             <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm">
@@ -258,26 +280,22 @@ export default function UserDashboardLayout() {
 
         {/* Page Content */}
         <main
+          data-app-main
           className={cn(
-            'flex-1 p-4 md:p-6 transition-all duration-300',
-            currentTrack ? 'pb-40 md:pb-24' : 'pb-20 md:pb-6'
+            'flex-1 transition-all duration-300',
+            location.pathname.startsWith('/user/settings') || location.pathname.startsWith('/user/notifications')
+              ? 'p-0 md:p-6'
+              : 'p-4 md:p-6',
+            currentTrack ? 'pb-nav-player-safe md:pb-24' : 'pb-nav-safe md:pb-6'
           )}
         >
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2, ease: 'easeOut' }}
-            >
-              <Outlet />
-            </motion.div>
-          </AnimatePresence>
+          <div key={location.pathname}>
+            <Outlet />
+          </div>
         </main>
       </div>
 
-      <MobileTabBar items={navItems} />
+      <BottomNav />
     </div>
   );
 }

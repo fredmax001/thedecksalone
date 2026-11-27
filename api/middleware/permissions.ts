@@ -263,7 +263,7 @@ export const requireProOrAdmin = async (req: Request, res: Response, next: NextF
     }
 
     const adminRoles = ['ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'SUPPORT_ADMIN', 'VERIFICATION_ADMIN', 'MODERATOR'];
-    if (adminRoles.includes(authUser.role)) {
+    if (adminRoles.includes(authUser.role) || authUser.role === 'EVENT_ORGANIZER') {
         return next();
     }
 

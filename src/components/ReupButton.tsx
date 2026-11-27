@@ -56,6 +56,8 @@ export function ReupButton({ mixId, size = 'md', showCount = true, className }: 
       } else {
         await reup.mutateAsync(mixId);
       }
+    } catch {
+      // Handled by useReupMix / useUnreupMix onError rollback & toast
     } finally {
       setIsPending(false);
     }

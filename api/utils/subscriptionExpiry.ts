@@ -59,7 +59,7 @@ async function processSubscriptionExpirations(now: Date = new Date()) {
             await createNotification({
                 userId: user.id,
                 type: 'SYSTEM',
-                title: '🔒 Subscription Expired',
+                title: 'Subscription Expired',
                 body: 'Your Pro/Pro+ subscription has ended and the grace period is over. Renew now to restore unlimited uploads, DJ sets, and ticketing.',
                 actionUrl: '/dashboard/subscription',
                 sendEmail: true,
@@ -129,8 +129,8 @@ async function processSubscriptionExpirations(now: Date = new Date()) {
 
         const daysLeft = inGrace ? daysUntilGraceEnd(expiresAt, now) : daysUntilExpiry(expiresAt, now);
         const title = inGrace
-            ? `⏰ Final Reminder: ${daysLeft} ${daysLeft === 1 ? 'Day' : 'Days'} Left on Your Subscription`
-            : `⏰ Subscription Expiring in ${daysLeft} ${daysLeft === 1 ? 'Day' : 'Days'}`;
+            ? `Final Reminder: ${daysLeft} ${daysLeft === 1 ? 'Day' : 'Days'} Left on Your Subscription`
+            : `Subscription Expiring in ${daysLeft} ${daysLeft === 1 ? 'Day' : 'Days'}`;
 
         await createNotification({
             userId: user.id,

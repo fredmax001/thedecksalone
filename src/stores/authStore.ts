@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import api from '@/lib/api';
 import { safeLocalStorage, safeGetItem, safeSetItem, safeRemoveItem } from '@/lib/safeStorage';
 
-export type UserRole = 'USER' | 'DJ' | 'ADMIN' | 'MODERATOR' | 'FINANCE_ADMIN' | 'SUPPORT_ADMIN' | 'VERIFICATION_ADMIN' | 'SUPER_ADMIN';
+export type UserRole = 'USER' | 'DJ' | 'EVENT_ORGANIZER' | 'ADMIN' | 'MODERATOR' | 'FINANCE_ADMIN' | 'SUPPORT_ADMIN' | 'VERIFICATION_ADMIN' | 'SUPER_ADMIN';
 
 export interface User {
   id: string;
@@ -12,6 +12,11 @@ export interface User {
   name?: string;
   avatar?: string;
   role: UserRole;
+  roles?: Array<'USER' | 'DJ' | 'EVENT_ORGANIZER'>;
+  favoriteGenres?: string[];
+  bio?: string | null;
+  location?: string | null;
+  emailVerified?: boolean;
   phone?: string;
   phoneVerified?: boolean;
   gender?: string | null;
@@ -21,10 +26,28 @@ export interface User {
   subscriptionTier?: string;
   subscriptionActivatedAt?: string | Date | null;
   subscriptionExpiresAt?: string | Date | null;
+  onboardingVersion?: number;
+  onboardingState?: Record<string, any> | null;
+  onboardingStartedAt?: string | Date | null;
+  onboardingCompletedAt?: string | Date | null;
+  listenerActivatedAt?: string | Date | null;
+  djFirstMixPublishedAt?: string | Date | null;
+  organiserProfileCompletedAt?: string | Date | null;
+  onboardingStatus?: any;
+  profileCompletion?: any;
 
   djProfile?: {
     id: string;
     stageName: string;
+    fullName?: string;
+    bio?: string | null;
+    city?: string | null;
+    country?: string | null;
+    genres?: string[];
+    eventTypes?: string[];
+    website?: string | null;
+    whatsappNumber?: string | null;
+    socialLinks?: Record<string, any> | null;
     avatar?: string;
     verified?: boolean;
     isPro?: boolean;
@@ -120,7 +143,7 @@ interface AuthState {
   savedAccounts: SavedAccount[];
   setAuth: (user: User, token: string) => void;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  register: (email: string, password: string, role: UserRole, phone?: string, gender?: string, country?: string, turnstileToken?: string, utmParams?: UtmParameters) => Promise<{ success: boolean; error?: string }>;
+  register: (email: string, password: string, role: UserRole, phone?: string, gender?: string, country?: string, turnstileToken?: string, utmParams?: UtmParameters, extraData?: Record<string, unknown>) => Promise<{ success: boolean; error?: string }>;
   switchAccount: (accountId: string) => Promise<boolean>;
   removeSavedAccount: (accountId: string) => void;
   logout: (all?: boolean) => void;
@@ -148,6 +171,8 @@ export const useAuthStore = create<AuthState>()(
         // Clear stale query cache (memory + disk) before establishing new user session
         queryClient.clear();
         clearPersistedQueryCache();
+        safeSetItem('ds_onboarded', '1');
+        safeSetItem('ds_intro_played', '1');
         const nextAccounts = user.id ? upsertSavedAccount(get().savedAccounts, user, token) : get().savedAccounts;
         set({ user, token, isAuthenticated: true, savedAccounts: nextAccounts });
         if (user.id) {
@@ -157,12 +182,15 @@ export const useAuthStore = create<AuthState>()(
 
       login: async (email, password) => {
         try {
-          const res = await api.post('/auth/login', { email, password });
+          const cleanEmail = (email || '').trim();
+          const res = await api.post('/auth/login', { email: cleanEmail, password });
           if (res.data.success) {
             const { user, token } = res.data.data;
             // Purge any guest or prior user query cache (memory + disk)
             queryClient.clear();
             clearPersistedQueryCache();
+            safeSetItem('ds_onboarded', '1');
+            safeSetItem('ds_intro_played', '1');
             const nextAccounts = upsertSavedAccount(get().savedAccounts, user, token);
             set({ user, token, isAuthenticated: true, savedAccounts: nextAccounts });
             usePlayerStore.getState().setCurrentUserId(user.id);
@@ -172,29 +200,42 @@ export const useAuthStore = create<AuthState>()(
           }
           return { success: false, error: 'Login failed' };
         } catch (error: any) {
-          return { success: false, error: getApiErrorMessage(error, 'Invalid credentials') };
+          const apiMsg = error?.response?.data?.error;
+          if (apiMsg) {
+            return { success: false, error: apiMsg };
+          }
+          if (!error?.response) {
+            return { success: false, error: 'Network error. Please check your connection.' };
+          }
+          return { success: false, error: 'Invalid credentials. Please check your email/username and password.' };
         }
       },
 
-      register: async (email, password, role, phone, gender, country, turnstileToken, utmParams) => {
+      register: async (email, password, role, phone, gender, country, turnstileToken, utmParams, extraData) => {
         try {
+          const cleanEmail = (email || '').trim();
+          const cleanPhone = phone ? phone.trim() : undefined;
           const res = await api.post('/auth/register', {
-            email,
+            email: cleanEmail,
             password,
             role,
-            phone,
+            phone: cleanPhone,
             gender,
             country,
             turnstileToken,
             ...(utmParams || {}),
+            ...(extraData || {}),
           });
           if (res.data.success) {
             const { user, token } = res.data.data;
             queryClient.clear();
             clearPersistedQueryCache();
+            safeSetItem('ds_onboarded', '1');
+            safeSetItem('ds_intro_played', '1');
             const nextAccounts = upsertSavedAccount(get().savedAccounts, user, token);
             set({ user, token, isAuthenticated: true, savedAccounts: nextAccounts });
             usePlayerStore.getState().setCurrentUserId(user.id);
+            get().fetchMe();
             return { success: true };
           }
           return { success: false, error: 'Registration failed' };
@@ -286,10 +327,11 @@ export const useAuthStore = create<AuthState>()(
         const remaining = accounts.filter((a) => a.id !== currentUserId);
 
         if (all || remaining.length === 0) {
-          // Clear all auth tokens & saved accounts
+          // Clear all auth tokens & saved accounts while preserving first-time install flag (do not treat logout as new install)
           safeRemoveItem('decksalone-auth');
           safeRemoveItem('soundit-auth');
           safeRemoveItem('token');
+          safeSetItem('ds_onboarded', '1');
 
           set({ user: null, token: null, isAuthenticated: false, savedAccounts: [] });
         } else {
@@ -313,6 +355,7 @@ export const useAuthStore = create<AuthState>()(
           const res = await api.get('/auth/me');
           if (res.data.success) {
             const userData = res.data.data;
+            safeSetItem('ds_onboarded', '1');
             const nextAccounts = upsertSavedAccount(get().savedAccounts, userData, token);
             set({ user: userData, token, isAuthenticated: true, isLoading: false, savedAccounts: nextAccounts });
             usePlayerStore.getState().setCurrentUserId(userData.id);

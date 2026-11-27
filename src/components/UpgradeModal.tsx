@@ -1,6 +1,6 @@
 import React from 'react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Lock, Zap, Crown, Check, ArrowRight, X, Sparkles } from 'lucide-react';
+import { Lock, Zap, Crown, Check, ArrowRight, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -209,14 +209,13 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                                         initial={{ opacity: 0, y: 6 }}
                                         animate={{ opacity: 1, y: 0 }}
                                         transition={{ delay: 0.15 }}
-                                        className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.2em] px-3 py-1 rounded-full"
+                                        className="inline-flex items-center text-[0.625rem] font-bold uppercase tracking-[0.2em] px-3 py-1 rounded-full"
                                         style={{
                                             background: `${tier.primaryColor}18`,
                                             border: `1px solid ${tier.primaryColor}35`,
                                             color: tier.primaryColor,
                                         }}
                                     >
-                                        <Sparkles size={9} />
                                         {tier.name} Feature
                                     </motion.span>
                                 </div>
@@ -308,7 +307,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                                     <ArrowRight size={16} />
                                 </motion.button>
 
-                                <p className="text-center text-[11px] text-white/20 mt-4">
+                                <p className="text-center text-[0.6875rem] text-white/20 mt-4">
                                     Cancel anytime · Manual payment approval · Instant activation
                                 </p>
                             </div>

@@ -5,7 +5,11 @@ import { isAdminRole } from '@/constants/roles';
 export function useRequireDj() {
   const { user } = useAuthStore();
 
-  const isDj = user?.role === 'DJ' || isAdminRole(user?.role) || Boolean(user?.djProfile);
+  const isDj =
+    user?.role === 'DJ' ||
+    user?.role === 'EVENT_ORGANIZER' ||
+    isAdminRole(user?.role) ||
+    Boolean(user?.djProfile);
 
   useEffect(() => {
     if (!isDj) {

@@ -50,7 +50,28 @@ export default function AuthCallback() {
       fetchMe()
         .then(() => {
           toast.success('Successfully signed in with Google!');
-          const user = useAuthStore.getState().user;
+          const user = useAuthStore.getState().user as any;
+          let preferredRole: string | null = null;
+          try {
+            preferredRole = localStorage.getItem('ds_preferred_role');
+            if (preferredRole) localStorage.removeItem('ds_preferred_role');
+          } catch {}
+          const hasPriorOnboardingActivity = Boolean(
+            user?.onboardingCompletedAt ||
+              user?.listenerActivatedAt ||
+              user?.djFirstMixPublishedAt ||
+              user?.organiserProfileCompletedAt
+          );
+          if (user && !hasPriorOnboardingActivity && preferredRole) {
+            const setupRoute =
+              preferredRole === 'DJ'
+                ? '/onboarding/setup?role=DJ&step=identity'
+                : preferredRole === 'EVENT_ORGANIZER'
+                ? '/onboarding/setup?role=EVENT_ORGANIZER&step=details'
+                : '/onboarding/setup?role=USER&step=interests';
+            navigate(setupRoute, { replace: true });
+            return;
+          }
           redirectAfterAuth(user?.role, navigate, { replace: true });
         })
         .catch((err) => {
@@ -66,7 +87,7 @@ export default function AuthCallback() {
   }, [navigate, location, fetchMe, setAuth]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-black text-text-primary p-4">
+    <div className="min-h-dvh flex items-center justify-center bg-black text-text-primary p-4">
       <div className="text-center max-w-sm rounded-2xl bg-[#121110] border border-white/10 p-8 shadow-2xl">
         {errorMessage ? (
           <div className="space-y-3">
@@ -75,7 +96,7 @@ export default function AuthCallback() {
             </div>
             <h2 className="text-base font-bold text-white uppercase">Authentication Failed</h2>
             <p className="text-xs text-text-secondary">{errorMessage}</p>
-            <p className="text-[11px] text-text-muted">Redirecting to login...</p>
+            <p className="text-[0.6875rem] text-text-muted">Redirecting to login...</p>
           </div>
         ) : (
           <div className="space-y-3">

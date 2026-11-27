@@ -12,6 +12,7 @@ import { useOnsiteDashboard, useOnsiteGuests, useOnsiteCheckin, useOnsiteWalkin,
 import { formatCurrency } from '@/lib/formatting';
 import { formatEventDate } from '@/lib/dateTime';
 import { getApiErrorMessage } from '@/lib/apiErrors';
+import { getEventOnsiteUrl } from '@/lib/publicUrl';
 import { DashboardSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import {
@@ -30,7 +31,7 @@ export default function OnsiteTools() {
 
   if (!token) {
     return (
-      <div className="min-h-screen bg-black text-white flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-black text-white flex items-center justify-center p-6">
         <div className="text-center">
           <AlertCircle className="w-12 h-12 text-gold mx-auto mb-4" />
           <h1 className="text-xl font-bold mb-2">Access Required</h1>
@@ -54,7 +55,7 @@ export default function OnsiteTools() {
       stats: 'Stats',
     };
     return (
-      <div className="min-h-screen bg-black text-white flex flex-col">
+      <div className="min-h-dvh bg-black text-white flex flex-col">
         <SubViewHeader title={titles[view]} onBack={() => setView('home')} eventId={eventId!} />
         <div className="flex-1 overflow-y-auto">
           {view === 'scanner' && <ScannerTab eventId={eventId!} token={token} />}
@@ -67,7 +68,7 @@ export default function OnsiteTools() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col">
+    <div className="min-h-dvh bg-black text-white flex flex-col">
       <OnsiteHeader eventId={eventId!} />
       <div className="flex-1 overflow-y-auto px-4 pb-8">
         <HomeView eventId={eventId!} onNavigate={setView} />
@@ -87,7 +88,7 @@ function OnsiteHeader({ eventId }: { eventId: string }) {
   };
 
   const handleShare = async () => {
-    const url = `${window.location.origin}/events/${eventId}/onsite`;
+    const url = getEventOnsiteUrl(eventId || '');
     try {
       if (navigator.share) {
         await navigator.share({ title: 'On-site Check-In', url });

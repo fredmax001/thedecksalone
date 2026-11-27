@@ -16,7 +16,7 @@ const {
   getHallOfFameCandidates,
 } = require('../utils/mixDiscovery');
 const { getActiveCampaigns, applyCampaignBoost } = require('../utils/campaignBoost');
-const { withCache } = require('../utils/redis');
+const { withCache, clearCachePrefix } = require('../utils/redis');
 const { asyncHandler } = require('../middleware/asyncHandler');
 const { ok, fail } = require('../utils/response');
 const { toPublicAudioUrl } = require('../utils/mixAudio');
@@ -62,14 +62,20 @@ router.get('/mixes', conditionalSearchLimiter, asyncHandler(async (req, res) => 
   }
 
   const { genre, category, search, page, limit, sortBy } = parsed.data;
-  const result = await discoverMixes({
-    genre,
-    category,
-    search,
-    page: parseInt(page) || 1,
-    limit: parseInt(limit) || 20,
-    sortBy,
-  });
+  const pageNum = parseInt(page) || 1;
+  const limitNum = parseInt(limit) || 20;
+  const cacheKey = `discover:mixes:list:${genre || 'all'}:${category || 'all'}:${search || 'all'}:${pageNum}:${limitNum}:${sortBy || 'discovery'}`;
+
+  const result = await withCache(cacheKey, 180, async () =>
+    discoverMixes({
+      genre,
+      category,
+      search,
+      page: pageNum,
+      limit: limitNum,
+      sortBy,
+    })
+  );
 
   return res.json({ success: true, ...result });
 }));
@@ -87,7 +93,9 @@ router.get('/mixes/trending', asyncHandler(async (req, res) => {
 // GET /api/discover/mixes/for-you — Personalized recommendations (auth required)
 router.get('/mixes/for-you', authMiddleware, asyncHandler(async (req, res) => {
   const limitNum = Math.min(20, Math.max(1, parseInt(req.query.limit) || 10));
-  const mixes = await getPersonalizedRecommendations(req.user.id, limitNum);
+  const mixes = await withCache(`discover:mixes:for-you:${req.user.id}:${limitNum}`, 180, async () =>
+    getPersonalizedRecommendations(req.user.id, limitNum)
+  );
   return ok(res, mixes);
 }));
 
@@ -134,10 +142,10 @@ router.get('/djs', conditionalSearchLimiter, asyncHandler(async (req, res) => {
   }
 
   const orderBy: any = {};
-  if (sortBy === 'followers') orderBy.followers = { _count: 'desc' };
-  else if (sortBy === 'bookings') orderBy.bookingsAsDj = { _count: 'desc' };
+  if (sortBy === 'followers') orderBy.totalFollowers = 'desc';
+  else if (sortBy === 'bookings') orderBy.totalBookings = 'desc';
   else if (sortBy === 'newest') orderBy.createdAt = 'desc';
-  else if (sortBy === 'mixes') orderBy.mixes = { _count: 'desc' };
+  else if (sortBy === 'mixes') orderBy.totalMixes = 'desc';
   else if (sortBy === 'rating') orderBy.averageRating = 'desc';
   else orderBy.rankingScore = 'desc'; // Phase 2: trust pre-computed weekly ranking score
 
@@ -149,7 +157,6 @@ router.get('/djs', conditionalSearchLimiter, asyncHandler(async (req, res) => {
       select: {
         ...DJ_PROFILE_PUBLIC_SELECT,
         user: { select: { username: true } },
-        mixes: { select: { plays: true } },
         streamingPlatforms: { select: { streams: true } },
         _count: { select: { mixes: true, bookingsAsDj: true, followers: true, events: true } },
       },
@@ -165,7 +172,6 @@ router.get('/djs', conditionalSearchLimiter, asyncHandler(async (req, res) => {
       select: {
         ...DJ_PROFILE_PUBLIC_SELECT,
         user: { select: { username: true } },
-        mixes: { select: { plays: true } },
         streamingPlatforms: { select: { streams: true } },
         _count: { select: { mixes: true, bookingsAsDj: true, followers: true, events: true } },
       },
@@ -173,12 +179,32 @@ router.get('/djs', conditionalSearchLimiter, asyncHandler(async (req, res) => {
     prisma.djProfile.count({ where }),
   ]);
 
+  // Batch-aggregate mix plays via a single groupBy query instead of loading all Mix rows
+  const allFetchedDjIds = Array.from(
+    new Set([...(djs || []).map((d: any) => d.id), ...(promotedDjs || []).map((d: any) => d.id)])
+  );
+  const playSumsByDj = new Map<string, number>();
+  if (allFetchedDjIds.length > 0 && prisma.mix?.groupBy) {
+    const playSums = await prisma.mix
+      .groupBy({
+        by: ['djId'],
+        where: { djId: { in: allFetchedDjIds }, isPublic: true },
+        _sum: { plays: true },
+      })
+      .catch(() => []);
+    for (const row of playSums || []) {
+      playSumsByDj.set(row.djId, row._sum?.plays || 0);
+    }
+  }
+
   const enrich = (dj: any, indexOffset = 0) => {
-    const realTotalFollowers = dj._count?.followers || 0;
-    const realTotalMixes = dj._count?.mixes || (dj.mixes?.length || 0);
-    const realTotalEvents = dj._count?.events || 0;
-    const realTotalBookings = dj._count?.bookingsAsDj || 0;
-    const mixPlays = (dj.mixes || []).reduce((sum: number, m: any) => sum + (m.plays || 0), 0);
+    const realTotalFollowers = dj._count?.followers ?? dj.totalFollowers ?? 0;
+    const realTotalMixes = dj._count?.mixes ?? (dj.mixes?.length || dj.totalMixes || 0);
+    const realTotalEvents = dj._count?.events ?? dj.totalEvents ?? 0;
+    const realTotalBookings = dj._count?.bookingsAsDj ?? dj.totalBookings ?? 0;
+    const mixPlays = playSumsByDj.has(dj.id)
+      ? (playSumsByDj.get(dj.id) || 0)
+      : (dj.mixes || []).reduce((sum: number, m: any) => sum + (m.plays || 0), 0);
     const externalStreams = (dj.streamingPlatforms || []).reduce((sum: number, p: any) => sum + (p.streams || 0), 0);
     const realTotalStreams = Math.max(dj.totalStreams || 0, mixPlays + externalStreams);
 
@@ -192,7 +218,7 @@ router.get('/djs', conditionalSearchLimiter, asyncHandler(async (req, res) => {
 
     return {
       ...dj,
-      username: dj.user.username,
+      username: dj.user?.username,
       totalFollowers: realTotalFollowers,
       totalMixes: realTotalMixes,
       totalEvents: realTotalEvents,
@@ -312,6 +338,14 @@ router.post('/recalculate', authMiddleware, requireRole('ADMIN', 'MODERATOR'), a
   const result = await recalculateAllRankingsV2({ sendNotifications: true });
   const durationMs = Date.now() - startedAt;
 
+  if (typeof clearCachePrefix === 'function') {
+    await Promise.all([
+      clearCachePrefix('discover:djs:'),
+      clearCachePrefix('rankings:'),
+      clearCachePrefix('djs:'),
+    ]).catch(() => {});
+  }
+
   return ok(res, {
       message: 'Rankings recalculated successfully',
       djsProcessed: result.length,
@@ -341,13 +375,26 @@ router.get('/djs/recommended', softAuthMiddleware, async (req: any, res: any) =>
     let preferredGenres: string[] = [];
 
     if (req.user?.id) {
-      const likedMixes = await prisma.mixLike.findMany({
-        where: { userId: req.user.id },
-        include: { mix: { select: { genre: true } } },
-        take: 20,
-      });
+      const [likedMixes, userRecord] = await Promise.all([
+        prisma.mixLike.findMany({
+          where: { userId: req.user.id },
+          include: { mix: { select: { genre: true } } },
+          take: 20,
+        }),
+        prisma.user?.findUnique
+          ? prisma.user.findUnique({
+              where: { id: req.user.id },
+              select: { favoriteGenres: true },
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
 
       const genreCounts: Record<string, number> = {};
+      if (Array.isArray(userRecord?.favoriteGenres)) {
+        for (const g of userRecord.favoriteGenres) {
+          if (g) genreCounts[g] = (genreCounts[g] || 0) + 2;
+        }
+      }
       for (const item of likedMixes) {
         if (item.mix?.genre) {
           genreCounts[item.mix.genre] = (genreCounts[item.mix.genre] || 0) + 1;
@@ -355,12 +402,13 @@ router.get('/djs/recommended', softAuthMiddleware, async (req: any, res: any) =>
       }
       preferredGenres = Object.entries(genreCounts)
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 3)
+        .slice(0, 5)
         .map(([g]) => g);
     }
 
-    // Query DJs matching preferred genres or top ranking DJs
+    // Query DJs matching preferred genres or top ranking DJs (exclude hidden organiser profiles)
     const where: any = {
+      isPublic: true,
       user: { status: 'ACTIVE' },
     };
 
@@ -371,46 +419,74 @@ router.get('/djs/recommended', softAuthMiddleware, async (req: any, res: any) =>
       ];
     }
 
-    const djs = await prisma.djProfile.findMany({
-      where,
-      take: limit,
-      orderBy: [{ verified: 'desc' }, { rankingScore: 'desc' }, { totalFollowers: 'desc' }],
-      select: {
-        id: true,
-        stageName: true,
-        avatar: true,
-        city: true,
-        community: true,
-        verified: true,
-        verificationBadgeType: true,
-        genres: true,
-        subscriptionTier: true,
-        totalMixes: true,
-        totalFollowers: true,
-        averageRating: true,
-        mixes: { select: { plays: true } },
-        _count: { select: { followers: true, mixes: true } },
-        user: {
-          select: { username: true },
+    const cacheKey = req.user?.id
+      ? `discover:djs:recommended:user:${req.user.id}:${limit}`
+      : `discover:djs:recommended:guest:${limit}`;
+
+    const recommended = await withCache(cacheKey, 180, async () => {
+      const djs = await prisma.djProfile.findMany({
+        where,
+        take: limit,
+        orderBy: [{ verified: 'desc' }, { rankingScore: 'desc' }, { totalFollowers: 'desc' }],
+        select: {
+          id: true,
+          stageName: true,
+          avatar: true,
+          city: true,
+          community: true,
+          verified: true,
+          verificationBadgeType: true,
+          genres: true,
+          subscriptionTier: true,
+          totalMixes: true,
+          totalFollowers: true,
+          totalStreams: true,
+          averageRating: true,
+          _count: { select: { followers: true, mixes: true } },
+          user: {
+            select: { username: true },
+          },
         },
-      },
+      });
+
+      const djIds = (djs || []).map((d: any) => d.id);
+      const playSumsByDj = new Map<string, number>();
+      if (djIds.length > 0 && prisma.mix?.groupBy) {
+        const playSums = await prisma.mix
+          .groupBy({
+            by: ['djId'],
+            where: { djId: { in: djIds }, isPublic: true },
+            _sum: { plays: true },
+          })
+          .catch(() => []);
+        for (const row of playSums || []) {
+          playSumsByDj.set(row.djId, row._sum?.plays || 0);
+        }
+      }
+
+      return djs.map((d: any) => {
+        const { mixes, _count, ...rest } = d;
+        const realFollowers = _count?.followers ?? d.totalFollowers ?? 0;
+        const realMixes = _count?.mixes ?? (mixes?.length || d.totalMixes || 0);
+        const totalPlays = playSumsByDj.has(d.id)
+          ? (playSumsByDj.get(d.id) || 0)
+          : Array.isArray(mixes)
+          ? mixes.reduce((sum: number, m: any) => sum + (m.plays || 0), 0)
+          : (d.totalStreams || 0);
+        return {
+          ...rest,
+          totalFollowers: realFollowers,
+          totalMixes: realMixes,
+          totalPlays,
+          rating: d.averageRating || 0,
+          recommendationReason: preferredGenres.some((g) => d.genres?.includes(g))
+            ? `Plays your favorite genres (${preferredGenres.filter((g) => d.genres?.includes(g)).join(', ')})`
+            : 'Top trending verified DJ in Sierra Leone',
+        };
+      });
     });
 
-    return ok(res, djs.map((d: any) => {
-      const { mixes, _count, ...rest } = d;
-      const realFollowers = _count?.followers ?? d.totalFollowers ?? 0;
-      const realMixes = _count?.mixes ?? (mixes?.length || d.totalMixes || 0);
-      return {
-        ...rest,
-        totalFollowers: realFollowers,
-        totalMixes: realMixes,
-        totalPlays: (mixes || []).reduce((sum: number, m: any) => sum + (m.plays || 0), 0),
-        rating: d.averageRating || 0,
-        recommendationReason: preferredGenres.some((g) => d.genres?.includes(g))
-          ? `Plays your favorite genres (${preferredGenres.filter((g) => d.genres?.includes(g)).join(', ')})`
-          : 'Top trending verified DJ in Sierra Leone',
-      };
-    }));
+    return ok(res, recommended);
   } catch (error: any) {
     console.error('Error fetching recommended DJs:', error);
     return fail(res, 500, 'Failed to fetch DJ recommendations');
@@ -418,79 +494,81 @@ router.get('/djs/recommended', softAuthMiddleware, async (req: any, res: any) =>
 });
 
 /* ──────────────────── Smart For-You Dynamic Playlists ──────────────────── */
-// GET /api/discover/playlists/for-you — Algorithmic customized playlist bundles
+// GET /api/discover/playlists/for-you — Algorithmic customized playlist bundles (cached 5m)
 router.get('/playlists/for-you', softAuthMiddleware, async (req: any, res: any) => {
   try {
-    // 1. Fetch public mixes to build taste-based bundles
-    // UPL-1: route local audio through the authorized /api/mixes/:id/audio endpoint
-    const mixes = (await prisma.mix.findMany({
-      where: { isPublic: true },
-      orderBy: [{ plays: 'desc' }, { likes: 'desc' }, { createdAt: 'desc' }],
-      take: 60,
-      include: {
-        dj: {
-          select: {
-            id: true,
-            stageName: true,
-            avatar: true,
-            verified: true,
-            subscriptionTier: true,
+    const smartPlaylists = await withCache('discover:playlists:for-you', 300, async () => {
+      // 1. Fetch public mixes to build taste-based bundles
+      // UPL-1: route local audio through the authorized /api/mixes/:id/audio endpoint
+      const mixes = (await prisma.mix.findMany({
+        where: { isPublic: true },
+        orderBy: [{ plays: 'desc' }, { likes: 'desc' }, { createdAt: 'desc' }],
+        take: 60,
+        include: {
+          dj: {
+            select: {
+              id: true,
+              stageName: true,
+              avatar: true,
+              verified: true,
+              subscriptionTier: true,
+            },
           },
         },
-      },
-    })).map(toPublicAudioUrl);
+      })).map(toPublicAudioUrl);
 
-    const afrobeatsMixes = mixes.filter((m: any) => (m.genre || '').toLowerCase().includes('afro') || (m.category || '').toLowerCase().includes('afro'));
-    const amapianoMixes = mixes.filter((m: any) => (m.genre || '').toLowerCase().includes('amapiano') || (m.genre || '').toLowerCase().includes('house') || (m.title || '').toLowerCase().includes('3-step'));
-    const saloneMixes = mixes.filter((m: any) => (m.genre || '').toLowerCase().includes('salone') || (m.title || '').toLowerCase().includes('salone') || (m.category || '').toLowerCase().includes('salone'));
-    const reggaeMixes = mixes.filter((m: any) => (m.genre || '').toLowerCase().includes('reggae') || (m.genre || '').toLowerCase().includes('dancehall') || (m.title || '').toLowerCase().includes('riddim') || (m.title || '').toLowerCase().includes('lovers rock'));
+      const afrobeatsMixes = mixes.filter((m: any) => (m.genre || '').toLowerCase().includes('afro') || (m.category || '').toLowerCase().includes('afro'));
+      const amapianoMixes = mixes.filter((m: any) => (m.genre || '').toLowerCase().includes('amapiano') || (m.genre || '').toLowerCase().includes('house') || (m.title || '').toLowerCase().includes('3-step'));
+      const saloneMixes = mixes.filter((m: any) => (m.genre || '').toLowerCase().includes('salone') || (m.title || '').toLowerCase().includes('salone') || (m.category || '').toLowerCase().includes('salone'));
+      const reggaeMixes = mixes.filter((m: any) => (m.genre || '').toLowerCase().includes('reggae') || (m.genre || '').toLowerCase().includes('dancehall') || (m.title || '').toLowerCase().includes('riddim') || (m.title || '').toLowerCase().includes('lovers rock'));
 
-    const smartPlaylists = [
-      {
-        id: 'for-you-daily-1',
-        slug: 'salone-afrobeats-heat',
-        title: 'Daily Mix 1: Salone & Afrobeats Heat',
-        description: 'Your personalized high-energy mix featuring top Afro-fusion and Freetown street anthems.',
-        coverImage: afrobeatsMixes[0]?.coverImage || saloneMixes[0]?.coverImage || '/images/genres/afrobeats.jpg',
-        category: 'Personalized Daily Mix',
-        badge: 'Made For You',
-        trackCount: Math.min(12, (afrobeatsMixes.length + saloneMixes.length) || 6),
-        items: [...afrobeatsMixes.slice(0, 4), ...saloneMixes.slice(0, 4)],
-      },
-      {
-        id: 'for-you-daily-2',
-        slug: 'amapiano-3step-grooves',
-        title: 'Daily Mix 2: Amapiano & 3-Step Lounge',
-        description: 'Smooth log drums, soulful keys, and rhythmic 3-step selections tailored to your listening vibe.',
-        coverImage: amapianoMixes[0]?.coverImage || '/images/genres/amapiano.jpg',
-        category: 'Personalized Daily Mix',
-        badge: 'Made For You',
-        trackCount: Math.min(10, amapianoMixes.length || 5),
-        items: amapianoMixes.slice(0, 6),
-      },
-      {
-        id: 'for-you-daily-3',
-        slug: 'reggae-lovers-rock-sessions',
-        title: 'Daily Mix 3: Reggae & Lovers Rock Sessions',
-        description: 'Conscious roots, timeless Lovers Rock, and dancehall heavyweight tracks.',
-        coverImage: reggaeMixes[0]?.coverImage || '/images/genres/reggae.jpg',
-        category: 'Personalized Daily Mix',
-        badge: 'Made For You',
-        trackCount: Math.min(10, reggaeMixes.length || 5),
-        items: reggaeMixes.slice(0, 6),
-      },
-      {
-        id: 'for-you-weekly-discovery',
-        slug: 'weekly-discovery-rising-talents',
-        title: 'Weekly Discovery: Rising Stars',
-        description: 'Fresh mixtape drops from verified rising DJs across Sierra Leone you haven’t discovered yet.',
-        coverImage: mixes[1]?.coverImage || '/images/genres/salone-mix.jpg',
-        category: 'Weekly Discovery',
-        badge: 'Personalized',
-        trackCount: Math.min(12, mixes.length),
-        items: mixes.slice(4, 12),
-      },
-    ];
+      return [
+        {
+          id: 'for-you-daily-1',
+          slug: 'salone-afrobeats-heat',
+          title: 'Daily Mix 1: Salone & Afrobeats Heat',
+          description: 'Your personalized high-energy mix featuring top Afro-fusion and Freetown street anthems.',
+          coverImage: afrobeatsMixes[0]?.coverImage || saloneMixes[0]?.coverImage || '/images/genres/afrobeats.jpg',
+          category: 'Personalized Daily Mix',
+          badge: 'Made For You',
+          trackCount: Math.min(12, (afrobeatsMixes.length + saloneMixes.length) || 6),
+          items: [...afrobeatsMixes.slice(0, 4), ...saloneMixes.slice(0, 4)],
+        },
+        {
+          id: 'for-you-daily-2',
+          slug: 'amapiano-3step-grooves',
+          title: 'Daily Mix 2: Amapiano & 3-Step Lounge',
+          description: 'Smooth log drums, soulful keys, and rhythmic 3-step selections tailored to your listening vibe.',
+          coverImage: amapianoMixes[0]?.coverImage || '/images/genres/amapiano.jpg',
+          category: 'Personalized Daily Mix',
+          badge: 'Made For You',
+          trackCount: Math.min(10, amapianoMixes.length || 5),
+          items: amapianoMixes.slice(0, 6),
+        },
+        {
+          id: 'for-you-daily-3',
+          slug: 'reggae-lovers-rock-sessions',
+          title: 'Daily Mix 3: Reggae & Lovers Rock Sessions',
+          description: 'Conscious roots, timeless Lovers Rock, and dancehall heavyweight tracks.',
+          coverImage: reggaeMixes[0]?.coverImage || '/images/genres/reggae.jpg',
+          category: 'Personalized Daily Mix',
+          badge: 'Made For You',
+          trackCount: Math.min(10, reggaeMixes.length || 5),
+          items: reggaeMixes.slice(0, 6),
+        },
+        {
+          id: 'for-you-weekly-discovery',
+          slug: 'weekly-discovery-rising-talents',
+          title: 'Weekly Discovery: Rising Stars',
+          description: 'Fresh mixtape drops from verified rising DJs across Sierra Leone you haven’t discovered yet.',
+          coverImage: mixes[1]?.coverImage || '/images/genres/salone-mix.jpg',
+          category: 'Weekly Discovery',
+          badge: 'Personalized',
+          trackCount: Math.min(12, mixes.length),
+          items: mixes.slice(4, 12),
+        },
+      ];
+    });
 
     return ok(res, smartPlaylists);
   } catch (error: any) {
@@ -500,39 +578,42 @@ router.get('/playlists/for-you', softAuthMiddleware, async (req: any, res: any) 
 });
 
 /* ──────────────────── Feed Drop & Unread Notification Stats ──────────────────── */
-// GET /api/discover/feed/stats — Calculate new drops count since last timestamp
+// GET /api/discover/feed/stats — Calculate new drops count since last timestamp (cached 60s)
 router.get('/feed/stats', softAuthMiddleware, async (req: any, res: any) => {
   try {
     const sinceQuery = req.query.since ? new Date(req.query.since as string) : new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
     const validSince = isNaN(sinceQuery.getTime()) ? new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) : sinceQuery;
+    const sinceBucket = Math.floor(validSince.getTime() / (60 * 1000));
 
-    const [newMixesCount, newEventsCount, totalMixes, totalDjs] = await Promise.all([
-      prisma.mix.count({
-        where: {
-          isPublic: true,
-          createdAt: { gt: validSince },
-        },
-      }),
-      prisma.event.count({
-        where: {
-          status: 'UPCOMING',
-          createdAt: { gt: validSince },
-        },
-      }),
-      prisma.mix.count({ where: { isPublic: true } }),
-      prisma.djProfile.count({ where: { user: { status: 'ACTIVE' } } }),
-    ]);
+    const stats = await withCache(`discover:feed:stats:${sinceBucket}`, 60, async () => {
+      const [newMixesCount, newEventsCount, totalMixes, totalDjs] = await Promise.all([
+        prisma.mix.count({
+          where: {
+            isPublic: true,
+            createdAt: { gt: validSince },
+          },
+        }),
+        prisma.event.count({
+          where: {
+            status: { in: ['UPCOMING', 'upcoming'] },
+            createdAt: { gt: validSince },
+          },
+        }),
+        prisma.mix.count({ where: { isPublic: true } }),
+        prisma.djProfile.count({ where: { user: { status: 'ACTIVE' } } }),
+      ]);
 
-    const totalNewDrops = newMixesCount + newEventsCount;
-
-    return ok(res, {
+      return {
         since: validSince.toISOString(),
         newMixesCount,
         newEventsCount,
-        totalNewDrops,
+        totalNewDrops: newMixesCount + newEventsCount,
         totalMixes,
         totalDjs,
-      });
+      };
+    });
+
+    return ok(res, stats);
   } catch (error: any) {
     console.error('Error fetching feed stats:', error);
     return fail(res, 500, 'Failed to fetch feed stats');

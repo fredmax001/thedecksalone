@@ -4,7 +4,6 @@ import {
   X,
   Download,
   Share2,
-  Sparkles,
   Loader2,
   Check,
   Smartphone,
@@ -174,22 +173,22 @@ export default function StoryPosterModal({
   const getMixDetails = () => {
     if (preview?.type !== "mix") return [];
     const details: { label: string; icon: string }[] = [];
-    details.push({ label: "Now Playing on Deck Salone", icon: "🔥" });
-    if (preview.duration) details.push({ label: `Duration: ${formatDuration(preview.duration)}`, icon: "⏱️" });
-    if (preview.genre) details.push({ label: preview.genre, icon: "🎵" });
-    if (preview.plays) details.push({ label: `${formatCompactNumber(preview.plays)} Plays`, icon: "▶️" });
-    if (preview.artist) details.push({ label: preview.artist, icon: "🎤" });
+    details.push({ label: "Now Playing on Deck Salone", icon: "" });
+    if (preview.duration) details.push({ label: `Duration: ${formatDuration(preview.duration)}`, icon: "" });
+    if (preview.genre) details.push({ label: preview.genre, icon: "" });
+    if (preview.plays) details.push({ label: `${formatCompactNumber(preview.plays)} Plays`, icon: "" });
+    if (preview.artist) details.push({ label: preview.artist, icon: "" });
     return details.slice(0, 4);
   };
 
   const getDjDetails = () => {
     if (preview?.type !== "dj") return [];
     const details: { label: string; icon: string }[] = [];
-    if (preview.rankingPosition) details.push({ label: `#${preview.rankingPosition} Ranked DJ`, icon: "🏆" });
-    if (preview.city) details.push({ label: preview.city, icon: "📍" });
-    if (preview.genres?.length) details.push({ label: preview.genres.slice(0, 2).join(" • "), icon: "🎵" });
-    if (preview.followers) details.push({ label: `${formatCompactNumber(preview.followers)} Followers`, icon: "⭐" });
-    if (details.length < 4) details.push({ label: "Verified DJ", icon: "✅" });
+    if (preview.rankingPosition) details.push({ label: `#${preview.rankingPosition} Ranked DJ`, icon: "" });
+    if (preview.city) details.push({ label: preview.city, icon: "" });
+    if (preview.genres?.length) details.push({ label: preview.genres.slice(0, 2).join(" • "), icon: "" });
+    if (preview.followers) details.push({ label: `${formatCompactNumber(preview.followers)} Followers`, icon: "" });
+    if (details.length < 4) details.push({ label: "Verified DJ", icon: "" });
     return details.slice(0, 4);
   };
 
@@ -200,28 +199,28 @@ export default function StoryPosterModal({
     const details: { label: string; icon: string }[] = [];
     if (!preview) {
       return [
-        { label: "Sierra Leone #1 DJ App", icon: "🏆" },
-        { label: "Mixes & Bookings", icon: "🎧" },
-        { label: "decksalone.com", icon: "🌐" },
-        { label: "Live Streaming", icon: "🔥" },
+        { label: "Sierra Leone #1 DJ App", icon: "" },
+        { label: "Mixes & Bookings", icon: "" },
+        { label: "decksalone.com", icon: "" },
+        { label: "Live Streaming", icon: "" },
       ];
     }
 
     if (preview.type === "event") {
-      if (preview.date) details.push({ label: formatEventDate(preview.date), icon: "📅" });
-      if (preview.venue || preview.city) details.push({ label: [preview.venue, preview.city].filter(Boolean).join(", "), icon: "📍" });
-      if (preview.djName) details.push({ label: `DJ: ${preview.djName}`, icon: "🎧" });
-      details.push({ label: "Official Event", icon: "🎟️" });
+      if (preview.date) details.push({ label: formatEventDate(preview.date), icon: "" });
+      if (preview.venue || preview.city) details.push({ label: [preview.venue, preview.city].filter(Boolean).join(", "), icon: "" });
+      if (preview.djName) details.push({ label: `DJ: ${preview.djName}`, icon: "" });
+      details.push({ label: "Official Event", icon: "" });
     } else if (preview.type === "user") {
-      details.push({ label: `@${preview.username}`, icon: "👤" });
-      if (preview.location) details.push({ label: preview.location, icon: "📍" });
-      if (preview.bio) details.push({ label: preview.bio.slice(0, 30), icon: "💬" });
-      details.push({ label: "Deck Salone Member", icon: "🎵" });
+      details.push({ label: `@${preview.username}`, icon: "" });
+      if (preview.location) details.push({ label: preview.location, icon: "" });
+      if (preview.bio) details.push({ label: preview.bio.slice(0, 30), icon: "" });
+      details.push({ label: "Deck Salone Member", icon: "" });
     } else if (preview.type === "hall_of_fame") {
-      details.push({ label: "Hall of Fame Legend", icon: "👑" });
-      if (preview.year) details.push({ label: `Inducted: ${preview.year}`, icon: "🏛️" });
-      if (preview.title) details.push({ label: preview.title.slice(0, 32), icon: "🏆" });
-      details.push({ label: "Culture Pioneer", icon: "⭐" });
+      details.push({ label: "Hall of Fame Legend", icon: "" });
+      if (preview.year) details.push({ label: `Inducted: ${preview.year}`, icon: "" });
+      if (preview.title) details.push({ label: preview.title.slice(0, 32), icon: "" });
+      details.push({ label: "Culture Pioneer", icon: "" });
     }
 
     return details.slice(0, 4);
@@ -391,7 +390,7 @@ export default function StoryPosterModal({
       const px = startX + col * (colWidth + 24);
       const py = startY + row * rowHeight;
 
-      const itemText = `${item.icon}  ${item.label}`;
+      const itemText = item.icon ? `${item.icon}  ${item.label}` : item.label;
       const textWidth = Math.min(ctx.measureText(itemText).width + 36, colWidth - 12);
 
       ctx.fillStyle = "rgba(255, 255, 255, 0.07)";
@@ -737,7 +736,7 @@ export default function StoryPosterModal({
       document.body.removeChild(link);
       setTimeout(() => URL.revokeObjectURL(objectUrl), 8000);
 
-      toast.success(`HD ${formatLabels[format].label} card downloaded! 📸`);
+      toast.success(`HD ${formatLabels[format].label} card downloaded!`);
     } catch (err) {
       console.error("Download card error:", err);
       toast.error("Error downloading share card");
@@ -775,7 +774,7 @@ export default function StoryPosterModal({
           text: `Listen on Deck Salone: ${url}`,
           url,
         });
-        toast.success("Ready! Link copied to clipboard 📎");
+        toast.success("Ready! Link copied to clipboard");
       } else {
         // Desktop / Non-file share fallback: auto download image + copy link + open Instagram
         const objectUrl = URL.createObjectURL(blob);
@@ -787,7 +786,7 @@ export default function StoryPosterModal({
         document.body.removeChild(link);
         setTimeout(() => URL.revokeObjectURL(objectUrl), 8000);
 
-        toast.success("📸 Story Card downloaded & Link copied! Upload to your Instagram Story 🚀", {
+        toast.success("Story Card downloaded & Link copied! Upload to your Instagram Story", {
           duration: 6000,
         });
 
@@ -841,7 +840,7 @@ export default function StoryPosterModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto pb-28 sm:pb-6">
+        <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-6">
           {/* Hidden Canvas & SVG QR container used for high-res PNG rendering */}
           <div className="hidden">
             <canvas ref={canvasRef} />
@@ -854,7 +853,7 @@ export default function StoryPosterModal({
             initial={{ opacity: 0, y: 100 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 100 }}
-            className="relative w-full max-w-sm sm:max-w-md sm:rounded-3xl rounded-t-3xl bg-[#121110] border border-gold/40 shadow-2xl p-4 sm:p-5 text-left max-h-[85vh] overflow-y-auto mb-safe"
+            className="relative w-full max-w-sm sm:max-w-md sm:rounded-3xl rounded-t-3xl bg-[#121110] border border-gold/40 shadow-2xl p-4 sm:p-5 text-left max-h-[85dvh] overflow-y-auto mb-safe"
           >
             {/* Close button */}
             <button
@@ -866,21 +865,21 @@ export default function StoryPosterModal({
 
             {/* Poster Header */}
             <div className="text-center mb-4">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-gold/15 border border-gold/40 rounded-full text-gold text-[10px] font-bold uppercase tracking-wider">
-                <Sparkles size={12} /> Create Share Card
+              <span className="inline-flex items-center px-3 py-1 bg-gold/15 border border-gold/40 rounded-full text-gold text-[0.625rem] font-bold uppercase tracking-wider">
+                Create Share Card
               </span>
             </div>
 
             {/* Format Selector */}
             <div className="mb-4">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted mb-2">Format</p>
+              <p className="text-[0.625rem] font-bold uppercase tracking-wider text-text-muted mb-2">Format</p>
               <div className="grid grid-cols-3 gap-2">
                 {(Object.keys(formatLabels) as CardFormat[]).map((f) => (
                   <button
                     key={f}
                     onClick={() => setFormat(f)}
                     className={cn(
-                      "flex flex-col items-center gap-1 px-2 py-2 rounded-xl border text-[10px] font-semibold transition-all",
+                      "flex flex-col items-center gap-1 px-2 py-2 rounded-xl border text-[0.625rem] font-semibold transition-all",
                       format === f
                         ? "bg-gold/15 border-gold text-gold"
                         : "bg-white/5 border-white/10 text-text-secondary hover:border-white/20"
@@ -888,7 +887,7 @@ export default function StoryPosterModal({
                   >
                     {formatLabels[f].icon}
                     <span>{formatLabels[f].label}</span>
-                    <span className="text-[8px] font-normal opacity-70 leading-tight text-center">
+                    <span className="text-[0.5rem] font-normal opacity-70 leading-tight text-center">
                       {formatLabels[f].desc}
                     </span>
                   </button>
@@ -898,7 +897,7 @@ export default function StoryPosterModal({
 
             {/* Color Theme Selector */}
             <div className="mb-4">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted mb-2 flex items-center gap-1">
+              <p className="text-[0.625rem] font-bold uppercase tracking-wider text-text-muted mb-2 flex items-center gap-1">
                 <Palette size={10} /> Accent Color
               </p>
               <div className="flex flex-wrap gap-2 items-center">
@@ -925,7 +924,7 @@ export default function StoryPosterModal({
                     className="w-7 h-7 rounded-full overflow-hidden border-0 p-0 cursor-pointer"
                     title="Custom color"
                   />
-                  <span className="text-[10px] text-text-muted">Custom</span>
+                  <span className="text-[0.625rem] text-text-muted">Custom</span>
                 </div>
               </div>
             </div>
@@ -951,12 +950,12 @@ export default function StoryPosterModal({
               <div className="relative z-10 flex items-center justify-between border-b border-gold/20 px-3 py-2">
                 <div className="flex items-center gap-1.5">
                   <span
-                    className="font-display font-black text-[9px] uppercase tracking-wider"
+                    className="font-display font-black text-[0.5625rem] uppercase tracking-wider"
                     style={{ color: activeAccent }}
                   >
                     DECK SALONE
                   </span>
-                  <span className="text-[7px] text-text-muted">• OFFICIAL PLATFORM</span>
+                  <span className="text-[0.4375rem] text-text-muted">• OFFICIAL PLATFORM</span>
                 </div>
               </div>
 
@@ -983,7 +982,7 @@ export default function StoryPosterModal({
 
                   <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
                     <span
-                      className="px-1.5 py-0.2 border rounded-full text-[7px] font-bold uppercase tracking-wider inline-block self-start"
+                      className="px-1.5 py-0.2 border rounded-full text-[0.4375rem] font-bold uppercase tracking-wider inline-block self-start"
                       style={{ backgroundColor: hexToRgba(activeAccent, 0.2), borderColor: hexToRgba(activeAccent, 0.5), color: activeAccent }}
                     >
                       {getCategoryTag()}
@@ -991,7 +990,7 @@ export default function StoryPosterModal({
                     <h3 className="font-display text-xs font-black text-white uppercase tracking-tight truncate">
                       {getMainTitle()}
                     </h3>
-                    <p className="text-[9px] font-medium truncate" style={{ color: activeAccent }}>
+                    <p className="text-[0.5625rem] font-medium truncate" style={{ color: activeAccent }}>
                       {getSubtitle()}
                     </p>
                     <div className="flex items-center gap-2 pt-0.5">
@@ -999,8 +998,8 @@ export default function StoryPosterModal({
                         <QRCodeSVG value={url} size={28} level="H" />
                       </div>
                       <div className="min-w-0 text-left">
-                        <p className="text-[8px] font-bold text-white leading-tight">Scan to Listen</p>
-                        <p className="text-[7px] text-text-muted leading-tight truncate">decksalone.com</p>
+                        <p className="text-[0.5rem] font-bold text-white leading-tight">Scan to Listen</p>
+                        <p className="text-[0.4375rem] text-text-muted leading-tight truncate">decksalone.com</p>
                       </div>
                     </div>
                   </div>
@@ -1027,7 +1026,7 @@ export default function StoryPosterModal({
                   </div>
 
                   <span
-                    className="px-2 py-0.5 border rounded-full text-[8px] font-bold uppercase tracking-wider"
+                    className="px-2 py-0.5 border rounded-full text-[0.5rem] font-bold uppercase tracking-wider"
                     style={{ backgroundColor: hexToRgba(activeAccent, 0.2), borderColor: hexToRgba(activeAccent, 0.5), color: activeAccent }}
                   >
                     {getCategoryTag()}
@@ -1037,7 +1036,7 @@ export default function StoryPosterModal({
                     <h3 className="font-display text-xs font-black text-white uppercase tracking-tight truncate px-2">
                       {getMainTitle()}
                     </h3>
-                    <p className="text-[9px] font-medium truncate px-2" style={{ color: activeAccent }}>
+                    <p className="text-[0.5625rem] font-medium truncate px-2" style={{ color: activeAccent }}>
                       {getSubtitle()}
                     </p>
                   </div>
@@ -1048,8 +1047,8 @@ export default function StoryPosterModal({
                         key={idx}
                         className="px-1.5 py-0.5 bg-white/5 border border-white/10 rounded flex items-center gap-1 min-w-0"
                       >
-                        <span className="text-[8px] shrink-0">{d.icon}</span>
-                        <span className="text-[7px] font-medium text-text-secondary truncate">{d.label}</span>
+                        <span className="text-[0.5rem] shrink-0">{d.icon}</span>
+                        <span className="text-[0.4375rem] font-medium text-text-secondary truncate">{d.label}</span>
                       </div>
                     ))}
                   </div>
@@ -1059,8 +1058,8 @@ export default function StoryPosterModal({
                       <QRCodeSVG value={url} size={format === "square" ? 36 : 42} level="H" />
                     </div>
                     <div className="min-w-0 text-left">
-                      <p className="text-[9px] font-bold text-white leading-tight">Scan to {preview?.type === "mix" ? "Listen" : preview?.type === "dj" ? "Book" : "View"}</p>
-                      <p className="text-[7px] text-text-muted leading-tight truncate">decksalone.com</p>
+                      <p className="text-[0.5625rem] font-bold text-white leading-tight">Scan to {preview?.type === "mix" ? "Listen" : preview?.type === "dj" ? "Book" : "View"}</p>
+                      <p className="text-[0.4375rem] text-text-muted leading-tight truncate">decksalone.com</p>
                     </div>
                   </div>
                 </div>

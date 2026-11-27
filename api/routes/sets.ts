@@ -1,8 +1,8 @@
 const express = require('express');
 const { z } = require('zod');
 const { prisma } = require('../utils/prisma');
-const { authMiddleware } = require('../middleware/auth');
-const { uploadCover } = require('../utils/upload');
+const { authMiddleware, softAuthMiddleware } = require('../middleware/auth');
+const { uploadCover, extFromMime } = require('../utils/upload');
 const { uploadBuffer } = require('../utils/storage');
 const { requireTrialOrSubscription } = require('../utils/trial');
 const { ok, fail } = require('../utils/response');
@@ -140,12 +140,12 @@ router.get('/dj/:djId', async (req: any, res: any) => {
 });
 
 // GET /api/sets/:id - Get a single set
-router.get('/:id', async (req: any, res: any) => {
+router.get('/:id', softAuthMiddleware, async (req: any, res: any) => {
   try {
     const set = await prisma.djSet.findUnique({
       where: { id: req.params.id },
       include: {
-        dj: { select: { id: true, stageName: true, avatar: true, username: true } },
+        dj: { select: { id: true, userId: true, stageName: true, avatar: true, username: true } },
         items: {
           where: {
             mix: { isPublic: true },
@@ -164,6 +164,14 @@ router.get('/:id', async (req: any, res: any) => {
 
     if (!set) {
       return fail(res, 404, 'Set not found');
+    }
+
+    if (set.isPublic === false) {
+      const isOwner = req.user?.id && set.dj?.userId === req.user.id;
+      const isAdmin = req.user && ['ADMIN', 'SUPER_ADMIN'].includes(req.user.role);
+      if (!isOwner && !isAdmin) {
+        return fail(res, 404, 'Set not found');
+      }
     }
 
     return ok(res, {
@@ -297,6 +305,15 @@ router.post('/:id/mixes', authMiddleware, requireDjProfile, async (req: any, res
 
     const { mixId, sortOrder = 0 } = parsed.data;
 
+    // RT-04: Verify mix exists and is public (or owned by the requesting DJ)
+    const targetMix = await prisma.mix.findUnique({
+      where: { id: mixId },
+      select: { id: true, isPublic: true, djId: true },
+    });
+    if (!targetMix || (targetMix.isPublic === false && targetMix.djId !== req.djProfile.id && !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role))) {
+      return fail(res, 404, 'Mix not found');
+    }
+
     // Prevent duplicates
     const existingItem = await prisma.djSetItem.findFirst({
       where: { setId: req.params.id, mixId },
@@ -316,7 +333,10 @@ router.post('/:id/mixes', authMiddleware, requireDjProfile, async (req: any, res
       },
     });
 
-    return res.status(201).json({ success: true, data: item });
+    return res.status(201).json({
+      success: true,
+      data: { ...item, mix: item.mix ? toPublicAudioUrl(item.mix) : item.mix },
+    });
   } catch (error: any) {
     console.error('[sets.ts] Unhandled error:', error);
     return fail(res, 500, 'Internal server error');
@@ -364,8 +384,8 @@ router.put('/:id/reorder', authMiddleware, requireDjProfile, async (req: any, re
     }
 
     const updates = itemIds.map((itemId: string, index: number) =>
-      prisma.djSetItem.update({
-        where: { id: itemId },
+      prisma.djSetItem.updateMany({
+        where: { id: itemId, setId: req.params.id },
         data: { sortOrder: index },
       })
     );

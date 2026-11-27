@@ -38,6 +38,23 @@ router.post('/visit', softAuthMiddleware, analyticsVisitLimiter, async (req, res
       return fail(res, 400, 'Invalid path');
     }
 
+    const rawUa = req.headers['user-agent'] || '';
+    const platformCandidate = (req.body?.platform || req.headers['x-deck-platform'] || '').toString().toLowerCase();
+    const platform =
+      platformCandidate === 'app'
+        ? 'app'
+        : platformCandidate === 'mobile'
+        ? 'mobile'
+        : platformCandidate === 'web'
+        ? 'web'
+        : /capacitor/i.test(rawUa)
+        ? 'app'
+        : /mobile|iphone|ipod|android/i.test(rawUa)
+        ? 'mobile'
+        : 'web';
+
+    const taggedUserAgent = `[${platform}] ${rawUa}`.slice(0, 500);
+
     await prisma.siteVisit.create({
       data: {
         path: rawPath,
@@ -45,12 +62,12 @@ router.post('/visit', softAuthMiddleware, analyticsVisitLimiter, async (req, res
         ipHash: hashIp(ip),
         city: visitCity,
         country: visitCountry,
-        userAgent: req.headers['user-agent'] || null,
+        userAgent: taggedUserAgent,
         referrer: referrer || req.headers.referer || null,
       },
     });
 
-    return res.json({ success: true });
+    return res.json({ success: true, platform });
   } catch (error) {
     console.error('[analytics.ts] Unhandled error:', error);
     return fail(res, 500, 'Internal server error');

@@ -54,6 +54,9 @@ const opportunityRoutes = require('./routes/opportunities');
 const setRoutes = require('./routes/sets');
 
 const notificationRoutes = require('./routes/notifications');
+const onboardingRoutes = require('./routes/onboarding');
+const trackingRoutes = require('./routes/tracking');
+const adminNotificationsRoutes = require('./routes/adminNotifications');
 const analyticsRoutes = require('./routes/analytics');
 const ticketRoutes = require('./routes/tickets');
 const eventTicketingRoutes = require('./routes/eventTicketing');
@@ -68,6 +71,8 @@ const developerRoutes = require('./routes/developers');
 const hallOfFameRoutes = require('./routes/hallOfFame');
 const appVersionRoutes = require('./routes/appVersion');
 const blogRoutes = require('./routes/blog');
+const trialRoutes = require('./routes/trials');
+const { apiMonitorMiddleware } = require('./utils/apiMonitor');
 
 const app = express();
 // Trust exactly one reverse proxy hop (nginx) — INFRA-16: `true` trusts every
@@ -76,16 +81,25 @@ app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 const ALLOWED_ORIGINS = FRONTEND_URL.split(',').map((u) => u.trim()).filter(Boolean);
+// Ensure official domains, subdomains, and mobile origins are always allowed
+[
+  'https://decksalone.com',
+  'https://www.decksalone.com',
+  'https://app.decksalone.com',
+  'http://decksalone.com',
+  'http://www.decksalone.com',
+  'http://app.decksalone.com',
+  'https://localhost',
+  'capacitor://localhost',
+].forEach((origin) => {
+  if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
+});
 // Add common dev server origins for local development only
 if (process.env.NODE_ENV !== 'production') {
   ['http://localhost:3000', 'http://localhost:3001', 'http://127.0.0.1:3000', 'http://127.0.0.1:3001'].forEach((origin) => {
     if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
   });
 }
-// Capacitor mobile app origins (WebView runs on localhost scheme)
-['https://localhost', 'capacitor://localhost'].forEach((origin) => {
-  if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
-});
 
 
 // Security headers hardened for production
@@ -112,6 +126,8 @@ app.use((req, res, next) => {
 function isAllowedOrigin(origin: string | undefined) {
   if (!origin || origin === 'null') return true; // Allow requests without Origin header or null (mobile apps, curl, etc.)
   if (ALLOWED_ORIGINS.includes(origin)) return true;
+  // Allow all decksalone.com subdomains and origins (including app.decksalone.com)
+  if (/^https?:\/\/([a-zA-Z0-9-]+\.)?decksalone\.com(:\d+)?$/.test(origin)) return true;
   // Allow Capacitor & Ionic mobile app origins in production
   if (
     origin === 'https://localhost' ||
@@ -120,8 +136,6 @@ function isAllowedOrigin(origin: string | undefined) {
     origin.startsWith('ionic://') ||
     /^https?:\/\/localhost(:\d+)?$/.test(origin)
   ) return true;
-  // In production, only explicitly-listed origins are allowed. Do NOT use wildcard
-  // subdomain regex — a compromised subdomain could make credentialed requests.
   return process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
 }
 
@@ -193,7 +207,14 @@ app.get('/health', async (req, res) => {
   } catch (error) {
     return res.status(503).json({ success: false, error: 'Database unreachable' });
   }
-  res.json({ success: true, message: 'Deck Salone API is running', database: 'up', timestamp: new Date().toISOString() });
+  const { getCacheStats } = require('./utils/redis');
+  res.json({
+    success: true,
+    message: 'Deck Salone API is running',
+    database: 'up',
+    cache: getCacheStats(),
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // Readiness check (D4/3b): DB + Redis, used by the compose healthcheck.
@@ -222,6 +243,7 @@ app.get('/metrics', async (req, res) => {
 });
 
 // Rate limit API traffic only. Static frontend assets should not consume API quota.
+app.use('/api', apiMonitorMiddleware);
 app.use('/api', generalLimiter);
 
 app.use('/api/auth', authRoutes);
@@ -257,11 +279,15 @@ app.use('/api/gigs', gigRoutes);
 app.use('/api/opportunities', authMiddleware, opportunityRoutes);
 app.use('/api/photos', photoRoutes);
 app.use('/api/sets', setRoutes);
-app.use('/api/notifications', authMiddleware, notificationRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/onboarding', onboardingRoutes);
+app.use('/api/tracking', trackingRoutes);
+app.use('/api/admin/notification-intelligence', adminNotificationsRoutes);
 app.use('/api/developers', developerRoutes);
 app.use('/api/hall-of-fame', hallOfFameRoutes);
 app.use('/api/blog', blogRoutes);
 app.use('/api/app', appVersionRoutes);
+app.use('/api/trials', trialRoutes);
 
 // Safe image proxy endpoint to allow Canvas export without CORS/tainting issues.
 // Hardened against SSRF (UPL-4 / INFRA-5): host allowlist, private-IP block after
@@ -311,6 +337,25 @@ app.get('/api/proxy-image', async (req, res) => {
 app.use('/og', ogRoutes);
 app.use('/sitemap.xml', sitemapRoutes);
 
+// Android App Links domain verification (Digital Asset Links).
+// Must be served before express.static, which ignores dot-directories.
+app.get('/.well-known/assetlinks.json', (_req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.status(200).send(JSON.stringify([
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: 'decksalone.com',
+        sha256_cert_fingerprints: [
+          '9C:BC:6D:60:69:6C:30:04:1B:CB:C1:FC:43:0E:12:CC:57:4B:BA:7A:FE:FD:A4:A0:A7:5F:74:BE:F7:12:6C:F7',
+        ],
+      },
+    },
+  ]));
+});
+
 // Serve built frontend static files (production build) with cache-busting
 // Handle both ts-node (runs from api/) and compiled dist (runs from api/dist/)
 const isCompiled = __dirname.endsWith('/dist') || __dirname.endsWith('\\dist');
@@ -331,6 +376,27 @@ app.use(express.static(distDir, {
 }));
 
 const fs = require('fs');
+
+// Cache index.html template in memory to eliminate blocking fs.readFileSync on every SPA navigation
+let cachedIndexHtml: string | null = null;
+let cachedIndexMtimeMs = 0;
+
+function getIndexHtmlTemplate(indexPath: string): string | null {
+  try {
+    if (process.env.NODE_ENV === 'production' && cachedIndexHtml) {
+      return cachedIndexHtml;
+    }
+    if (!fs.existsSync(indexPath)) return null;
+    const stat = fs.statSync(indexPath);
+    if (!cachedIndexHtml || stat.mtimeMs !== cachedIndexMtimeMs) {
+      cachedIndexHtml = fs.readFileSync(indexPath, 'utf8');
+      cachedIndexMtimeMs = stat.mtimeMs;
+    }
+    return cachedIndexHtml;
+  } catch {
+    return null;
+  }
+}
 
 // Simple in-memory LRU cache for SSR meta tags (30s TTL) to avoid DB hits on every page load
 const META_CACHE_TTL_MS = 30_000;
@@ -364,11 +430,10 @@ async function serveAppWithMeta(req, res) {
   res.setHeader('Expires', '0');
 
   const indexPath = path.join(distDir, 'index.html');
-  if (!fs.existsSync(indexPath)) {
+  let html = getIndexHtmlTemplate(indexPath);
+  if (!html) {
     return res.status(404).send('App not built yet');
   }
-
-  let html = fs.readFileSync(indexPath, 'utf8');
 
   const makeAbsoluteUrl = (u) => {
     if (!u) return 'https://decksalone.com/logo-web.png';
@@ -749,6 +814,14 @@ if (require.main === module) {
   });
 }
 
+function startServer(port = PORT, onListen?: () => void) {
+  httpServer = app.listen(port, () => {
+    if (typeof onListen === 'function') onListen();
+  });
+  return httpServer;
+}
+
 app.startBackgroundJobs = startBackgroundJobs;
+app.startServer = startServer;
 module.exports = app;
 

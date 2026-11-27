@@ -204,7 +204,7 @@ export default function Pricing() {
       });
 
       if (res.data.success) {
-        toast.success(`🎉 Upgrade request submitted for ${selectedPlan.name}!`, {
+        toast.success(`Upgrade request submitted for ${selectedPlan.name}!`, {
           description: 'Our team is verifying your payment. Your perks will activate once approved.',
         });
         setSelectedPlan(null);
@@ -221,70 +221,67 @@ export default function Pricing() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080808] text-text-primary pb-32">
+    <div className="min-h-dvh bg-[#080808] text-text-primary pb-32">
       <SEOHead
         title="Pricing"
         description="Upgrade to Deck Salone Pro or Pro+ VIP. Unlimited 320kbps MP3 downloads, ad-free streaming, exclusive mixes, and DJ monetization."
       />
 
       {/* ─── HERO HEADER ─── */}
-      <section className="relative pt-12 pb-16 px-4 sm:px-6 overflow-hidden bg-gradient-to-b from-[#141410] via-[#0d0d0c] to-[#080808] border-b border-white/[0.06]">
-        {/* Glow ambient background */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-[#f4e059]/10 blur-[120px] rounded-full pointer-events-none" />
-
+      <section className="relative pt-12 pb-16 px-4 sm:px-6 overflow-hidden bg-black-surface border-b border-white/[0.06]">
         <div className="max-w-5xl mx-auto text-center relative z-10">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f4e059]/10 border border-[#f4e059]/30 text-[#f4e059] text-xs font-bold uppercase tracking-widest mb-4">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f4e059]/10 border border-[#f4e059]/30 text-[#f4e059] text-xs font-bold uppercase tracking-wider mb-4">
             <Crown className="w-4 h-4" />
-            Deck Salone Membership & Pro Plans
+            Plans & Membership
           </div>
 
           <h1 className="font-display text-3xl sm:text-5xl font-black uppercase tracking-tight text-white max-w-3xl mx-auto leading-tight">
             {audience === 'listeners'
-              ? 'Stream, Discover & Download for Free'
-              : "Unlock the Full Power of Sierra Leone's #1 DJ Platform"}
+              ? 'Stream & Discover for Free'
+              : "Grow Your DJ Career on Deck Salone"}
           </h1>
-          <p className="mt-3 text-sm text-text-secondary max-w-2xl mx-auto">
+          <p className="mt-3 text-sm text-text-secondary max-w-xl mx-auto">
             {audience === 'listeners'
-              ? 'Fans never pay a subscription. Support your favourite DJs directly from their profiles.'
-              : 'Choose the creator tier that fits your DJ career. Fans stream for free.'}
+              ? 'Fans stream free forever. Support your favourite DJs directly from their profiles.'
+              : 'Choose the creator plan built for your sound, bookings, and audience.'}
           </p>
 
           {/* Toggle Switches */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mt-8">
             {/* Audience Toggle (Listeners vs DJs) */}
-            <div className="flex items-center p-1 rounded-2xl bg-white/[0.04] border border-white/[0.08] shadow-inner">
+            <div className="flex items-center p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]">
               <button
                 onClick={() => setAudience('listeners')}
                 className={cn(
-                  'flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all',
+                  'flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all',
                   audience === 'listeners'
-                    ? 'bg-[#f4e059] text-black shadow-md shadow-[#f4e059]/20'
+                    ? 'bg-[#f4e059] text-black shadow-sm'
                     : 'text-text-secondary hover:text-white'
                 )}
               >
                 <Headphones className="w-4 h-4" />
-                For Music Listeners & Fans
+                Listeners & Fans
               </button>
               <button
                 onClick={() => setAudience('djs')}
                 className={cn(
-                  'flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all',
+                  'flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all',
                   audience === 'djs'
-                    ? 'bg-[#f4e059] text-black shadow-md shadow-[#f4e059]/20'
+                    ? 'bg-[#f4e059] text-black shadow-sm'
                     : 'text-text-secondary hover:text-white'
                 )}
               >
                 <Radio className="w-4 h-4" />
-                For DJs & Creators
+                DJs & Creators
               </button>
             </div>
 
             {/* Monthly vs Annual Toggle */}
-            <div className="flex items-center p-1 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
+            <div className="flex items-center p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]">
               <button
                 onClick={() => setBillingCycle('monthly')}
                 className={cn(
-                  'px-3.5 py-2 rounded-xl text-xs font-bold transition-all',
+                  'px-3.5 py-2 rounded-lg text-xs font-bold transition-all',
                   billingCycle === 'monthly'
                     ? 'bg-white text-black'
                     : 'text-text-secondary hover:text-white'
@@ -302,7 +299,7 @@ export default function Pricing() {
                 )}
               >
                 <span>Annual</span>
-                <span className="text-[9px] uppercase font-black px-1.5 py-0.2 rounded bg-green-500 text-white">
+                <span className="text-[0.5625rem] uppercase font-black px-1.5 py-0.2 rounded bg-green-500 text-white">
                   Save 20%
                 </span>
               </button>
@@ -370,7 +367,7 @@ export default function Pricing() {
                 {plan.badge && (
                   <div
                     className={cn(
-                      'absolute top-0 right-0 px-4 py-1 rounded-bl-2xl text-[10px] font-black uppercase tracking-widest shadow-md',
+                      'absolute top-0 right-0 px-4 py-1 rounded-bl-2xl text-[0.625rem] font-black uppercase tracking-widest shadow-md',
                       plan.highlighted
                         ? 'bg-[#f4e059] text-black'
                         : 'bg-white/10 text-white border-l border-b border-white/20'
@@ -422,7 +419,7 @@ export default function Pricing() {
 
                   {/* Perks List */}
                   <div className="pt-5 border-t border-white/[0.08] space-y-3">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                    <p className="text-[0.6875rem] font-bold uppercase tracking-wider text-text-muted">
                       What's Included:
                     </p>
                     {perks.map((perk, i) => (
@@ -468,7 +465,7 @@ export default function Pricing() {
 
           <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
             <div className="max-w-2xl space-y-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#f4e059]/10 border border-[#f4e059]/30 text-[#f4e059] text-[11px] font-bold uppercase tracking-wider">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#f4e059]/10 border border-[#f4e059]/30 text-[#f4e059] text-[0.6875rem] font-bold uppercase tracking-wider">
                 <Heart className="w-3.5 h-3.5" />
                 Support Sierra Leonean DJs
               </div>
@@ -501,12 +498,12 @@ export default function Pricing() {
       {/* ─── PAYMENT & ACTIVATION MODAL ─── */}
       {selectedPlan && (
         <AnimatePresence>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+          <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-lg rounded-3xl bg-[#141414] border border-[#f4e059]/40 shadow-2xl p-6 sm:p-8 space-y-5 overflow-hidden"
+              className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-[#141414] border border-[#f4e059]/40 shadow-2xl p-6 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5"
             >
               {/* Close Button */}
               <button
@@ -541,19 +538,19 @@ export default function Pricing() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div className="p-3 rounded-xl bg-black/50 border border-white/5 space-y-0.5">
-                    <span className="text-[10px] text-orange-400 font-bold uppercase">Orange Money</span>
+                    <span className="text-[0.625rem] text-orange-400 font-bold uppercase">Orange Money</span>
                     <p className="font-mono text-white font-bold text-sm">+232 72 011156</p>
-                    <span className="text-[10px] text-text-muted">Deck Salone Official</span>
+                    <span className="text-[0.625rem] text-text-muted">Deck Salone Official</span>
                   </div>
 
                   <div className="p-3 rounded-xl bg-black/50 border border-white/5 space-y-0.5">
-                    <span className="text-[10px] text-amber-400 font-bold uppercase">Afrimoney</span>
+                    <span className="text-[0.625rem] text-amber-400 font-bold uppercase">Afrimoney</span>
                     <p className="font-mono text-white font-bold text-sm">+232 79 188814</p>
-                    <span className="text-[10px] text-text-muted">Deck Salone Official</span>
+                    <span className="text-[0.625rem] text-text-muted">Deck Salone Official</span>
                   </div>
                 </div>
 
-                <p className="text-[11px] text-text-muted leading-relaxed">
+                <p className="text-[0.6875rem] text-text-muted leading-relaxed">
                   Send <strong>SLE {billingCycle === 'monthly' ? selectedPlan.monthlyPrice : selectedPlan.annualPrice}</strong> via Orange Money or Afrimoney, then upload your SMS confirmation screenshot or enter your transaction ID below.
                 </p>
               </div>
@@ -579,7 +576,7 @@ export default function Pricing() {
                 </label>
                 {selectedFile ? (
                   <div className="flex items-center justify-between p-3 rounded-xl bg-green-500/10 border border-green-500/30 text-xs text-green-400">
-                    <span className="truncate max-w-[280px]">✓ {selectedFile.name}</span>
+                    <span className="truncate max-w-full">{selectedFile.name}</span>
                     <button
                       type="button"
                       onClick={() => setSelectedFile(null)}
@@ -592,7 +589,7 @@ export default function Pricing() {
                   <label className="flex flex-col items-center justify-center p-4 rounded-xl bg-black/60 border border-dashed border-white/20 hover:border-[#f4e059] cursor-pointer transition-colors">
                     <UploadCloud className="w-5 h-5 text-[#f4e059] mb-1" />
                     <span className="text-xs text-text-secondary">Click to attach Orange Money / Afrimoney screenshot</span>
-                    <span className="text-[10px] text-text-muted mt-0.5">PNG, JPG, JPEG, WEBP up to 10MB</span>
+                    <span className="text-[0.625rem] text-text-muted mt-0.5">PNG, JPG, JPEG, WEBP up to 10MB</span>
                     <input
                       type="file"
                       accept="image/*,.pdf"
@@ -631,13 +628,13 @@ export default function Pricing() {
                     <p className="text-xs font-bold uppercase tracking-wider text-[#f4e059]">
                       Pay securely with PayPal
                     </p>
-                    <p className="text-[11px] text-text-muted leading-relaxed">
+                    <p className="text-[0.6875rem] text-text-muted leading-relaxed">
                       You&apos;ll be charged in USD (converted from SLE {billingCycle === 'monthly' ? selectedPlan.monthlyPrice : selectedPlan.annualPrice}). Your subscription activates automatically after payment.
                     </p>
                   </div>
                   <PayPalButton
                     label={`Pay with PayPal — instant activation`}
-                    successMessage="🎉 Payment confirmed! Your subscription is now active."
+                    successMessage="Payment confirmed! Your subscription is now active."
                     createOrder={async () => {
                       const res = await api.post('/payments/paypal/create-order', {
                         plan: selectedPlan.id,
@@ -647,7 +644,7 @@ export default function Pricing() {
                     }}
                     onCapture={async (orderId) => {
                       await api.post('/payments/paypal/capture-order', { orderId });
-                      toast.success(`🎉 ${selectedPlan.name} activated!`, {
+                      toast.success(`${selectedPlan.name} activated!`, {
                         description: 'Your perks are live. Enjoy!',
                       });
                       setSelectedPlan(null);

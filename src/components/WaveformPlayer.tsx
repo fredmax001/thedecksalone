@@ -1,4 +1,5 @@
 import React, { useRef, useState, useCallback, useMemo } from 'react';
+import { Flame, Zap, Heart, Headphones, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export interface ReactionMarker {
@@ -156,7 +157,7 @@ export function WaveformPlayer({
             style={{ left: `${hoverPosition * 100}%` }}
           />
           <div
-            className="absolute -top-7 transform -translate-x-1/2 px-2 py-0.5 rounded bg-black/90 border border-white/20 text-[10px] font-mono text-white pointer-events-none z-30 shadow-lg whitespace-nowrap"
+            className="absolute -top-7 transform -translate-x-1/2 px-2 py-0.5 rounded bg-black/90 border border-white/20 text-[0.625rem] font-mono text-white pointer-events-none z-30 shadow-lg whitespace-nowrap"
             style={{ left: `${hoverPosition * 100}%` }}
           >
             {formatTime(hoverTime)}
@@ -164,18 +165,34 @@ export function WaveformPlayer({
         </>
       )}
 
-      {/* Timestamp Emoji Reactions */}
+      {/* Timestamp Reactions */}
       {showReactions && (
         <div className="absolute -bottom-1.5 inset-x-0 pointer-events-none z-10 flex">
-          {reactions.map((r: ReactionMarker, idx: number) => (
-            <div
-              key={idx}
-              className="absolute transform -translate-x-1/2 text-[9px] filter drop-shadow opacity-70 group-hover:opacity-100 transition-opacity"
-              style={{ left: `${r.pos * 100}%` }}
-            >
-              {r.emoji}
-            </div>
-          ))}
+          {reactions.map((r: ReactionMarker, idx: number) => {
+            const isFlame = r.emoji === 'flame' || r.emoji === '\u{1F525}';
+            const isZap = r.emoji === 'zap' || r.emoji === '\u{26A1}';
+            const isHeart = r.emoji === 'heart' || r.emoji === '\u{2764}' || r.emoji === '\u{2764}\u{FE0F}';
+            const isHeadphones = r.emoji === 'headphones' || r.emoji === '\u{1F3A7}';
+            return (
+              <div
+                key={idx}
+                className="absolute transform -translate-x-1/2 filter drop-shadow opacity-80 group-hover:opacity-100 transition-opacity"
+                style={{ left: `${r.pos * 100}%` }}
+              >
+                {isFlame ? (
+                  <Flame className="w-2.5 h-2.5 text-amber-400 fill-amber-400" />
+                ) : isZap ? (
+                  <Zap className="w-2.5 h-2.5 text-yellow-400 fill-yellow-400" />
+                ) : isHeart ? (
+                  <Heart className="w-2.5 h-2.5 text-red-500 fill-red-500" />
+                ) : isHeadphones ? (
+                  <Headphones className="w-2.5 h-2.5 text-blue-400" />
+                ) : (
+                  <Sparkles className="w-2.5 h-2.5 text-gold fill-gold" />
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

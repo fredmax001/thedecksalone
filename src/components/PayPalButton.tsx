@@ -159,7 +159,7 @@ export default function PayPalButton({
           Loading PayPal…
         </button>
       )}
-      {label && <p className="text-[11px] text-text-muted text-center mt-2">{label}</p>}
+      {label && <p className="text-[0.6875rem] text-text-muted text-center mt-2">{label}</p>}
       <div ref={containerRef} className={status === 'loading' ? 'hidden' : ''} />
     </div>
   );

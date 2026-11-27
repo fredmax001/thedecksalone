@@ -45,7 +45,7 @@ export default function EventFeedRow({ event, index = 0 }: EventFeedRowProps) {
             <span className="text-xs font-mono text-gold">
               {eventDate ? eventDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Upcoming'}
             </span>
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gold/10 text-gold border border-gold/30 text-[10px] font-bold uppercase">
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gold/10 text-gold border border-gold/30 text-[0.625rem] font-bold uppercase">
               <Ticket className="w-3 h-3" /> Tickets
             </span>
           </div>

@@ -8,6 +8,7 @@ import ShareButton from '@/components/ShareButton';
 import { getAvatarImageUrl } from '@/lib/utils';
 import { PageSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
+import { buildPublicUrl, getPublicOrigin } from '@/lib/publicUrl';
 
 function formatDate(date: string): string {
   return new Date(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
@@ -17,8 +18,8 @@ export default function UserPublicProfile() {
   const { username } = useParams<{ username: string }>();
   const { data: profile, isLoading, error } = usePublicUser(username);
 
-  const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-  const profileUrl = `${baseUrl}/user/${username}`;
+  const baseUrl = getPublicOrigin();
+  const profileUrl = buildPublicUrl(`/user/${username}`);
 
   const title = useMemo(
     () => (profile ? `${profile.name || profile.username}` : 'User Profile'),
@@ -38,7 +39,7 @@ export default function UserPublicProfile() {
 
   if (error || !profile) {
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center text-text-primary">
+      <div className="min-h-dvh bg-black flex items-center justify-center text-text-primary">
         <div className="text-center">
           <p className="text-xl font-display uppercase">User not found</p>
           <Link to="/discover" className="text-gold text-sm mt-4 inline-flex items-center gap-1 hover:underline">
@@ -54,7 +55,7 @@ export default function UserPublicProfile() {
   const publicUrl = profile.djProfile ? `/dj/${profile.djProfile.user?.username || profile.djProfile.id}` : profileUrl;
 
   return (
-    <div className="min-h-screen bg-black pb-20">
+    <div className="min-h-dvh bg-black pb-20">
       <section className="relative pt-24 pb-12">
         <div className="container-main relative z-10">
           <Link

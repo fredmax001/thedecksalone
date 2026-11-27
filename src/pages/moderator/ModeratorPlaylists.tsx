@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   ArrowUp,
   ArrowDown,
-  Sparkles,
   RefreshCw,
 } from 'lucide-react';
 import api, { getMediaUrl } from '@/lib/api';
@@ -34,10 +33,10 @@ import { DashboardSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 
 const PRESET_PLAYLIST_NAMES = [
-  '🔥 Deck Salone Top Mixes',
-  '🇸🇱 Best of Sierra Leone DJs',
-  '🎧 Weekend Vibes',
-  '🔥 Trending Mixes',
+  'Deck Salone Top Mixes',
+  'Best of Sierra Leone DJs',
+  'Weekend Vibes',
+  'Trending Mixes',
   'Afrobeat Favorites',
   'Hip-Hop & Rap',
   'R&B & Slow Jams',
@@ -60,16 +59,16 @@ function RuleChips({ playlist }: { playlist: any }) {
   return (
     <div className="flex flex-wrap gap-1">
       {chips.length === 0 && playlist.genres?.length === 0 && (
-        <Badge className="bg-white/5 text-text-secondary border-white/10 text-[9px]">All mixes</Badge>
+        <Badge className="bg-white/5 text-text-secondary border-white/10 text-[0.5625rem]">All mixes</Badge>
       )}
       {chips.map((c) => (
-        <Badge key={c} className="bg-gold/10 text-gold border-gold/30 text-[9px]">{c}</Badge>
+        <Badge key={c} className="bg-gold/10 text-gold border-gold/30 text-[0.5625rem]">{c}</Badge>
       ))}
       {(playlist.genres || []).slice(0, 3).map((g: string) => (
-        <Badge key={g} className="bg-white/5 text-text-secondary border-white/10 text-[9px]">{g}</Badge>
+        <Badge key={g} className="bg-white/5 text-text-secondary border-white/10 text-[0.5625rem]">{g}</Badge>
       ))}
       {(playlist.genres || []).length > 3 && (
-        <Badge className="bg-white/5 text-text-secondary border-white/10 text-[9px]">
+        <Badge className="bg-white/5 text-text-secondary border-white/10 text-[0.5625rem]">
           +{playlist.genres.length - 3} more
         </Badge>
       )}
@@ -233,12 +232,11 @@ export function SmartPlaylistsPanel() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-black-elevated p-4 sm:p-5 rounded-xl border border-dark-gray">
         <div>
           <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-gold" />
             <h2 className="text-base font-bold text-white">Smart Playlists</h2>
-            <Badge className="bg-gold/20 text-gold border-gold/40 text-[10px]">Mood • Genre • Energy</Badge>
+            <Badge className="bg-gold/20 text-gold border-gold/40 text-[0.625rem]">Auto-Curated</Badge>
           </div>
           <p className="text-xs text-text-secondary mt-1">
-            Rule-based playlists that build themselves from mix mood, genre and energy tags. Leave a rule empty to match everything.
+            Playlists filtered dynamically by mood, genre, and energy tags.
           </p>
         </div>
         <Button
@@ -255,7 +253,6 @@ export function SmartPlaylistsPanel() {
         showSkeleton ? <DashboardSkeleton /> : null
       ) : playlists.length === 0 ? (
         <Card className="bg-black-elevated border-dark-gray p-12 text-center">
-          <Sparkles className="w-12 h-12 text-text-muted mx-auto mb-3" />
           <p className="text-sm font-semibold text-white">No smart playlists yet</p>
           <p className="text-xs text-text-muted mt-1">
             Create one to auto-fill a playlist from mixes matching mood, genre and energy rules.
@@ -273,22 +270,20 @@ export function SmartPlaylistsPanel() {
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-12 h-12 rounded-lg bg-gold/10 border border-gold/30 flex items-center justify-center shrink-0 overflow-hidden">
-                    {pl.coverImage ? (
+                    {pl.coverImage && (
                       <img src={getMediaUrl(pl.coverImage)} alt={pl.title} className="w-full h-full object-cover" />
-                    ) : (
-                      <Sparkles className="w-6 h-6 text-gold" />
                     )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-bold text-white truncate">{pl.title}</h3>
                       {pl.isFeatured && (
-                        <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-[9px] px-1.5 py-0">
-                          ⭐ Featured
+                        <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-[0.5625rem] px-1.5 py-0">
+                          Featured
                         </Badge>
                       )}
                     </div>
-                    <p className="text-[10px] text-text-muted">
+                    <p className="text-[0.625rem] text-text-muted">
                       Smart Playlist • up to {pl.trackLimit} mixes • {SORT_OPTIONS.find((s) => s.value === pl.sortBy)?.label}
                     </p>
                   </div>
@@ -305,7 +300,7 @@ export function SmartPlaylistsPanel() {
 
               <RuleChips playlist={pl} />
 
-              <div className="pt-2 border-t border-dark-gray/60 flex items-center justify-between text-[10px] text-text-muted">
+              <div className="pt-2 border-t border-dark-gray/60 flex items-center justify-between text-[0.625rem] text-text-muted">
                 <span className="truncate">Slug: /playlist/{pl.slug}</span>
                 <span className={pl.isPublished ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
                   {pl.isPublished ? '● Published' : '○ Unpublished'}
@@ -318,14 +313,13 @@ export function SmartPlaylistsPanel() {
 
       {/* Create / Edit Smart Playlist Dialog */}
       <Dialog open={Boolean(editing)} onOpenChange={() => setEditing(null)}>
-        <DialogContent className="bg-black-elevated border-dark-gray text-white max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="bg-black-elevated border-dark-gray text-white max-w-lg max-h-[85dvh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-gold text-base font-bold">
-              <Sparkles className="w-5 h-5" />
+            <DialogTitle className="text-gold text-base font-bold">
               {isNew ? 'Create Smart Playlist' : 'Edit Smart Playlist'}
             </DialogTitle>
             <DialogDescription className="text-xs text-text-secondary">
-              Mixes are matched automatically from the rules below. Leaving a group empty means "match all".
+              Mixes matching any configured rule will be added automatically.
             </DialogDescription>
           </DialogHeader>
 
@@ -353,17 +347,17 @@ export function SmartPlaylistsPanel() {
 
             {/* Rules */}
             <div className="space-y-3 bg-black-surface rounded-lg border border-dark-gray p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">Match Rules</p>
+              <p className="text-[0.625rem] font-bold uppercase tracking-wider text-text-muted">Match Rules</p>
 
               <div>
-                <p className="text-[11px] font-semibold text-text-secondary mb-1.5">Moods</p>
+                <p className="text-[0.6875rem] font-semibold text-text-secondary mb-1.5">Moods</p>
                 <div className="flex flex-wrap gap-1.5">
                   {MOODS.map((m) => (
                     <button
                       key={m.value}
                       type="button"
                       onClick={() => toggleValue(moods, setMoods, m.value)}
-                      className={`text-[10px] font-bold uppercase tracking-wide px-2.5 py-1 rounded-full border transition ${
+                      className={`text-[0.625rem] font-bold uppercase tracking-wide px-2.5 py-1 rounded-full border transition ${
                         moods.includes(m.value)
                           ? 'bg-gold text-black border-gold'
                           : 'bg-black-elevated text-text-secondary border-dark-gray hover:border-gold/40'
@@ -376,14 +370,14 @@ export function SmartPlaylistsPanel() {
               </div>
 
               <div>
-                <p className="text-[11px] font-semibold text-text-secondary mb-1.5">Energy</p>
+                <p className="text-[0.6875rem] font-semibold text-text-secondary mb-1.5">Energy</p>
                 <div className="flex flex-wrap gap-1.5">
                   {ENERGIES.map((en) => (
                     <button
                       key={en.value}
                       type="button"
                       onClick={() => toggleValue(energies, setEnergies, en.value)}
-                      className={`text-[10px] font-bold uppercase tracking-wide px-2.5 py-1 rounded-full border transition ${
+                      className={`text-[0.625rem] font-bold uppercase tracking-wide px-2.5 py-1 rounded-full border transition ${
                         energies.includes(en.value)
                           ? 'bg-gold text-black border-gold'
                           : 'bg-black-elevated text-text-secondary border-dark-gray hover:border-gold/40'
@@ -396,14 +390,14 @@ export function SmartPlaylistsPanel() {
               </div>
 
               <div>
-                <p className="text-[11px] font-semibold text-text-secondary mb-1.5">Genres</p>
+                <p className="text-[0.6875rem] font-semibold text-text-secondary mb-1.5">Genres</p>
                 <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                   {GENRES.map((g) => (
                     <button
                       key={g}
                       type="button"
                       onClick={() => toggleValue(genres, setGenres, g)}
-                      className={`text-[10px] font-bold uppercase tracking-wide px-2.5 py-1 rounded-full border transition ${
+                      className={`text-[0.625rem] font-bold uppercase tracking-wide px-2.5 py-1 rounded-full border transition ${
                         genres.includes(g)
                           ? 'bg-gold text-black border-gold'
                           : 'bg-black-elevated text-text-secondary border-dark-gray hover:border-gold/40'
@@ -417,7 +411,7 @@ export function SmartPlaylistsPanel() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-semibold text-text-secondary block mb-1">Sort By</label>
+                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">Sort By</label>
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value)}
@@ -429,7 +423,7 @@ export function SmartPlaylistsPanel() {
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-text-secondary block mb-1">Max Mixes</label>
+                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">Max Mixes</label>
                   <Input
                     type="number"
                     min={1}
@@ -441,7 +435,7 @@ export function SmartPlaylistsPanel() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 text-[11px] text-text-secondary bg-black-elevated rounded-md px-3 py-2 border border-dark-gray">
+              <div className="flex items-center gap-2 text-[0.6875rem] text-text-secondary bg-black-elevated rounded-md px-3 py-2 border border-dark-gray">
                 <RefreshCw className={`w-3.5 h-3.5 text-gold ${previewLoading ? 'animate-spin' : ''}`} />
                 {previewLoading ? (
                   <span>Checking matches…</span>
@@ -509,7 +503,7 @@ export function SmartPlaylistsPanel() {
                   onChange={(e) => setIsFeatured(e.target.checked)}
                   className="rounded accent-amber-500 w-4 h-4"
                 />
-                <span>⭐ Feature</span>
+                <span>Feature</span>
               </label>
             </div>
           </div>
@@ -808,13 +802,12 @@ export function ModeratorPlaylists() {
         <button
           type="button"
           onClick={() => setActiveTab('smart')}
-          className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide px-4 py-2 rounded-lg border transition ${
+          className={`text-xs font-bold uppercase tracking-wide px-4 py-2 rounded-lg border transition ${
             activeTab === 'smart'
               ? 'bg-gold text-black border-gold'
               : 'bg-black-elevated text-text-secondary border-dark-gray hover:border-gold/40'
           }`}
         >
-          <Sparkles className="w-4 h-4" />
           Smart Playlists
         </button>
       </div>
@@ -829,7 +822,7 @@ export function ModeratorPlaylists() {
           <div className="flex items-center gap-2">
             <ListMusic className="w-5 h-5 text-gold" />
             <h2 className="text-base font-bold text-white">Official Deck Salone Playlists</h2>
-            <Badge className="bg-gold/20 text-gold border-gold/40 text-[10px]">Official Curator</Badge>
+            <Badge className="bg-gold/20 text-gold border-gold/40 text-[0.625rem]">Official Curator</Badge>
           </div>
           <p className="text-xs text-text-secondary mt-1">
             Create, curate, and feature official platform playlists for the Deck Salone community.
@@ -906,12 +899,12 @@ export function ModeratorPlaylists() {
                       <div className="flex items-center gap-2">
                         <h3 className="text-sm font-bold text-white">{pl.title}</h3>
                         {pl.isFeatured && (
-                          <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-[9px] px-1.5 py-0">
-                            ⭐ Featured
+                          <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-[0.5625rem] px-1.5 py-0">
+                            Featured
                           </Badge>
                         )}
                       </div>
-                      <p className="text-[10px] text-text-muted">
+                      <p className="text-[0.625rem] text-text-muted">
                         Official Deck Salone Playlist • {pl.items?.length || 0} mixes
                       </p>
                     </div>
@@ -943,7 +936,7 @@ export function ModeratorPlaylists() {
 
                 {/* Included Mixes Preview */}
                 <div className="space-y-1.5 pt-2 border-t border-dark-gray/60">
-                  <div className="flex items-center justify-between text-[11px] text-text-muted font-semibold">
+                  <div className="flex items-center justify-between text-[0.6875rem] text-text-muted font-semibold">
                     <span>Curated Tracklist ({pl.items?.length || 0})</span>
                     <button
                       onClick={() => handleOpenMixPicker(pl)}
@@ -954,7 +947,7 @@ export function ModeratorPlaylists() {
                   </div>
 
                   {pl.items?.length === 0 ? (
-                    <p className="text-[10px] text-text-muted italic py-1">No mixes added to this playlist yet.</p>
+                    <p className="text-[0.625rem] text-text-muted italic py-1">No mixes added to this playlist yet.</p>
                   ) : (
                     pl.items?.map((item: any, idx: number) => (
                       <div
@@ -962,10 +955,10 @@ export function ModeratorPlaylists() {
                         className="flex items-center justify-between bg-black-surface p-2 rounded border border-dark-gray/40 text-xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[10px] text-text-muted w-3.5">{idx + 1}.</span>
+                          <span className="text-[0.625rem] text-text-muted w-3.5">{idx + 1}.</span>
                           <Music className="w-3.5 h-3.5 text-gold shrink-0" />
                           <span className="text-white truncate font-medium">{item.mix?.title}</span>
-                          <span className="text-[10px] text-text-muted truncate">({item.mix?.dj?.stageName})</span>
+                          <span className="text-[0.625rem] text-text-muted truncate">({item.mix?.dj?.stageName})</span>
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">
@@ -1001,7 +994,7 @@ export function ModeratorPlaylists() {
 
               {/* Bottom Actions */}
               <div className="pt-3 border-t border-dark-gray flex items-center justify-between text-xs">
-                <span className="text-[10px] text-text-muted">Slug: /playlist/{pl.slug}</span>
+                <span className="text-[0.625rem] text-text-muted">Slug: /playlist/{pl.slug}</span>
                 <Button
                   size="sm"
                   variant="outline"
@@ -1035,7 +1028,7 @@ export function ModeratorPlaylists() {
               <Input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. 🔥 Deck Salone Top Mixes"
+                placeholder="e.g. Deck Salone Top Mixes"
                 className="bg-black-surface border-dark-gray text-xs text-white"
               />
             </div>
@@ -1072,7 +1065,7 @@ export function ModeratorPlaylists() {
                     </div>
                   )}
                 </div>
-                <p className="text-[10px] text-text-muted text-center">OR enter direct image URL:</p>
+                <p className="text-[0.625rem] text-text-muted text-center">OR enter direct image URL:</p>
                 <Input
                   value={coverImage}
                   onChange={(e) => {
@@ -1103,7 +1096,7 @@ export function ModeratorPlaylists() {
                   onChange={(e) => setIsFeatured(e.target.checked)}
                   className="rounded accent-amber-500 w-4 h-4"
                 />
-                <span>⭐ Feature on Homepage</span>
+                <span>Feature on Homepage</span>
               </label>
             </div>
           </div>
@@ -1126,7 +1119,7 @@ export function ModeratorPlaylists() {
 
       {/* Add Mix Picker Modal */}
       <Dialog open={Boolean(mixPickerPlaylist)} onOpenChange={() => setMixPickerPlaylist(null)}>
-        <DialogContent className="bg-black-elevated border-dark-gray text-white max-w-xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="bg-black-elevated border-dark-gray text-white max-w-xl max-h-[85dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center justify-between gap-2 text-gold text-base font-bold">
               <span className="flex items-center gap-2">
@@ -1215,7 +1208,7 @@ export function ModeratorPlaylists() {
                         />
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-white truncate">{mix.title}</p>
-                          <p className="text-[10px] text-text-muted truncate">
+                          <p className="text-[0.625rem] text-text-muted truncate">
                             {mix.dj?.stageName} • <span className="text-gold">{mix.genre}</span>
                           </p>
                         </div>
@@ -1223,7 +1216,7 @@ export function ModeratorPlaylists() {
 
                       <div className="shrink-0 ml-2">
                         {isInPlaylist ? (
-                          <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/30 rounded-md">
+                          <span className="flex items-center gap-1 text-[0.6875rem] text-emerald-400 font-semibold px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/30 rounded-md">
                             <CheckCircle2 className="w-3.5 h-3.5" /> ADDED
                           </span>
                         ) : (

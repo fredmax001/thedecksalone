@@ -1,21 +1,16 @@
+import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Home, Compass, Disc3, Rss, User } from 'lucide-react';
+import { Home, Compass, Calendar, User, CalendarCheck, ListMusic } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuthStore } from '@/stores/authStore';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { getAvatarImageUrl } from '@/lib/utils';
 import { useUserRole } from '@/hooks/useUserRole';
-
-const baseItems = [
-  { label: 'Home', path: '/', icon: Home },
-  { label: 'Discover', path: '/discover', icon: Compass },
-  { label: 'Mixes', path: '/mixes', icon: Disc3 },
-];
 
 export default function BottomNav() {
   const location = useLocation();
   const { user, isAuthenticated } = useAuthStore();
   const { isDj } = useUserRole();
+  const navRef = useRef<HTMLElement | null>(null);
+
   const isAdmin =
     user?.role === 'ADMIN' ||
     user?.role === 'SUPER_ADMIN' ||
@@ -23,68 +18,145 @@ export default function BottomNav() {
     user?.role === 'VERIFICATION_ADMIN' ||
     user?.role === 'SUPPORT_ADMIN';
   const isModerator = user?.role === 'MODERATOR';
-  const dashboardPath =
-    isAdmin || isModerator
-      ? isModerator
-        ? '/moderator'
-        : user?.role === 'FINANCE_ADMIN'
-        ? '/finance'
-        : user?.role === 'SUPPORT_ADMIN'
-        ? '/support'
-        : user?.role === 'VERIFICATION_ADMIN'
-        ? '/verification'
-        : '/admin'
-      : isDj
-      ? '/dashboard'
-      : '/user/dashboard';
-  const profilePath = isAdmin || isModerator ? dashboardPath : isDj ? '/dashboard/profile' : '/user/profile';
 
-  // Do not show bottom nav on admin routes
-  if (location.pathname.startsWith('/admin')) {
+  // Do not show bottom nav on admin, moderator, onboarding, or focused edit/scanner routes
+  const isHidden =
+    location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/moderator') ||
+    location.pathname.startsWith('/onboarding') ||
+    location.pathname.includes('/edit') ||
+    location.pathname.includes('/scanner') ||
+    location.pathname.includes('/onsite');
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isHidden) {
+      root.style.setProperty('--bottom-nav-height', '0px');
+      return;
+    }
+
+    const updateHeight = () => {
+      if (window.innerWidth >= 768 || !navRef.current) {
+        root.style.setProperty('--bottom-nav-height', '0px');
+        return;
+      }
+      const rect = navRef.current.getBoundingClientRect();
+      root.style.setProperty('--bottom-nav-height', `${Math.max(56, Math.ceil(rect.height) + 16)}px`);
+    };
+
+    updateHeight();
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && navRef.current) {
+      ro = new ResizeObserver(updateHeight);
+      ro.observe(navRef.current);
+    }
+    window.addEventListener('resize', updateHeight);
+
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', updateHeight);
+      root.style.setProperty('--bottom-nav-height', '0px');
+    };
+  }, [isHidden]);
+
+  if (isHidden) {
     return null;
   }
 
   const mainItems = [
-    ...baseItems,
-    { label: 'Feed', path: '/feed', icon: Rss },
+    {
+      label: 'Home',
+      path: '/',
+      icon: Home,
+      match: (pathname: string) => pathname === '/',
+    },
+    {
+      label: 'Explore',
+      path: '/discover',
+      icon: Compass,
+      match: (pathname: string) =>
+        pathname.startsWith('/discover') ||
+        pathname.startsWith('/explore') ||
+        pathname.startsWith('/rankings') ||
+        pathname.startsWith('/dj/'),
+    },
+    isDj
+      ? {
+          label: 'Book',
+          path: '/dashboard/bookings',
+          icon: CalendarCheck,
+          match: (pathname: string) =>
+            pathname.startsWith('/dashboard/bookings') || pathname.startsWith('/booking'),
+        }
+      : {
+          label: 'Feed',
+          path: '/feed',
+          icon: ListMusic,
+          match: (pathname: string) =>
+            pathname.startsWith('/feed') ||
+            pathname.startsWith('/mixes') ||
+            pathname.startsWith('/sets') ||
+            pathname.startsWith('/mix/'),
+        },
+    {
+      label: 'Events',
+      path: '/events',
+      icon: Calendar,
+      match: (pathname: string) =>
+        pathname.startsWith('/events') || pathname.startsWith('/dashboard/events'),
+    },
   ];
-  const displayName = user?.djProfile?.stageName || user?.name || user?.username || user?.email?.split('@')[0] || 'Account';
-  const avatarUrl = getAvatarImageUrl(user?.djProfile?.avatar || user?.avatar);
-  const initials = displayName.slice(0, 2).toUpperCase();
 
-  const isMainActive = (path: string) => {
-    if (path === '/') return location.pathname === '/';
-    return location.pathname.startsWith(path);
-  };
+  const profilePath = isAdmin || isModerator
+    ? isModerator
+      ? '/moderator'
+      : user?.role === 'FINANCE_ADMIN'
+      ? '/finance'
+      : user?.role === 'SUPPORT_ADMIN'
+      ? '/support'
+      : user?.role === 'VERIFICATION_ADMIN'
+      ? '/verification'
+      : '/admin'
+    : '/account';
 
-  const isProfileActive = location.pathname === profilePath;
+  const isProfileActive =
+    location.pathname.startsWith('/account') ||
+    location.pathname.startsWith('/user/') ||
+    (location.pathname.startsWith('/dashboard') &&
+      !location.pathname.startsWith('/dashboard/bookings') &&
+      !location.pathname.startsWith('/dashboard/events')) ||
+    location.pathname.startsWith('/library') ||
+    location.pathname.startsWith('/my-library');
 
   return (
-    <nav className="md:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+10px)] left-4 right-4 z-50 rounded-full liquid-glass-dock px-2 py-1 shadow-2xl">
-      <div className="flex items-center justify-around h-12">
+    <nav
+      ref={navRef}
+      className="bottom-nav-container md:hidden fixed bottom-[max(12px,env(safe-area-inset-bottom))] left-3 right-3 z-40 pointer-events-none transition-all duration-200"
+    >
+      <div className="pointer-events-auto mx-auto max-w-md rounded-full bg-black/90 backdrop-blur-2xl border border-[#FFF559]/25 shadow-[0_12px_36px_rgba(0,0,0,0.85)] p-1.5 flex items-center justify-between">
         {mainItems.map((item) => {
-          const isActive = isMainActive(item.path);
+          const isActive = item.match(location.pathname);
           return (
             <Link
               key={item.path}
               to={item.path}
-              className="relative flex flex-col items-center justify-center w-full h-full space-y-0.5 group"
+              className="relative flex flex-col items-center justify-center flex-1 py-1.5 rounded-full gap-0.5 transition-colors"
             >
               {isActive && (
                 <motion.div
                   layoutId="bottomNavPill"
-                  className="absolute inset-0 rounded-full liquid-glass-pill"
+                  className="absolute inset-0 rounded-full bg-[#FFF559] shadow-[0_0_20px_rgba(255,245,89,0.35)]"
                   transition={{ type: 'spring', stiffness: 450, damping: 32 }}
                 />
               )}
               <item.icon
-                className={`w-4 h-4 z-10 transition-transform duration-200 group-active:scale-90 ${
-                  isActive ? 'text-gold scale-110' : 'text-text-muted group-hover:text-text-secondary'
+                className={`w-5 h-5 relative z-10 transition-colors duration-200 ${
+                  isActive ? 'text-black' : 'text-[#999999]'
                 }`}
               />
               <span
-                className={`text-[9px] font-bold z-10 uppercase tracking-tight transition-colors duration-200 ${
-                  isActive ? 'text-gold' : 'text-text-muted'
+                className={`text-[0.625rem] font-semibold relative z-10 transition-colors duration-200 ${
+                  isActive ? 'text-black font-bold' : 'text-[#999999]'
                 }`}
               >
                 {item.label}
@@ -93,38 +165,31 @@ export default function BottomNav() {
           );
         })}
 
-        {isAuthenticated && user ? (
-          <Link
-            to={profilePath}
-            className="relative flex h-full w-full flex-col items-center justify-center space-y-0.5"
+        <Link
+          to={isAuthenticated ? profilePath : '/login'}
+          aria-label="Profile"
+          className="relative flex flex-col items-center justify-center flex-1 py-1.5 rounded-full gap-0.5 transition-colors"
+        >
+          {isProfileActive && (
+            <motion.div
+              layoutId="bottomNavPill"
+              className="absolute inset-0 rounded-full bg-[#FFF559] shadow-[0_0_20px_rgba(255,245,89,0.35)]"
+              transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+            />
+          )}
+          <User
+            className={`w-5 h-5 relative z-10 transition-colors ${
+              isProfileActive ? 'text-black' : 'text-[#999999]'
+            }`}
+          />
+          <span
+            className={`text-[0.625rem] font-semibold relative z-10 transition-colors duration-200 ${
+              isProfileActive ? 'text-black font-bold' : 'text-[#999999]'
+            }`}
           >
-            {isProfileActive && (
-              <div className="absolute inset-0 rounded-full liquid-glass-pill" />
-            )}
-            <div className="relative z-10">
-              <Avatar className={`h-5 w-5 transition-all duration-200 ${
-                isProfileActive ? 'border-2 border-gold shadow-[0_0_12px_rgba(244,224,89,0.6)] scale-110' : 'border border-gold/40'
-              }`}>
-                <AvatarImage src={avatarUrl} alt={displayName} />
-                <AvatarFallback className="bg-gold/20 text-[8px] font-bold text-gold">
-                  {initials}
-                </AvatarFallback>
-              </Avatar>
-            </div>
-            <span className={`text-[9px] font-bold z-10 uppercase tracking-tight transition-colors ${isProfileActive ? 'text-gold font-extrabold' : 'text-text-muted'}`}>
-              Me
-            </span>
-          </Link>
-        ) : (
-          <Link
-            to="/login"
-            aria-label="Sign In"
-            className="relative flex h-full w-full flex-col items-center justify-center space-y-0.5 group"
-          >
-            <User className="w-4 h-4 text-text-muted group-hover:text-gold transition-colors" />
-            <span className="text-[9px] font-bold uppercase tracking-tight text-text-muted group-hover:text-gold transition-colors">Sign In</span>
-          </Link>
-        )}
+            Profile
+          </span>
+        </Link>
       </div>
     </nav>
   );

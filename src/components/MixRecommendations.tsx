@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Play, Radio, Disc } from 'lucide-react';
 import { usePlayerStore, type MixTrack } from '@/stores/playerStore';
-import api from '@/lib/api';
+import api, { getMediaUrl } from '@/lib/api';
 import { getMixUrl } from '@/lib/slug';
 
 interface RecMixItem {
@@ -34,7 +34,8 @@ export default function MixRecommendations({
   mixId: string;
   djName?: string;
 }) {
-  const { play, setQueue } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
   const [similar, setSimilar] = useState<RecMixItem[]>([]);
   const [moreFromDj, setMoreFromDj] = useState<RecMixItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,7 +105,7 @@ export default function MixRecommendations({
               >
                 <div className="relative aspect-square overflow-hidden bg-black-elevated group">
                   <img
-                    src={item.coverImage || '/mix-placeholder.jpg'}
+                    src={getMediaUrl(item.coverImage) || '/mix-placeholder.jpg'}
                     alt={item.title}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
@@ -124,8 +125,8 @@ export default function MixRecommendations({
                       {item.title}
                     </h4>
                   </Link>
-                  <p className="text-[10px] text-gold font-semibold truncate">{item.dj?.stageName || djName}</p>
-                  <div className="flex items-center justify-between text-[9px] text-text-muted pt-1">
+                  <p className="text-[0.625rem] text-gold font-semibold truncate">{item.dj?.stageName || djName}</p>
+                  <div className="flex items-center justify-between text-[0.5625rem] text-text-muted pt-1">
                     <span className="bg-gold/10 text-gold px-1.5 py-0.5 rounded uppercase font-bold">
                       {item.genre}
                     </span>
@@ -161,7 +162,7 @@ export default function MixRecommendations({
               >
                 <div className="flex items-center gap-3 truncate">
                   <div className="relative w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 bg-black-elevated group cursor-pointer" onClick={() => handlePlayRec(item, moreFromDj)}>
-                    <img src={item.coverImage || '/mix-placeholder.jpg'} alt={item.title} className="w-full h-full object-cover" />
+                    <img src={getMediaUrl(item.coverImage) || '/mix-placeholder.jpg'} alt={item.title} className="w-full h-full object-cover" />
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
                       <Play className="w-4 h-4 text-gold fill-gold" />
                     </div>
@@ -173,7 +174,7 @@ export default function MixRecommendations({
                         {item.title}
                       </h4>
                     </Link>
-                    <p className="text-[10px] text-text-muted mt-0.5">{item.genre} • {item.plays || 0} plays</p>
+                    <p className="text-[0.625rem] text-text-muted mt-0.5">{item.genre} • {item.plays || 0} plays</p>
                   </div>
                 </div>
 

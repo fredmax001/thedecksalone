@@ -363,7 +363,7 @@ export default function Bookings() {
                                 <p className="font-semibold text-white">{b.eventType}</p>
                                 <p className="text-text-muted">{b.timeSlot || 'Custom Time'}</p>
                               </div>
-                              <Badge className={cn('text-[10px]', statusColors[b.status])}>{b.status}</Badge>
+                              <Badge className={cn('text-[0.625rem]', statusColors[b.status])}>{b.status}</Badge>
                             </div>
                           ))}
                       </div>

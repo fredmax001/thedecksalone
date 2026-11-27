@@ -44,7 +44,7 @@ export default function TermsAcceptanceModal() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
             transition={{ duration: 0.4, delay: 0.1 }}
-            className="relative w-full max-w-lg bg-black-elevated border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
+            className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain bg-black-elevated border border-white/10 rounded-2xl shadow-2xl"
           >
             {/* Header */}
             <div className="relative px-6 pt-8 pb-6 text-center">

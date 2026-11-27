@@ -351,9 +351,10 @@ router.post('/pro-subscription/cancel', authMiddleware, async (req, res) => {
         await prisma.notification.create({
           data: {
             userId,
-            type: 'SUBSCRIPTION',
+            type: 'SUBSCRIPTION_STATUS',
             title: 'Subscription Cancelled',
-            message: 'Your subscription has been cancelled and your account is now on the Free plan. You can restore an active purchase or upgrade again anytime.',
+            body: 'Your subscription has been cancelled and your account is now on the Free plan. You can restore an active purchase or upgrade again anytime.',
+            actionUrl: '/dashboard/subscription',
           },
         });
       } catch {}
@@ -568,9 +569,10 @@ router.post('/pro-subscription/restore', authMiddleware, async (req, res) => {
       await prisma.notification.create({
         data: {
           userId,
-          type: 'SUBSCRIPTION',
+          type: 'SUBSCRIPTION_STATUS',
           title: 'Subscription Restored',
-          message: `Your ${normalizedPlan === 'legend' ? 'Pro+ VIP' : 'Pro'} subscription has been restored!`,
+          body: `Your ${normalizedPlan === 'legend' ? 'Pro+ VIP' : 'Pro'} subscription has been restored!`,
+          actionUrl: '/dashboard/subscription',
         },
       }).catch(() => {});
     }

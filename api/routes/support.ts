@@ -7,7 +7,7 @@ const { requireRole } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/asyncHandler');
 
 // All routes mounted under /api/support already pass through authMiddleware in server.ts
-const STAFF_ROLES = ['SUPPORT_ADMIN', 'ADMIN'];
+const STAFF_ROLES = ['SUPPORT_ADMIN', 'ADMIN', 'SUPER_ADMIN'];
 
 const isStaff = (user: any) => !!user && STAFF_ROLES.includes(user.role);
 

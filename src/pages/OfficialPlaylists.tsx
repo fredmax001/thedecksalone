@@ -45,7 +45,8 @@ function facetsOf(p: any) {
 ───────────────────────────────────────────── */
 
 function PlaylistCard({ playlist, index = 0 }: { playlist: any; index?: number }) {
-  const { play, setQueue } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
 
   const trackCount = playlist._count?.items || playlist.items?.length || playlist.trackCount || 0;
   const isSmart = Boolean(playlist.isSmart);
@@ -103,7 +104,7 @@ function PlaylistCard({ playlist, index = 0 }: { playlist: any; index?: number }
             <h3 className="font-display text-xs sm:text-sm font-bold text-white uppercase tracking-tight truncate group-hover:text-gold transition-colors">
               {playlist.title}
             </h3>
-            <span className="text-[11px] font-bold text-text-muted shrink-0 flex items-center gap-1">
+            <span className="text-[0.6875rem] font-bold text-text-muted shrink-0 flex items-center gap-1">
               <Music className="w-3 h-3 text-gold/80" />
               <span>{trackCount}</span>
             </span>
@@ -149,7 +150,7 @@ function FilterDropdown({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide px-3.5 py-2 rounded-full border transition-all whitespace-nowrap ${
+        className={`flex items-center gap-2 text-[0.6875rem] font-bold uppercase tracking-wide px-3.5 py-2 rounded-full border transition-all whitespace-nowrap ${
           active
             ? 'bg-gold text-black border-gold shadow-md'
             : 'bg-white/[0.04] text-text-secondary border-white/10 hover:border-gold/40 hover:text-white'
@@ -168,7 +169,7 @@ function FilterDropdown({
               onChange('');
               setOpen(false);
             }}
-            className={`w-full text-left text-[11px] font-bold uppercase tracking-wide px-3 py-2 rounded-lg transition ${
+            className={`w-full text-left text-[0.6875rem] font-bold uppercase tracking-wide px-3 py-2 rounded-lg transition ${
               !active ? 'bg-gold/15 text-gold' : 'text-text-secondary hover:bg-white/[0.06] hover:text-white'
             }`}
           >
@@ -182,7 +183,7 @@ function FilterDropdown({
                 onChange(o.value);
                 setOpen(false);
               }}
-              className={`w-full text-left text-[11px] font-bold uppercase tracking-wide px-3 py-2 rounded-lg transition ${
+              className={`w-full text-left text-[0.6875rem] font-bold uppercase tracking-wide px-3 py-2 rounded-lg transition ${
                 value === o.value
                   ? 'bg-gold/15 text-gold'
                   : 'text-text-secondary hover:bg-white/[0.06] hover:text-white'
@@ -273,21 +274,21 @@ export function OfficialPlaylists() {
       </section>
 
       {/* ════════ Sticky Filter Bar ════════ */}
-      <section className="sticky top-14 sm:top-16 lg:top-20 z-30 bg-black/95 backdrop-blur-xl border-b border-dark-gray py-3">
+      <section className="sticky sticky-below-header z-30 bg-black/95 backdrop-blur-xl border-b border-dark-gray py-3">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex flex-wrap items-center gap-2">
             <FilterDropdown label="Mood" options={[...MOODS]} value={selectedMood} onChange={setSelectedMood} />
             <FilterDropdown label="Energy" options={[...ENERGIES]} value={selectedEnergy} onChange={setSelectedEnergy} />
             <FilterDropdown label="Genre" options={genreOptions} value={selectedGenre} onChange={setSelectedGenre} />
 
-            <span className="text-[11px] font-semibold text-text-muted/70 ml-auto">
+            <span className="text-[0.6875rem] font-semibold text-text-muted/70 ml-auto">
               {filtered.length} {filtered.length === 1 ? 'playlist' : 'playlists'}
             </span>
             {hasFilters && (
               <button
                 type="button"
                 onClick={clearFilters}
-                className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gold hover:text-white transition-colors"
+                className="flex items-center gap-1 text-[0.6875rem] font-bold uppercase tracking-wide text-gold hover:text-white transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
                 Clear
@@ -317,7 +318,7 @@ export function OfficialPlaylists() {
             <button
               type="button"
               onClick={clearFilters}
-              className="mt-4 text-[11px] font-bold uppercase tracking-wide text-gold hover:text-white transition-colors"
+              className="mt-4 text-[0.6875rem] font-bold uppercase tracking-wide text-gold hover:text-white transition-colors"
             >
               Clear all filters
             </button>

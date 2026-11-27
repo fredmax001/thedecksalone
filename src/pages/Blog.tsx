@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Newspaper, Clock, ArrowRight, Sparkles, Loader2 } from 'lucide-react';
+import { Newspaper, Clock, ArrowRight, Loader2 } from 'lucide-react';
 import FadeIn from '../components/FadeIn';
 import api from '@/lib/api';
 import { toast } from 'sonner';
@@ -79,7 +79,7 @@ export default function Blog() {
               </span>
             </motion.div>
             <motion.h1
-              className="font-display text-4xl sm:text-5xl lg:text-[56px] font-semibold uppercase tracking-tight text-text-primary mt-4"
+              className="font-display text-4xl sm:text-5xl lg:text-[3.5rem] font-semibold uppercase tracking-tight text-text-primary mt-4"
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.8, delay: 0.4 }}
@@ -87,23 +87,6 @@ export default function Blog() {
               The <span className="text-gradient-gold">Blog</span>
             </motion.h1>
           </div>
-        </div>
-      </section>
-
-      {/* ═══════════════ BLOG WELCOME ═══════════════ */}
-      <section className="py-8">
-        <div className="container-main">
-          <FadeIn>
-            <div className="max-w-3xl mx-auto p-6 sm:p-8 bg-gold/5 border border-gold/20 rounded-2xl flex items-center gap-4">
-              <Sparkles className="w-6 h-6 text-gold flex-shrink-0" />
-              <div>
-                <p className="text-sm font-semibold text-text-primary">Welcome to the Deck Salone Blog</p>
-                <p className="text-sm text-text-secondary">
-                  We're curating the best DJ culture content from Sierra Leone and beyond. Check back for updates!
-                </p>
-              </div>
-            </div>
-          </FadeIn>
         </div>
       </section>
 
@@ -130,7 +113,7 @@ export default function Blog() {
                       whileHover={{ y: -2 }}
                     >
                       <div className="flex flex-wrap items-center gap-3 mb-4">
-                        <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider bg-gold/10 text-gold rounded-full">
+                        <span className="px-3 py-1 text-[0.625rem] font-semibold uppercase tracking-wider bg-gold/10 text-gold rounded-full">
                           {post.category}
                         </span>
                         <div className="flex items-center gap-1.5 text-xs text-text-muted">

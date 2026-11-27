@@ -8,7 +8,6 @@ import {
   AlertTriangle,
   Loader2,
   Music,
-  Sparkles,
   Star,
 } from 'lucide-react';
 import api, { getMediaUrl } from '@/lib/api';
@@ -291,28 +290,27 @@ export function ModeratorMixes() {
                     <h3 className="text-sm font-bold text-white truncate max-w-[220px] sm:max-w-[320px]">
                       {mix.title}
                     </h3>
-                    <Badge variant="outline" className="text-[10px] bg-gold/10 text-gold border-gold/30">
+                    <Badge variant="outline" className="text-[0.625rem] bg-gold/10 text-gold border-gold/30">
                       {mix.genre}
                     </Badge>
                     {mix.moderatorCurated && (
-                      <Badge className="text-[10px] bg-amber-500/20 text-amber-300 border-amber-500/40 gap-1">
-                        <Sparkles className="w-3 h-3 text-amber-400" />
+                      <Badge className="text-[0.625rem] bg-amber-500/20 text-amber-300 border-amber-500/40">
                         Moderator Curated
                       </Badge>
                     )}
                     {mix.featured && (
-                      <Badge className="text-[10px] bg-gold/20 text-gold border-gold/40 gap-1">
+                      <Badge className="text-[0.625rem] bg-gold/20 text-gold border-gold/40 gap-1">
                         <Star className="w-3 h-3" />
                         Featured
                       </Badge>
                     )}
                     {!mix.isPublic && (
-                      <Badge variant="destructive" className="text-[10px]">
+                      <Badge variant="destructive" className="text-[0.625rem]">
                         Hidden / Unpublished
                       </Badge>
                     )}
                     {mix.flaggedForReview && (
-                      <Badge className="text-[10px] bg-red-500/20 text-red-300 border-red-500/40 gap-1">
+                      <Badge className="text-[0.625rem] bg-red-500/20 text-red-300 border-red-500/40 gap-1">
                         <AlertTriangle className="w-3 h-3" />
                         Flagged
                       </Badge>
@@ -324,9 +322,9 @@ export function ModeratorMixes() {
                     {formatDate(mix.createdAt)}
                   </p>
 
-                  <div className="flex items-center gap-3 text-[11px] text-text-muted">
-                    <span>▶ {mix.plays || 0} plays</span>
-                    <span>❤️ {mix.likes || 0} likes</span>
+                  <div className="flex items-center gap-3 text-[0.6875rem] text-text-muted">
+                    <span>{mix.plays || 0} plays</span>
+                    <span>{mix.likes || 0} likes</span>
                     {mix.secondaryGenres?.length > 0 && (
                       <span>Tags: {mix.secondaryGenres.join(', ')}</span>
                     )}
@@ -535,7 +533,7 @@ export function ModeratorMixes() {
                   onChange={(e) => setEditCurated(e.target.checked)}
                   className="rounded accent-amber-500 w-4 h-4"
                 />
-                <span>⭐ Mark as Moderator Curated</span>
+                <span>Mark as Moderator Curated</span>
               </label>
             </div>
 

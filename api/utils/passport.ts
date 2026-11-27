@@ -25,13 +25,15 @@ passport.use(
     },
     async (accessToken, refreshToken, profile, done) => {
       try {
-        const email = profile.emails?.[0]?.value;
+        const rawEmail = profile.emails?.[0]?.value;
+        const email = rawEmail ? String(rawEmail).toLowerCase().trim() : null;
+        const emailVerified = profile.emails?.[0]?.verified !== false && profile._json?.email_verified !== false;
         const googleId = profile.id;
         const displayName = profile.displayName || email?.split('@')[0];
         const avatar = profile.photos?.[0]?.value || null;
 
-        if (!email) {
-          return done(null, false, { message: 'Google account has no email.' });
+        if (!email || !emailVerified) {
+          return done(null, false, { message: 'Google account has no verified email.' });
         }
 
         // Check if user exists by Google ID or email
@@ -42,6 +44,9 @@ passport.use(
           // Check by email for account linking
           const existingByEmail = await prisma.user.findUnique({ where: { email } });
           if (existingByEmail) {
+            if (existingByEmail.status && existingByEmail.status !== 'ACTIVE') {
+              return done(null, false, { message: 'Account suspended. Contact support.' });
+            }
             // Link Google to existing account
             user = await prisma.user.update({
               where: { id: existingByEmail.id },
@@ -77,6 +82,10 @@ passport.use(
               console.error('[Auth] Failed to create welcome notification:', err);
             });
           }
+        }
+
+        if (user && user.status && user.status !== 'ACTIVE') {
+          return done(null, false, { message: 'Account suspended. Contact support.' });
         }
 
         return done(null, user);

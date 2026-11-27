@@ -108,22 +108,8 @@ async function sendPushToUser(userId: string, title: string, body: string, data:
     const axios = require('axios');
     const stringifiedData = Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)]));
 
-    const res = await axios.post(
-      `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
-      {
-        message: {
-          token: tokens[0].token,
-          notification: { title, body },
-          data: stringifiedData,
-          android: { priority: 'HIGH' },
-        },
-      },
-      { headers: { Authorization: `Bearer ${accessToken}` }, timeout: 10_000 }
-    );
-
-    // Send to remaining tokens (FCM v1 sends one message per call)
     const invalidTokens: string[] = [];
-    for (const { token } of tokens.slice(1)) {
+    for (const { token } of tokens) {
       try {
         await axios.post(
           `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
@@ -138,17 +124,20 @@ async function sendPushToUser(userId: string, title: string, body: string, data:
           { headers: { Authorization: `Bearer ${accessToken}` }, timeout: 10_000 }
         );
       } catch (err: any) {
-        if (err?.response?.status === 404 || err?.response?.status === 400) invalidTokens.push(token);
+        const status = err?.response?.status;
+        if (status === 404 || status === 400 || status === 410) {
+          invalidTokens.push(token);
+        } else {
+          console.warn('[Push] FCM send warning:', status || err?.message);
+        }
       }
     }
 
-    if (res.status >= 400) {
-      console.warn('[Push] FCM send failed:', res.status, res.data);
-    }
     await cleanupInvalidTokens(tokens.map((t) => t.token), invalidTokens);
   } catch (err) {
     console.warn('[Push] sendPushToUser failed:', err);
   }
 }
 
+export { sendPushToUser };
 module.exports = { sendPushToUser };

@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { buildQueryString } from '@/lib/url';
+import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/apiErrors';
 
 export interface DJFilters {
   search?: string;
@@ -19,9 +21,9 @@ export function useDJs(filters: DJFilters = {}) {
 
   return useQuery({
     queryKey: ['djs', filters],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const qs = buildQueryString({ page, limit, search, city, community, genre, sortBy, minFee, maxFee });
-      const res = await api.get(`/discover/djs${qs}`);
+      const res = await api.get(`/discover/djs${qs}`, { signal });
       const response = res.data;
 
       // Defensive: backend may return { success: false, error: '...' } on non-500 errors
@@ -49,41 +51,44 @@ export function useDJs(filters: DJFilters = {}) {
 export function useDJ(identifier: string | undefined) {
   return useQuery({
     queryKey: ['dj', identifier],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!identifier) return null;
-      const res = await api.get(`/djs/${identifier}`);
+      const res = await api.get(`/djs/${identifier}`, { signal });
       return res.data.data;
     },
     enabled: !!identifier,
+    staleTime: 1000 * 60 * 2,
   });
 }
 
 export function useDJCities() {
   return useQuery({
     queryKey: ['djCities'],
-    queryFn: async () => {
-      const res = await api.get('/djs/cities');
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/djs/cities', { signal });
       return res.data.data || [];
     },
+    staleTime: 1000 * 60 * 30, // 30 minutes
   });
 }
 
 export function useDJGenres() {
   return useQuery({
     queryKey: ['djGenres'],
-    queryFn: async () => {
-      const res = await api.get('/djs/genres');
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/djs/genres', { signal });
       return res.data.data || [];
     },
+    staleTime: 1000 * 60 * 15, // 15 minutes
   });
 }
 
 export function useIsFollowingDj(djId: string | undefined) {
   return useQuery({
     queryKey: ['dj-follow-status', djId],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!djId) return { following: false };
-      const res = await api.get(`/djs/${djId}/follow-status`);
+      const res = await api.get(`/djs/${djId}/follow-status`, { signal });
       return res.data.data;
     },
     enabled: !!djId,
@@ -92,6 +97,17 @@ export function useIsFollowingDj(djId: string | undefined) {
 
 export function useFollowDj(djId: string | undefined) {
   const queryClient = useQueryClient();
+
+  const adjustFollowerCount = (delta: number) => {
+    queryClient.setQueriesData({ queryKey: ['dj'] }, (old: any) => {
+      if (!old || typeof old !== 'object') return old;
+      if (old.id !== djId) return old;
+      return {
+        ...old,
+        totalFollowers: Math.max(0, (old.totalFollowers ?? 0) + delta),
+      };
+    });
+  };
 
   const follow = useMutation({
     mutationFn: async () => {
@@ -106,16 +122,22 @@ export function useFollowDj(djId: string | undefined) {
       await queryClient.cancelQueries({ queryKey: ['dj-follow-status', djId] });
       const previousStatus = queryClient.getQueryData<{ following: boolean }>(['dj-follow-status', djId]);
       queryClient.setQueryData(['dj-follow-status', djId], { following: true });
+      adjustFollowerCount(1);
       return { previousStatus };
     },
-    onError: (_err, _variables, context) => {
+    onError: (err, _variables, context) => {
       if (context?.previousStatus) {
         queryClient.setQueryData(['dj-follow-status', djId], context.previousStatus);
+      } else {
+        queryClient.setQueryData(['dj-follow-status', djId], { following: false });
       }
+      adjustFollowerCount(-1);
+      toast.error(getApiErrorMessage(err, 'Failed to follow DJ'));
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['dj-follow-status', djId] });
-      queryClient.invalidateQueries({ queryKey: ['dj', djId] });
+      queryClient.invalidateQueries({ queryKey: ['dj'] });
+      queryClient.invalidateQueries({ queryKey: ['following'] });
     },
   });
 
@@ -132,16 +154,22 @@ export function useFollowDj(djId: string | undefined) {
       await queryClient.cancelQueries({ queryKey: ['dj-follow-status', djId] });
       const previousStatus = queryClient.getQueryData<{ following: boolean }>(['dj-follow-status', djId]);
       queryClient.setQueryData(['dj-follow-status', djId], { following: false });
+      adjustFollowerCount(-1);
       return { previousStatus };
     },
-    onError: (_err, _variables, context) => {
+    onError: (err, _variables, context) => {
       if (context?.previousStatus) {
         queryClient.setQueryData(['dj-follow-status', djId], context.previousStatus);
+      } else {
+        queryClient.setQueryData(['dj-follow-status', djId], { following: true });
       }
+      adjustFollowerCount(1);
+      toast.error(getApiErrorMessage(err, 'Failed to unfollow DJ'));
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['dj-follow-status', djId] });
-      queryClient.invalidateQueries({ queryKey: ['dj', djId] });
+      queryClient.invalidateQueries({ queryKey: ['dj'] });
+      queryClient.invalidateQueries({ queryKey: ['following'] });
     },
   });
 
@@ -151,10 +179,11 @@ export function useFollowDj(djId: string | undefined) {
 export function useHallOfFameDJs(limit = 6) {
   return useQuery({
     queryKey: ['hallOfFameDJs', limit],
-    queryFn: async () => {
-      const res = await api.get(`/djs/hall-of-fame?limit=${limit}`);
+    queryFn: async ({ signal }) => {
+      const res = await api.get(`/djs/hall-of-fame?limit=${limit}`, { signal });
       return res.data.data || [];
     },
+    staleTime: 1000 * 60 * 10,
   });
 }
 
