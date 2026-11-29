@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Ticket, X, Calendar, MapPin, QrCode, Download, Share2 } from 'lucide-react';
+import { Ticket, X, Calendar, MapPin, Download, Share2 } from 'lucide-react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QRCodeSVG } from 'qrcode.react';
 import { useMyTickets } from '@/hooks/useEventTicketing';
@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import DigitalTicket from '@/components/events/DigitalTicket';
 import { formatEventDate } from '@/lib/dateTime';
+import { getEventShareUrl } from '@/lib/publicUrl';
 import { toast } from 'sonner';
 
 const escapeHtml = (value: string) =>
@@ -37,7 +38,7 @@ function printTicket(ticket: any) {
 <title>Ticket ${escapeHtml(ticket.ticketNumber || '')} — ${escapeHtml(event?.title || 'Deck Salone')}</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; background: #f4f4f4; color: #111; display: flex; flex-direction: column; align-items: center; padding: 24px; }
+  body { font-family: 'Inter', sans-serif; background: #f4f4f4; color: #111; display: flex; flex-direction: column; align-items: center; padding: 24px; }
   .no-print { margin-bottom: 16px; }
   .no-print button { background: #111; color: #fff; border: 0; border-radius: 8px; padding: 10px 20px; font-size: 14px; font-weight: 600; cursor: pointer; }
   .ticket { width: 340px; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.15); }
@@ -66,7 +67,7 @@ function printTicket(ticket: any) {
     <div class="body">
       <p class="label">${escapeHtml(ticket.ticketType?.name || 'Ticket')}</p>
       <h1 class="title">${escapeHtml(event?.title || 'Deck Salone Event')}</h1>
-      <div class="row"><span class="label">Ticket No.</span><span class="value" style="font-family: monospace;">${escapeHtml(ticket.ticketNumber || '')}</span></div>
+      <div class="row"><span class="label">Ticket No.</span><span class="value">${escapeHtml(ticket.ticketNumber || '')}</span></div>
       ${attendee ? `<div class="row"><span class="label">Attendee</span><span class="value">${escapeHtml(attendee)}</span></div>` : ''}
       ${date ? `<div class="row"><span class="label">Date</span><span class="value">${escapeHtml(date)}</span></div>` : ''}
       ${venue ? `<div class="row"><span class="label">Venue</span><span class="value">${escapeHtml(venue)}</span></div>` : ''}
@@ -94,9 +95,9 @@ function printTicket(ticket: any) {
 }
 
 const statusColor: Record<string, string> = {
-  pending: 'bg-orange/15 text-orange border-orange/30',
+  pending: 'bg-[#FFF559]/15 text-[#FFF559] border-[#FFF559]/30',
   approved: 'bg-green/15 text-green border-green/30',
-  checked_in: 'bg-blue-400/15 text-blue-400 border-blue-400/30',
+  checked_in: 'bg-[#FFF559]/20 text-[#FFF559] border-[#FFF559]/40',
   rejected: 'bg-red-500/15 text-red-400 border-red-500/30',
   cancelled: 'bg-text-muted/15 text-text-muted border-white/10',
 };
@@ -105,6 +106,7 @@ export default function MyTickets() {
   const navigate = useNavigate();
   const { data: tickets, isLoading } = useMyTickets();
   const [selectedTicket, setSelectedTicket] = useState<any>(null);
+  const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
 
   const showSkeleton = useDelayedLoading(isLoading);
 
@@ -112,71 +114,132 @@ export default function MyTickets() {
     return showSkeleton ? <DashboardSkeleton /> : null;
   }
 
+  const now = new Date();
+  const allTickets = tickets || [];
+  const filteredTickets = allTickets.filter((t: any) => {
+    const eventDate = t.event?.date ? new Date(t.event.date) : null;
+    if (!eventDate) return tab === 'upcoming';
+    return tab === 'upcoming' ? eventDate >= now : eventDate < now;
+  });
+  const displayTickets = filteredTickets.length > 0 ? filteredTickets : allTickets;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div className="space-y-6 max-w-3xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-display font-bold text-text-primary uppercase tracking-wide">My Tickets</h1>
-          <p className="text-sm text-text-muted mt-1">Your ticket history and digital passes</p>
+          <h1 className="text-2xl font-display font-bold text-white tracking-tight">My Tickets</h1>
+          <p className="text-sm text-[#999999] mt-0.5">Your digital event passes and QR tickets</p>
+        </div>
+
+        {/* Upcoming | Past toggle matching Screen 11 */}
+        <div className="inline-flex p-1 rounded-full bg-[#111111] border border-white/10 self-start">
+          <button
+            type="button"
+            onClick={() => setTab('upcoming')}
+            className={`px-6 py-2 rounded-full text-xs font-bold transition-all ${
+              tab === 'upcoming'
+                ? 'bg-[#FFF559] text-black shadow-[0_0_16px_rgba(255,245,89,0.25)]'
+                : 'text-[#999999] hover:text-white'
+            }`}
+          >
+            Upcoming
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('past')}
+            className={`px-6 py-2 rounded-full text-xs font-bold transition-all ${
+              tab === 'past'
+                ? 'bg-[#FFF559] text-black shadow-[0_0_16px_rgba(255,245,89,0.25)]'
+                : 'text-[#999999] hover:text-white'
+            }`}
+          >
+            Past
+          </button>
         </div>
       </div>
 
-      {tickets?.length === 0 ? (
-        <Card className="bg-black-surface border-dark-gray">
+      {allTickets.length === 0 ? (
+        <Card className="bg-[#111111] border-white/10 rounded-3xl">
           <CardContent className="py-12 text-center">
-            <Ticket className="w-12 h-12 text-text-muted mx-auto mb-3" />
-            <p className="text-text-secondary mb-2">No tickets yet</p>
-            <p className="text-sm text-text-muted mb-4">Browse events and purchase tickets to see them here.</p>
-            <Button className="bg-gold-gradient text-black" onClick={() => navigate('/events')}>
+            <Ticket className="w-12 h-12 text-[#999999] mx-auto mb-3" />
+            <p className="text-white font-semibold mb-1">No tickets yet</p>
+            <p className="text-sm text-[#999999] mb-5">Browse events and purchase tickets to see them here.</p>
+            <Button className="bg-[#FFF559] text-black font-bold rounded-full px-6 hover:bg-[#E6DC45]" onClick={() => navigate('/events')}>
               Browse Events
             </Button>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {tickets?.map((ticket: any) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {displayTickets.map((ticket: any) => {
             const event = ticket.event;
             const date = event?.date ? new Date(event.date) : null;
+            const qrValue = ticket.qrPayload || `DS-TICKET:${ticket.id}:${ticket.ticketNumber}`;
+            const ticketCode = ticket.ticketNumber || `DS-${String(ticket.id).slice(0, 7).toUpperCase()}`;
+            const tierName = ticket.ticketType?.name || 'General';
+            const tierPrice =
+              ticket.ticketType?.price !== undefined && ticket.ticketType?.price !== null
+                ? Number(ticket.ticketType.price) > 0
+                  ? `SLE ${Number(ticket.ticketType.price).toLocaleString()}`
+                  : 'Free'
+                : '';
+
             return (
               <motion.div
                 key={ticket.id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-black-surface border border-dark-gray rounded-xl overflow-hidden hover:border-gold/30 transition-colors cursor-pointer"
+                className="bg-[#111111] border border-white/10 rounded-3xl p-5 hover:border-[#FFF559]/40 transition-all cursor-pointer flex flex-col"
                 onClick={() => setSelectedTicket(ticket)}
               >
-                <div className="relative h-36 overflow-hidden">
-                  <img src={event?.image || '/placeholder.jpg'} alt={event?.title} className="w-full h-full object-cover" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black-surface via-black/50 to-transparent" />
-                  <div className="absolute top-3 left-3">
-                    <Badge className={`text-[10px] ${statusColor[ticket.status] || 'bg-white/5 text-text-muted'}`}>
-                      {ticket.status === 'checked_in' ? 'Checked In' : ticket.status}
-                    </Badge>
-                  </div>
-                  <div className="absolute bottom-3 left-4 right-4">
-                    <p className="font-display font-bold text-text-primary uppercase text-sm truncate">{event?.title}</p>
-                    <p className="text-[10px] text-gold flex items-center gap-1 mt-0.5">
-                      <Ticket className="w-3 h-3" /> {ticket.ticketType?.name}
-                    </p>
+                {/* Event header row */}
+                <div className="flex items-center gap-3.5">
+                  <img
+                    src={event?.image || '/placeholder.jpg'}
+                    alt={event?.title}
+                    className="w-14 h-14 rounded-2xl object-cover flex-shrink-0 bg-[#1B1B1B]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-display font-bold text-white text-base truncate">
+                        {event?.title || 'Deck Salone Event'}
+                      </p>
+                      <Badge className={`text-[0.625rem] shrink-0 ${statusColor[ticket.status] || 'bg-white/5 text-[#999999]'}`}>
+                        {ticket.status === 'checked_in' ? 'Checked In' : ticket.status}
+                      </Badge>
+                    </div>
                   </div>
                 </div>
-                <div className="p-4 space-y-2">
+
+                {/* Date & Venue details */}
+                <div className="mt-4 space-y-2 border-b border-white/10 pb-4">
                   {date && (
-                    <p className="text-xs text-text-secondary flex items-center gap-2">
-                      <Calendar className="w-3.5 h-3.5 text-gold" />
+                    <p className="text-xs text-[#999999] flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#999999] shrink-0" />
                       {formatEventDate(date)}
                     </p>
                   )}
                   {(event?.venue || event?.location) && (
-                    <p className="text-xs text-text-secondary flex items-center gap-2">
-                      <MapPin className="w-3.5 h-3.5 text-gold" />
+                    <p className="text-xs text-[#999999] flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-[#999999] shrink-0" />
                       {event?.venue || event?.location}{event?.city ? `, ${event.city}` : ''}
                     </p>
                   )}
-                  <div className="flex items-center justify-between pt-2">
-                    <p className="font-mono text-xs text-gold">{ticket.ticketNumber}</p>
-                    <QrCode className="w-5 h-5 text-gold" />
+                </div>
+
+                {/* Centered QR Code matching Screen 11 */}
+                <div className="flex flex-col items-center justify-center py-5">
+                  <div className="bg-white p-3.5 rounded-2xl shadow-md">
+                    <QRCodeSVG value={qrValue} size={136} level="H" />
                   </div>
+                  <p className="font-mono text-xs text-[#999999] mt-3">
+                    Ticket ID: <span className="text-white font-semibold">{ticketCode}</span>
+                  </p>
+                </div>
+
+                {/* Bottom Yellow Tier Pill */}
+                <div className="mt-auto w-full py-3 px-4 rounded-full bg-[#FFF559] text-black font-extrabold text-sm text-center shadow-[0_0_20px_rgba(255,245,89,0.2)]">
+                  {tierName}{tierPrice ? ` – ${tierPrice}` : ''}
                 </div>
               </motion.div>
             );
@@ -189,17 +252,17 @@ export default function MyTickets() {
         {selectedTicket && (
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm"
+            className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm"
             onClick={() => setSelectedTicket(null)}
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
               onClick={e => e.stopPropagation()}
-              className="relative w-full max-w-md"
+              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain pt-10"
             >
               <button
                 onClick={() => setSelectedTicket(null)}
-                className="absolute -top-10 right-0 p-2 text-white/70 hover:text-white"
+                className="absolute top-1 right-0 p-2 text-white/70 hover:text-white"
               >
                 <X className="w-6 h-6" />
               </button>
@@ -209,7 +272,7 @@ export default function MyTickets() {
                   variant="outline"
                   className="flex-1 border-dark-gray text-text-secondary"
                   onClick={() => {
-                    navigator.clipboard.writeText(`${window.location.origin}/events/${selectedTicket.event.id}`);
+                    navigator.clipboard.writeText(getEventShareUrl(selectedTicket.event.id));
                     toast.success('Event link copied');
                   }}
                 >

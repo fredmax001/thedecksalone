@@ -25,10 +25,19 @@ export async function sendErrorAlert(errorData: {
 
   try {
     const payload = {
-      content: `🚨 **[Deck Salone Alert] Critical Server Error**\n**Status:** \`${errorData.statusCode || 500}\` | **Method:** \`${errorData.method || 'N/A'}\` | **Path:** \`${errorData.path || 'N/A'}\`\n**Message:** ${errorData.message}\n\`\`\`\n${(errorData.stack || '').slice(0, 1000)}\n\`\`\``,
+      content: `**[Deck Salone Alert] Critical Server Error**\n**Status:** \`${errorData.statusCode || 500}\` | **Method:** \`${errorData.method || 'N/A'}\` | **Path:** \`${errorData.path || 'N/A'}\`\n**Message:** ${errorData.message}\n\`\`\`\n${(errorData.stack || '').slice(0, 1000)}\n\`\`\``,
     };
     await axios.post(webhookUrl, payload, { timeout: 3000 }).catch(() => {});
   } catch (e) {}
+}
+
+// Redact JWT `token` query params from URLs before they reach any log line.
+// Phase 2 puts ?token= JWTs in gated media URLs, so raw URLs must never be
+// logged (D2 / 3b structured-logging hardening). Handles `?token=` and
+// `&token=` separators on the serialized query string.
+export function redactUrlToken(url: string | undefined | null): string {
+  if (!url || typeof url !== 'string') return '';
+  return url.replace(/([?&]token=)[^&]*/gi, '$1[redacted]');
 }
 
 export const logger = winston.createLogger({

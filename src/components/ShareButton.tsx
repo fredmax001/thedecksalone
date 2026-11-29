@@ -4,6 +4,7 @@ import StoryPosterModal from "./StoryPosterModal";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { formatCompactNumber } from "@/lib/formatting";
+import { ensurePublicShareUrl } from "@/lib/publicUrl";
 import { toast } from "sonner";
 
 // ─── Preview card types ──────────────────────────────────────────────────────
@@ -89,7 +90,7 @@ function DjPreviewCard({ preview }: { preview: DjPreview }) {
             }}
           />
           {preview.rankingPosition && (
-            <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-gold flex items-center justify-center text-[9px] font-bold text-black border border-black">
+            <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-gold flex items-center justify-center text-[0.5625rem] font-bold text-black border border-black">
               #{preview.rankingPosition}
             </span>
           )}
@@ -99,7 +100,7 @@ function DjPreviewCard({ preview }: { preview: DjPreview }) {
             {preview.stageName}
           </p>
           {preview.city && (
-            <p className="flex items-center gap-1 text-[11px] text-text-muted mt-0.5">
+            <p className="flex items-center gap-1 text-[0.6875rem] text-text-muted mt-0.5">
               <MapPin size={10} />
               {preview.city}
             </p>
@@ -109,7 +110,7 @@ function DjPreviewCard({ preview }: { preview: DjPreview }) {
               {preview.genres.slice(0, 3).map((g) => (
                 <span
                   key={g}
-                  className="px-1.5 py-0.5 rounded-full border border-gold/30 text-[9px] text-gold"
+                  className="px-1.5 py-0.5 rounded-full border border-gold/30 text-[0.5625rem] text-gold"
                 >
                   {g}
                 </span>
@@ -122,13 +123,13 @@ function DjPreviewCard({ preview }: { preview: DjPreview }) {
             <p className="font-mono text-sm font-bold text-gold">
               {formatCompactNumber(preview.followers)}
             </p>
-            <p className="text-[9px] text-text-muted uppercase">followers</p>
+            <p className="text-[0.5625rem] text-text-muted uppercase">followers</p>
           </div>
         )}
       </div>
       <div className="mt-2 px-1">
         <div className="h-px bg-gradient-to-r from-transparent via-gold/20 to-transparent" />
-        <p className="text-[10px] text-text-muted text-center mt-1.5 tracking-wider uppercase">
+        <p className="text-[0.625rem] text-text-muted text-center mt-1.5 tracking-wider uppercase">
           Deck Salone · Official DJ Profile
         </p>
       </div>
@@ -170,11 +171,11 @@ function MixPreviewCard({ preview }: { preview: MixPreview }) {
                   }}
                 />
               )}
-              <span className="text-[11px] text-gold truncate">{preview.djName}</span>
+              <span className="text-[0.6875rem] text-gold truncate">{preview.djName}</span>
             </div>
           )}
           {preview.genre && (
-            <p className="text-[10px] text-text-muted mt-0.5">{preview.genre}</p>
+            <p className="text-[0.625rem] text-text-muted mt-0.5">{preview.genre}</p>
           )}
         </div>
         {preview.plays !== undefined && (
@@ -182,13 +183,13 @@ function MixPreviewCard({ preview }: { preview: MixPreview }) {
             <p className="font-mono text-sm font-bold text-text-primary">
               {formatCompactNumber(preview.plays)}
             </p>
-            <p className="text-[9px] text-text-muted uppercase">plays</p>
+            <p className="text-[0.5625rem] text-text-muted uppercase">plays</p>
           </div>
         )}
       </div>
       <div className="mt-2 px-1">
         <div className="h-px bg-gradient-to-r from-transparent via-gold/20 to-transparent" />
-        <p className="text-[10px] text-text-muted text-center mt-1.5 tracking-wider uppercase">
+        <p className="text-[0.625rem] text-text-muted text-center mt-1.5 tracking-wider uppercase">
           Deck Salone · Mix
         </p>
       </div>
@@ -234,17 +235,17 @@ function EventPreviewCard({ preview }: { preview: EventPreview }) {
           )}
           <div className="min-w-0 flex-1">
             {preview.djName && (
-              <p className="text-[11px] font-semibold text-gold truncate">{preview.djName}</p>
+              <p className="text-[0.6875rem] font-semibold text-gold truncate">{preview.djName}</p>
             )}
             <div className="flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
               {preview.date && (
-                <span className="flex items-center gap-1 text-[10px] text-text-muted">
+                <span className="flex items-center gap-1 text-[0.625rem] text-text-muted">
                   <Calendar size={9} />
                   {formatEventDate(preview.date)}
                 </span>
               )}
               {(preview.venue || preview.city) && (
-                <span className="flex items-center gap-1 text-[10px] text-text-muted">
+                <span className="flex items-center gap-1 text-[0.625rem] text-text-muted">
                   <MapPin size={9} />
                   {[preview.venue, preview.city].filter(Boolean).join(", ")}
                 </span>
@@ -254,7 +255,7 @@ function EventPreviewCard({ preview }: { preview: EventPreview }) {
         </div>
         <div className="mt-2 px-1">
           <div className="h-px bg-gradient-to-r from-transparent via-gold/20 to-transparent" />
-          <p className="text-[10px] text-text-muted text-center mt-1.5 tracking-wider uppercase">
+          <p className="text-[0.625rem] text-text-muted text-center mt-1.5 tracking-wider uppercase">
             Deck Salone · Event Card
           </p>
         </div>
@@ -279,9 +280,9 @@ function UserPreviewCard({ preview }: { preview: UserPreview }) {
           <p className="font-display text-sm font-semibold uppercase tracking-tight text-text-primary truncate">
             {preview.name || `@${preview.username}`}
           </p>
-          <p className="text-[11px] text-gold truncate">@{preview.username}</p>
+          <p className="text-[0.6875rem] text-gold truncate">@{preview.username}</p>
           {preview.location && (
-            <p className="flex items-center gap-1 text-[10px] text-text-muted mt-0.5">
+            <p className="flex items-center gap-1 text-[0.625rem] text-text-muted mt-0.5">
               <MapPin size={9} />
               {preview.location}
             </p>
@@ -290,7 +291,7 @@ function UserPreviewCard({ preview }: { preview: UserPreview }) {
       </div>
       <div className="mt-2 px-1">
         <div className="h-px bg-gradient-to-r from-transparent via-gold/20 to-transparent" />
-        <p className="text-[10px] text-text-muted text-center mt-1.5 tracking-wider uppercase">
+        <p className="text-[0.625rem] text-text-muted text-center mt-1.5 tracking-wider uppercase">
           Deck Salone · User Profile
         </p>
       </div>
@@ -311,7 +312,7 @@ function HallOfFamePreviewCard({ preview }: { preview: HallOfFamePreview }) {
               (e.target as HTMLImageElement).src = "/default-avatar.jpg";
             }}
           />
-          <span className="absolute -bottom-1 -right-1 px-1.5 py-0.2 bg-gradient-to-r from-yellow-400 to-amber-500 text-black text-[8px] font-black uppercase rounded border border-black shadow">
+          <span className="absolute -bottom-1 -right-1 px-1.5 py-0.2 bg-gradient-to-r from-yellow-400 to-amber-500 text-black text-[0.5rem] font-black uppercase rounded border border-black shadow">
             LEGEND
           </span>
         </div>
@@ -319,17 +320,17 @@ function HallOfFamePreviewCard({ preview }: { preview: HallOfFamePreview }) {
           <p className="font-display text-sm font-bold uppercase tracking-tight text-yellow-400 truncate">
             {preview.stageName}
           </p>
-          <p className="text-[11px] text-text-primary font-medium truncate mt-0.5">
+          <p className="text-[0.6875rem] text-text-primary font-medium truncate mt-0.5">
             {preview.title || "Hall of Fame Legend"}
           </p>
           {preview.year && (
-            <p className="text-[10px] text-text-muted mt-0.5">Inducted {preview.year}</p>
+            <p className="text-[0.625rem] text-text-muted mt-0.5">Inducted {preview.year}</p>
           )}
         </div>
       </div>
       <div className="mt-2 px-1">
         <div className="h-px bg-gradient-to-r from-transparent via-yellow-400/30 to-transparent" />
-        <p className="text-[10px] text-yellow-400/80 text-center mt-1.5 tracking-wider uppercase font-semibold">
+        <p className="text-[0.625rem] text-yellow-400/80 text-center mt-1.5 tracking-wider uppercase font-semibold">
           Deck Salone · Hall of Fame
         </p>
       </div>
@@ -383,7 +384,7 @@ interface ShareButtonProps {
 }
 
 export default function ShareButton({
-  url,
+  url: rawUrl,
   title,
   description = "",
   preview,
@@ -391,6 +392,7 @@ export default function ShareButton({
   size = "md",
   menuPosition = "bottom",
 }: ShareButtonProps) {
+  const url = ensurePublicShareUrl(rawUrl);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
@@ -407,24 +409,24 @@ export default function ShareButton({
   // Build rich WhatsApp share text based on preview type
   const getWhatsAppShareMsg = () => {
     if (preview?.type === "event") {
-      return `🎉 Upcoming Event: "${preview.title}"\n📅 Date: ${preview.date ? formatEventDate(preview.date) : "Upcoming"}\n📍 Venue: ${[preview.venue, preview.city].filter(Boolean).join(", ") || "Sierra Leone"}${preview.djName ? `\n🎧 DJ: ${preview.djName}` : ""}\n\n🎟️ Check event & get tickets on Deck Salone:\n${url}`;
+      return `Upcoming Event: "${preview.title}"\nDate: ${preview.date ? formatEventDate(preview.date) : "Upcoming"}\nVenue: ${[preview.venue, preview.city].filter(Boolean).join(", ") || "Sierra Leone"}${preview.djName ? `\nDJ: ${preview.djName}` : ""}\n\nCheck event & get tickets on Deck Salone:\n${url}`;
     }
     if (preview?.type === "dj") {
-      return `🎧 Check out DJ ${preview.stageName} on Deck Salone!${preview.rankingPosition ? `\n🏆 Rank: #${preview.rankingPosition} DJ in Sierra Leone` : ""}${preview.city ? `\n📍 Location: ${preview.city}` : ""}${preview.genres?.length ? `\n🔥 Genres: ${preview.genres.join(", ")}` : ""}\n\n👉 Listen & Book now:\n${url}`;
+      return `Check out DJ ${preview.stageName} on Deck Salone!${preview.rankingPosition ? `\nRank: #${preview.rankingPosition} DJ in Sierra Leone` : ""}${preview.city ? `\nLocation: ${preview.city}` : ""}${preview.genres?.length ? `\nGenres: ${preview.genres.join(", ")}` : ""}\n\nListen & Book now:\n${url}`;
     }
     if (preview?.type === "user") {
-      return `👤 Check out ${preview.name || preview.username}'s profile on Deck Salone!${preview.location ? `\n📍 ${preview.location}` : ""}\n\n👉 View profile:\n${url}`;
+      return `Check out ${preview.name || preview.username}'s profile on Deck Salone!${preview.location ? `\nLocation: ${preview.location}` : ""}\n\nView profile:\n${url}`;
     }
     if (preview?.type === "mix") {
-      return `🎵 Now Playing on Deck Salone: "${preview.title}"${preview.djName ? ` by ${preview.djName}` : ""}\n🔥 Genre: ${preview.genre || "Mix"}\n\n👉 Listen now:\n${url}`;
+      return `Now Playing on Deck Salone: "${preview.title}"${preview.djName ? ` by ${preview.djName}` : ""}\nGenre: ${preview.genre || "Mix"}\n\nListen now:\n${url}`;
     }
     if (preview?.type === "hall_of_fame") {
-      return `👑 Hall of Fame Legend: ${preview.stageName}\n🏆 ${preview.title || "Legendary DJ"}\n\n👉 View Legend Profile on Deck Salone:\n${url}`;
+      return `Hall of Fame Legend: ${preview.stageName}\n${preview.title || "Legendary DJ"}\n\nView Legend Profile on Deck Salone:\n${url}`;
     }
     if (description) {
-      return `🔥 Check out "${title}" on Deck Salone:\n${description}\n${url}`;
+      return `Check out "${title}" on Deck Salone:\n${description}\n${url}`;
     }
-    return `🔥 Check out "${title}" on Deck Salone:\n${url}`;
+    return `Check out "${title}" on Deck Salone:\n${url}`;
   };
 
   const shareOptions = [
@@ -500,7 +502,7 @@ export default function ShareButton({
       label: "X (Twitter)",
       icon: XIcon,
       action: () => {
-        const shareMsg = encodeURIComponent(`🎧 Check out "${title}" on Deck Salone!`);
+        const shareMsg = encodeURIComponent(`Check out "${title}" on Deck Salone!`);
         window.open(
           `https://twitter.com/intent/tweet?text=${shareMsg}&url=${encodedUrl}`,
           "_blank",
@@ -558,7 +560,7 @@ export default function ShareButton({
         align="end"
         sideOffset={8}
         className={cn(
-          "w-[270px] max-w-[calc(100vw-1rem)] max-h-[80vh] overflow-y-auto bg-[#111111] border border-[rgba(255,255,255,0.12)] rounded-xl shadow-card p-0",
+          "w-[270px] max-w-[calc(100vw-1rem)] max-h-[80dvh] overflow-y-auto bg-[#111111] border border-[rgba(255,255,255,0.12)] rounded-xl shadow-card p-0",
           className
         )}
         onOpenAutoFocus={(e) => e.preventDefault()}
@@ -582,7 +584,7 @@ export default function ShareButton({
         {/* Section label when preview is shown */}
         {preview && (
           <div className="px-4 py-2">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-text-muted">
+            <p className="text-[0.625rem] font-medium uppercase tracking-wider text-text-muted">
               Share via
             </p>
           </div>
@@ -615,7 +617,7 @@ export default function ShareButton({
 
         {/* Preview URL */}
         <div className="px-4 py-2 border-t border-[rgba(255,255,255,0.05)] bg-black/40">
-          <p className="text-[10px] text-text-muted truncate" title={url}>
+          <p className="text-[0.625rem] text-text-muted truncate" title={url}>
             {url}
           </p>
         </div>

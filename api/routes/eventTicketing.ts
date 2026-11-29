@@ -40,6 +40,19 @@ async function getEventWithAuth(userId: string, eventId: string) {
   return { event, isOwner, isAdmin };
 }
 
+/**
+ * ETK-1: Never expose the on-site staff password hash in API responses.
+ * Returns a shallow copy with `onsitePassword` removed; the original event
+ * object is never mutated (server-side flows such as the plaintext-upgrade
+ * path still need the hash). `onsiteUsername` is intentionally kept — the
+ * client displays/pre-fills the staff username.
+ */
+function stripSensitiveEventFields(event: any) {
+  if (!event) return event;
+  const { onsitePassword, ...rest } = event;
+  return rest;
+}
+
 function assertOwnerOrAdmin(isOwner: boolean, isAdmin: boolean, res: any) {
   if (!isOwner && !isAdmin) {
     res.status(403).json({ success: false, error: 'Forbidden' });
@@ -58,8 +71,30 @@ async function notifyUser(
 ) {
   try {
     await prisma.notification.create({
-      data: { userId, type, title, body, actionUrl: actionUrl || null, entityId: entityId || null, entityType: 'EventTicket' },
+      data: { userId, type: type as any, title, body, actionUrl: actionUrl || null, entityId: entityId || null, entityType: 'EventTicket' },
     });
+    const { emitRealtimeNotificationEvent } = require('../services/realtimeNotificationService');
+    const { emitBadgesUpdate, TYPE_TO_CATEGORY, TYPE_TO_PRIORITY } = require('../utils/notifications');
+    emitRealtimeNotificationEvent({
+      userId,
+      event: 'notification:new',
+      payload: {
+        notification: {
+          userId,
+          type,
+          title,
+          body,
+          actionUrl: actionUrl || null,
+          entityId: entityId || null,
+          entityType: 'EventTicket',
+          read: false,
+          category: TYPE_TO_CATEGORY[type] || 'EVENT',
+          priority: TYPE_TO_PRIORITY[type] || 'HIGH',
+          createdAt: new Date().toISOString(),
+        },
+      },
+    });
+    emitBadgesUpdate(userId).catch(() => {});
   } catch {}
 }
 
@@ -161,6 +196,8 @@ function authOrOnsiteMiddleware(req: any, res: any, next: any) {
 /**
  * Check whether the current user may scan/check-in tickets for an event.
  * Allowed: event owner, admin/moderator, Pro+ DJ, or on-site staff with a valid token.
+ * Pro+ DJs keep a scan-only capability (physical QR check-in) — see canReadGuestList
+ * for endpoints that expose guest-list PII.
  */
 async function canScanEvent(req: any, event: any): Promise<boolean> {
   // Staff logged in via on-site tools
@@ -180,12 +217,61 @@ async function canScanEvent(req: any, event: any): Promise<boolean> {
     const isOwner = (!!user?.djProfile && event.djId === user.djProfile.id) || (event.dj?.userId && event.dj.userId === user?.id) || event.djId === req.user.id;
     if (isOwner || isAdmin) return true;
 
-    // Pro+ DJs can scan any ticketed event
+    // Pro+ DJs can scan any ticketed event (scan-only; no guest-list reads)
     const proTiers = ['pro', 'legend'];
     if (proTiers.includes(user?.djProfile?.subscriptionTier?.toLowerCase())) return true;
   }
 
   return false;
+}
+
+/**
+ * ETK-2: Guest-list reads (name/email/phone of every attendee) are stricter
+ * than scanning: only the event owner, admin/moderator, or on-site staff bound
+ * to this eventId. Pro+ DJs do NOT get guest-list access via their tier.
+ */
+async function canReadGuestList(req: any, event: any): Promise<boolean> {
+  // Staff logged in via on-site tools
+  const token = req.headers['x-onsite-token'] || req.headers['x_onsite_token'];
+  if (token && typeof token === 'string') {
+    const decoded = verifyOnsiteToken(token);
+    if (decoded && decoded.eventId === event.id) return true;
+  }
+
+  if (req.user?.role === 'onsite_staff' && req.onsiteEventId === event.id) {
+    return true;
+  }
+
+  if (req.user?.id) {
+    const user = await prisma.user.findUnique({ where: { id: req.user.id }, include: { djProfile: true } });
+    const isAdmin = user?.role === 'ADMIN' || user?.role === 'MODERATOR';
+    const isOwner = (!!user?.djProfile && event.djId === user.djProfile.id) || (event.dj?.userId && event.dj.userId === user?.id) || event.djId === req.user.id;
+    if (isOwner || isAdmin) return true;
+  }
+
+  return false;
+}
+
+/**
+ * ETK-2 residual: scan responses must not hand the attendee's email to any
+ * Pro+ DJ scanning an event they do not own. Only the event owner, ADMIN, or
+ * MODERATOR may see it; everyone else gets name/username/avatar only (enough
+ * for verbal confirmation at the door).
+ */
+async function scannerCanSeeAttendeeEmail(req: any, event: any): Promise<boolean> {
+  if (!req.user?.id || req.user.role === 'onsite_staff') return false;
+  const user = await prisma.user.findUnique({ where: { id: req.user.id }, include: { djProfile: true } });
+  if (!user) return false;
+  const isPrivileged = user.role === 'ADMIN' || user.role === 'MODERATOR';
+  const isOwner = (!!user.djProfile && event.djId === user.djProfile.id) || (event.dj?.userId && event.dj.userId === user.id) || event.djId === req.user.id;
+  return isPrivileged || isOwner;
+}
+
+/** Strip the attendee email from a fetched ticket for scanners without rights. */
+function redactTicketAttendeeEmail(ticket: any): any {
+  if (!ticket || !ticket.user || ticket.user.email === undefined) return ticket;
+  const { email: _email, ...userWithoutEmail } = ticket.user;
+  return { ...ticket, user: userWithoutEmail };
 }
 
 interface ExtractedTicketIdentifiers {
@@ -240,12 +326,16 @@ function extractTicketIdentifiers(rawPayload: string): ExtractedTicketIdentifier
 function buildCsv(rows: Record<string, any>[]): string {
   if (rows.length === 0) return '';
   const headers = Object.keys(rows[0]);
+  // ETK-8: neutralize spreadsheet formula injection (=, +, -, @ prefixes),
+  // including after leading whitespace (space/tab/CR) which Excel still executes.
+  const sanitizeFormula = (str: string) => (/^\s*[=+\-@]/.test(str) ? `'${str}` : str);
   const escape = (val: any) => {
     const str = val === null || val === undefined ? '' : String(val);
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
+    const safe = sanitizeFormula(str);
+    if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
+      return `"${safe.replace(/"/g, '""')}"`;
     }
-    return str;
+    return safe;
   };
   return [headers.join(','), ...rows.map((r) => headers.map((h) => escape(r[h])).join(','))].join('\n');
 }
@@ -369,7 +459,7 @@ router.post('/publish', authMiddleware, requireProOrAdmin, async (req: any, res:
       where: { id: event.id },
       data: { publishStatus: 'published', publishedAt: new Date() },
     });
-    return ok(res, updated);
+    return ok(res, stripSensitiveEventFields(updated));
   } catch (error: any) {
     console.error('[eventTicketing.ts] Unhandled error:', error);
     return fail(res, 500, 'Internal server error');
@@ -387,7 +477,7 @@ router.post('/unpublish', authMiddleware, requireProOrAdmin, async (req: any, re
       where: { id: event.id },
       data: { publishStatus: 'draft', publishedAt: null },
     });
-    return ok(res, updated);
+    return ok(res, stripSensitiveEventFields(updated));
   } catch (error: any) {
     console.error('[eventTicketing.ts] Unhandled error:', error);
     return fail(res, 500, 'Internal server error');
@@ -589,7 +679,7 @@ router.get('/dashboard', authMiddleware, requireProOrAdmin, async (req: any, res
     if (!event) return fail(res, 404, 'Event not found');
     if (!assertOwnerOrAdmin(isOwner, isAdmin, res)) return;
 
-    const [totalTickets, pending, approvedCount, checkedInCount, rejected, cancelled, soldSeats, checkedInSeats, revenue, typeBreakdown, recentSales] = await Promise.all([
+    const [totalTickets, pending, approvedCount, checkedInCount, rejected, cancelled, soldSeats, checkedInSeats, revenue, validScanCount, typeBreakdown, recentSales] = await Promise.all([
       prisma.eventTicket.count({ where: { eventId: event.id } }),
       prisma.eventTicket.count({ where: { eventId: event.id, status: 'pending' } }),
       prisma.eventTicket.count({ where: { eventId: event.id, status: 'approved' } }),
@@ -623,7 +713,7 @@ router.get('/dashboard', authMiddleware, requireProOrAdmin, async (req: any, res
     const attendancePct = capacity && capacity > 0 ? Math.round((ticketsCheckedIn / capacity) * 100) : 0;
 
     return ok(res, {
-        event,
+        event: stripSensitiveEventFields(event),
         summary: {
           totalRevenue: revenue._sum.amount || 0,
           ticketsSold,
@@ -833,7 +923,7 @@ router.post('/tickets/:ticketId/approve', authMiddleware, requireProOrAdmin, asy
     await notifyUser(
       ticket.userId,
       'TICKET_APPROVED',
-      '🎟️ Ticket Approved',
+      'Ticket Approved',
       `Your ${ticket.ticketType?.name || 'ticket'} for "${event.title}" has been approved.`,
       `/user/tickets/${ticket.id}`,
       ticket.id
@@ -886,7 +976,7 @@ router.post('/tickets/approve-all', authMiddleware, requireProOrAdmin, async (re
       await notifyUser(
         ticket.userId,
         'TICKET_APPROVED',
-        '🎟️ Ticket Approved',
+        'Ticket Approved',
         `Your ${ticket.ticketType?.name || 'ticket'} for "${event.title}" has been approved.`,
         `/user/tickets/${ticket.id}`,
         ticket.id
@@ -999,7 +1089,18 @@ router.post('/tickets/:ticketId/reissue-qr', authMiddleware, requireProOrAdmin, 
     if (!['approved', 'checked_in'].includes(ticket.status)) return fail(res, 400, 'Ticket must be approved to reissue QR');
 
     const { payload } = reissueQrPayload(ticket.id, event.id, ticket.userId, ticket.ticketTypeId);
-    const updated = await prisma.eventTicket.update({ where: { id: ticket.id }, data: { qrPayload: payload, status: 'approved', scannedAt: null, checkedInBy: null } });
+    const newTicketNumber = generateFriendlyTicketNumber();
+    const updated = await prisma.eventTicket.update({
+      where: { id: ticket.id },
+      data: {
+        ticketNumber: newTicketNumber,
+        qrCode: buildLegacyTicketQr(ticket.id, newTicketNumber),
+        qrPayload: payload,
+        status: 'approved',
+        scannedAt: null,
+        checkedInBy: null,
+      },
+    });
     return ok(res, updated);
   } catch (error: any) {
     console.error('[eventTicketing.ts] Unhandled error:', error);
@@ -1034,9 +1135,11 @@ router.post('/tickets/:ticketId/edit-attendee', authMiddleware, requireProOrAdmi
 // GET /api/events/:id/ticketing/customers
 router.get('/customers', authMiddleware, requireProOrAdmin, async (req: any, res: any) => {
   try {
-    const { event, isOwner, isAdmin } = await getEventWithAuth(req.user.id, req.params.id);
+    const { event } = await getEventWithAuth(req.user.id, req.params.id);
     if (!event) return fail(res, 404, 'Event not found');
-    if (!assertOwnerOrAdmin(isOwner, isAdmin, res)) return;
+    // ETK-2 residual: guest-list PII is owner/ADMIN/MODERATOR (or event-bound
+    // on-site staff) only — FINANCE/VERIFICATION/SUPPORT admins and Pro+ DJs are out.
+    if (!(await canReadGuestList(req, event))) return fail(res, 403, 'Forbidden');
 
     const { search, status, page = '1', limit = '50' } = req.query;
     const { page: pageNum, limit: limitNum, skip } = parsePagination({ page, limit }, { defaultLimit: 50, maxLimit: 200 });
@@ -1074,13 +1177,16 @@ router.get('/customers', authMiddleware, requireProOrAdmin, async (req: any, res
 // GET /api/events/:id/ticketing/customers/export
 router.get('/customers/export', authMiddleware, requireProOrAdmin, async (req: any, res: any) => {
   try {
-    const { event, isOwner, isAdmin } = await getEventWithAuth(req.user.id, req.params.id);
+    const { event } = await getEventWithAuth(req.user.id, req.params.id);
     if (!event) return fail(res, 404, 'Event not found');
-    if (!assertOwnerOrAdmin(isOwner, isAdmin, res)) return;
+    // ETK-2 residual: guest-list PII is owner/ADMIN/MODERATOR (or event-bound
+    // on-site staff) only — FINANCE/VERIFICATION/SUPPORT admins and Pro+ DJs are out.
+    if (!(await canReadGuestList(req, event))) return fail(res, 403, 'Forbidden');
 
     const tickets = await prisma.eventTicket.findMany({
       where: { eventId: event.id },
       orderBy: { createdAt: 'desc' },
+      take: 10000, // bound the export so huge guest lists cannot exhaust memory
       include: { user: { select: { name: true, email: true, phone: true } }, ticketType: { select: { name: true } } },
     });
 
@@ -1181,6 +1287,7 @@ router.post('/scan', authOrOnsiteMiddleware, onsiteAuthMiddleware, async (req: a
     if (!event) return fail(res, 404, 'Event not found');
     const canScan = await canScanEvent(req, event);
     if (!canScan) return fail(res, 403, 'Only event organizers or on-site staff can scan tickets');
+    const showAttendeeEmail = await scannerCanSeeAttendeeEmail(req, event);
 
     let ticket: any = null;
     const decrypted = decryptQrPayload(qrPayload);
@@ -1197,6 +1304,12 @@ router.post('/scan', authOrOnsiteMiddleware, onsiteAuthMiddleware, async (req: a
         where: { id: decrypted.ticketId },
         include: { user: { select: { id: true, name: true, username: true, avatar: true, email: true } }, ticketType: { select: { name: true } } },
       });
+      if (ticket && ticket.qrPayload && !ticket.qrPayload.startsWith('DS-TICKET:') && ticket.qrPayload !== String(qrPayload).trim()) {
+        await prisma.eventScanLog.create({
+          data: { ticketId: ticket.id, eventId: event.id, scannedBy: req.user.id, scannerRole: req.user.role, status: 'invalid', metadata: { reason: 'reissued_qr_revoked' } },
+        });
+        return fail(res, 400, 'INVALID_TICKET', { message: 'This QR code has been reissued and is no longer valid.' });
+      }
     }
 
     // Fallback: match by DS-TICKET:..., plain ticket ID, ticket number (DS-...), qrCode, qrPayload, or URL
@@ -1210,7 +1323,12 @@ router.post('/scan', authOrOnsiteMiddleware, onsiteAuthMiddleware, async (req: a
         { qrCode: clean },
         { qrPayload: clean },
       ];
-      if (possibleId) {
+      if (possibleId && possibleNumber) {
+        orConditions.push({
+          id: possibleId,
+          ticketNumber: { equals: possibleNumber, mode: 'insensitive' },
+        });
+      } else if (possibleId) {
         orConditions.push({ id: possibleId });
       }
       if (possibleNumber) {
@@ -1262,6 +1380,10 @@ router.post('/scan', authOrOnsiteMiddleware, onsiteAuthMiddleware, async (req: a
       return fail(res, 404, 'INVALID', { message: 'Invalid or unknown ticket' });
     }
 
+    // ETK-2 residual: pro-tier scanners must not see the attendee's email,
+    // including via the ALREADY_SCANNED 409 body below.
+    if (!showAttendeeEmail) ticket = redactTicketAttendeeEmail(ticket);
+
     if (ticket.status === 'checked_in') {
       await prisma.eventScanLog.create({
         data: { ticketId: ticket.id, eventId: event.id, scannedBy: req.user.id, scannerRole: req.user.role, status: 'already_used', metadata: { scannedAt: ticket.scannedAt } },
@@ -1295,7 +1417,7 @@ router.post('/scan', authOrOnsiteMiddleware, onsiteAuthMiddleware, async (req: a
     await notifyUser(
       ticket.userId,
       'TICKET_APPROVED',
-      '✅ Checked In',
+      'Checked In',
       `You have been checked in to "${event.title}".`,
       `/user/tickets/${ticket.id}`,
       ticket.id
@@ -1316,12 +1438,15 @@ router.post('/scan/:ticketId/checkin', authOrOnsiteMiddleware, onsiteAuthMiddlew
     const canScan = await canScanEvent(req, event);
     if (!canScan) return fail(res, 403, 'Only event organizers or on-site staff can check in tickets');
 
-    const ticket = await prisma.eventTicket.findUnique({
+    let ticket = await prisma.eventTicket.findUnique({
       where: { id: req.params.ticketId },
       include: { user: { select: { id: true, name: true, username: true, avatar: true, email: true } }, ticketType: { select: { name: true } } },
     });
 
     if (!ticket || ticket.eventId !== event.id) return fail(res, 404, 'Ticket not found');
+
+    // ETK-2 residual: pro-tier scanners must not see the attendee's email.
+    if (!(await scannerCanSeeAttendeeEmail(req, event))) ticket = redactTicketAttendeeEmail(ticket);
     if (ticket.status === 'checked_in') return fail(res, 409, 'ALREADY_SCANNED', { message: 'Already checked in' });
     if (ticket.status !== 'approved') return fail(res, 400, 'NOT_APPROVED', { message: `Ticket status is ${ticket.status}` });
 
@@ -1425,9 +1550,10 @@ router.post('/onsite/auth', softAuthMiddleware, async (req: any, res: any) => {
     const staffUsername = parsed.data.username || event.onsiteUsername || 'staff';
     const token = signToken({
       role: 'onsite_staff',
+      purpose: 'onsite_staff',
       eventId: event.id,
       staffUsername,
-      userId: req.user?.id || `staff_${event.id}`,
+      userId: `staff_${event.id}`,
     });
 
     return ok(res, {
@@ -1446,7 +1572,7 @@ router.get('/onsite/dashboard', authOrOnsiteMiddleware, onsiteAuthMiddleware, as
   try {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } });
     if (!event) return fail(res, 404, 'Event not found');
-    if (!(await canScanEvent(req, event))) return fail(res, 403, 'Forbidden');
+    if (!(await canReadGuestList(req, event))) return fail(res, 403, 'Forbidden');
 
     const [pending, approvedCount, checkedInCount, cancelled, soldSeats, checkedInSeats, revenue, ticketsScanned] = await Promise.all([
       prisma.eventTicket.count({ where: { eventId: event.id, status: 'pending' } }),
@@ -1464,7 +1590,7 @@ router.get('/onsite/dashboard', authOrOnsiteMiddleware, onsiteAuthMiddleware, as
     const ticketsRemaining = capacity ? Math.max(0, capacity - ticketsSold) : null;
 
     return ok(res, {
-        event,
+        event: stripSensitiveEventFields(event),
         summary: {
           ticketsSold,
           ticketsScanned,
@@ -1488,7 +1614,7 @@ router.get('/onsite/guests', authOrOnsiteMiddleware, onsiteAuthMiddleware, async
   try {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } });
     if (!event) return fail(res, 404, 'Event not found');
-    if (!(await canScanEvent(req, event))) return fail(res, 403, 'Forbidden');
+    if (!(await canReadGuestList(req, event))) return fail(res, 403, 'Forbidden');
 
     const { search, status, page = '1', limit = '50' } = req.query;
     const { page: pageNum, limit: limitNum, skip } = parsePagination({ page, limit }, { defaultLimit: 50, maxLimit: 200 });
@@ -1533,7 +1659,7 @@ router.post('/onsite/guests/:ticketId/checkin', authOrOnsiteMiddleware, onsiteAu
   try {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } });
     if (!event) return fail(res, 404, 'Event not found');
-    if (!(await canScanEvent(req, event))) return fail(res, 403, 'Forbidden');
+    if (!(await canReadGuestList(req, event))) return fail(res, 403, 'Forbidden');
 
     const ticket = await prisma.eventTicket.findUnique({
       where: { id: req.params.ticketId },
@@ -1566,7 +1692,7 @@ router.post('/onsite/guests/:ticketId/undo-checkin', authOrOnsiteMiddleware, ons
   try {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } });
     if (!event) return fail(res, 404, 'Event not found');
-    if (!(await canScanEvent(req, event))) return fail(res, 403, 'Forbidden');
+    if (!(await canReadGuestList(req, event))) return fail(res, 403, 'Forbidden');
 
     const ticket = await prisma.eventTicket.findUnique({
       where: { id: req.params.ticketId },
@@ -1611,7 +1737,7 @@ router.post('/onsite/walkin', authOrOnsiteMiddleware, onsiteAuthMiddleware, asyn
   try {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } });
     if (!event) return fail(res, 404, 'Event not found');
-    if (!(await canScanEvent(req, event))) return fail(res, 403, 'Forbidden');
+    if (!(await canReadGuestList(req, event))) return fail(res, 403, 'Forbidden');
 
     const parsed = walkinSchema.safeParse(req.body);
     if (!parsed.success) return fail(res, 400, 'Invalid input', { details: parsed.error.flatten() });
@@ -1684,3 +1810,4 @@ router.post('/onsite/walkin', authOrOnsiteMiddleware, onsiteAuthMiddleware, asyn
 });
 
 module.exports = router;
+module.exports.buildCsv = buildCsv;

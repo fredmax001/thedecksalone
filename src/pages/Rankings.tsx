@@ -87,7 +87,7 @@ function TopPodiumCard({
           />
         </Link>
         {/* Yellow Rank Badge at bottom-left corner of avatar */}
-        <div className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-gold text-black font-mono font-black text-[10px] sm:text-xs uppercase shadow-md">
+        <div className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-gold text-black font-mono font-black text-[0.625rem] sm:text-xs uppercase shadow-md">
           #{rank}
         </div>
       </div>
@@ -105,7 +105,7 @@ function TopPodiumCard({
         </div>
 
         {/* Location & followers */}
-        <div className="text-[11px] sm:text-xs text-text-muted truncate mt-0.5">
+        <div className="text-[0.6875rem] sm:text-xs text-text-muted truncate mt-0.5">
           {location} · {followersCount} followers
         </div>
 
@@ -134,7 +134,7 @@ function TopPodiumCard({
           {/* View Link */}
           <Link
             to={`/dj/${dj.username || dj.user?.username || dj.id}`}
-            className="text-[10px] font-bold text-text-muted hover:text-gold uppercase tracking-wider shrink-0"
+            className="text-[0.625rem] font-bold text-text-muted hover:text-gold uppercase tracking-wider shrink-0"
           >
             VIEW
           </Link>
@@ -214,12 +214,12 @@ function RankedRow({
           {genres.slice(0, 3).map((g: string) => (
             <span
               key={g}
-              className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded-md bg-white/[0.06] text-text-secondary border border-white/5"
+              className="px-2 py-0.5 text-[0.5625rem] font-bold uppercase tracking-wider rounded-md bg-white/[0.06] text-text-secondary border border-white/5"
             >
               {g}
             </span>
           ))}
-          <span className="inline-flex items-center gap-0.5 text-[10px] text-text-muted truncate">
+          <span className="inline-flex items-center gap-0.5 text-[0.625rem] text-text-muted truncate">
             <MapPin className="w-2.5 h-2.5 text-text-muted shrink-0" />
             {location}
           </span>
@@ -251,7 +251,7 @@ function RankedRow({
         {/* View Link */}
         <Link
           to={`/dj/${dj.username || dj.user?.username || dj.id}`}
-          className="text-[10px] font-bold text-text-muted hover:text-gold uppercase tracking-wider transition-colors shrink-0"
+          className="text-[0.625rem] font-bold text-text-muted hover:text-gold uppercase tracking-wider transition-colors shrink-0"
         >
           VIEW
         </Link>
@@ -263,7 +263,8 @@ function RankedRow({
 /* ─────────────────── Main Rankings Page ─────────────────── */
 
 export default function Rankings() {
-  const { play, setQueue } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
   const { data: djs = [], isLoading } = useRankings({ limit: 50 });
 
   const top3 = useMemo(() => djs.slice(0, 3), [djs]);

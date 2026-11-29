@@ -1,5 +1,8 @@
-import { useEffect, Suspense, lazy } from 'react';
+import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import AnimatedSplashScreen from '@/components/onboarding/AnimatedSplashScreen';
 import { hideSplashScreen } from '@/lib/splashScreen';
+import { safeGetItem, safeSetItem, safeRemoveItem } from '@/lib/safeStorage';
 import { BrowserRouter, Routes, Route, useLocation, Navigate, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { api } from '@/lib/api';
@@ -9,19 +12,20 @@ import { Browser } from '@capacitor/browser';
 import { initSystemNotifications, syncUnreadSystemNotifications } from '@/lib/systemNotifications';
 import { initPushNotifications } from '@/lib/pushNotifications';
 import { checkForUpdate, openUpdatePage, markUpdateToastShown, wasUpdateToastShown, useUpdateStore } from '@/lib/appUpdates';
-import { toast } from 'sonner';
+import { toast, Toaster } from 'sonner';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Layout from './components/Layout';
 import DashboardLayout from './components/DashboardLayout';
 import UserDashboardLayout from './components/UserDashboardLayout';
 import MixPlayer from './components/MixPlayer';
-import TermsAcceptanceModal from './components/TermsAcceptanceModal';
-import LocationPrompt from './components/LocationPrompt';
+import '@/lib/audioEngine';
 import ResumeListeningModal from './components/ResumeListeningModal';
 import NotificationPermissionPrompt from './components/NotificationPermissionPrompt';
 import PopupManager from './components/PopupManager';
 import CookieConsent from './components/CookieConsent';
 import { captureUtmParameters } from '@/lib/utm';
+import { GlobalScrollManager } from '@/lib/scrollManager';
+import { PageSkeleton } from '@/components/ui/page-skeletons';
 
 // Lazy loaded pages for better code splitting
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
@@ -49,6 +53,7 @@ const Blog = lazy(() => import('./pages/Blog'));
 const About = lazy(() => import('./pages/About'));
 const RequestDj = lazy(() => import('./pages/RequestDj'));
 const InstallApp = lazy(() => import('./pages/InstallApp'));
+const Onboarding = lazy(() => import('./pages/Onboarding'));
 const Feed = lazy(() => import('./pages/Feed'));
 const AccountPage = lazy(() => import('./pages/AccountPage'));
 const Developers = lazy(() => import('./pages/Developers'));
@@ -109,8 +114,14 @@ const UserActivity = lazy(() => import('./pages/user/Activity'));
 const UserNotifications = lazy(() => import('./pages/user/Notifications'));
 const UserProfile = lazy(() => import('./pages/user/UserProfile'));
 const UserSettings = lazy(() => import('./pages/user/UserSettings'));
+const RoleOnboardingWizard = lazy(() => import('./pages/RoleOnboardingWizard'));
+const Unsubscribe = lazy(() => import('./pages/Unsubscribe'));
+const ActivateFreeAccess = lazy(() => import('./pages/ActivateFreeAccess'));
 
 const Pricing = lazy(() => import('./pages/Pricing'));
+import { PushBannerStack } from './components/notifications/PushBannerStack';
+import { LiveActivityPillBar } from './components/notifications/LiveActivityPillBar';
+import { useRealtimeNotifications } from './hooks/useNotifications';
 
 function AuthInitializer() {
   const init = useAuthStore((state) => state.init);
@@ -123,11 +134,43 @@ function AuthInitializer() {
   return null;
 }
 
+/* ─── First-Time User Onboarding Detector (PART 3) ─── */
+function FirstTimeOnboardingDetector() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuthenticated, isLoading, token, savedAccounts } = useAuthStore();
+
+  useEffect(() => {
+    if (isLoading) return;
+
+    // Returning user (authenticated session, stored token, or saved accounts) -> mark onboarded & never interrupt
+    if (isAuthenticated || Boolean(token) || (Array.isArray(savedAccounts) && savedAccounts.length > 0)) {
+      safeSetItem('ds_onboarded', '1');
+      return;
+    }
+
+    const hasCompletedOnboarding = safeGetItem('ds_onboarded') === '1';
+    if (hasCompletedOnboarding) return;
+
+    // Only trigger automatic first-launch onboarding on mobile / native app root entry
+    const isMobileOrNative =
+      Capacitor.isNativePlatform() ||
+      (typeof window !== 'undefined' && window.innerWidth < 768);
+
+    const isRootPath = location.pathname === '/' || location.pathname === '/index.html';
+    if (isMobileOrNative && isRootPath) {
+      navigate('/onboarding', { replace: true });
+    }
+  }, [isAuthenticated, isLoading, location.pathname, navigate]);
+
+  return null;
+}
+
 function RequireProRoute({ children }: { children: React.ReactNode }) {
   const { user, isAuthenticated, isLoading } = useAuthStore();
   if (isLoading) {
     return (
-      <div className="flex h-screen w-full items-center justify-center text-deck-accent">
+      <div className="flex h-dvh w-full items-center justify-center text-deck-accent">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-deck-accent" />
       </div>
     );
@@ -136,7 +179,7 @@ function RequireProRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" replace />;
   }
   const tier = user.djProfile?.subscriptionTier?.toLowerCase();
-  const isProPlus = tier === 'pro' || tier === 'legend';
+  const isProPlus = tier === 'pro' || tier === 'legend' || user.role === 'EVENT_ORGANIZER';
   const isAdmin = user.role === 'ADMIN' || user.role === 'SUPER_ADMIN' || user.role === 'FINANCE_ADMIN' || user.role === 'VERIFICATION_ADMIN' || user.role === 'SUPPORT_ADMIN' || user.role === 'MODERATOR';
   if (!isProPlus && !isAdmin) {
     return <Navigate to="/dashboard/events" replace />;
@@ -148,11 +191,29 @@ function VisitTracker() {
   const location = useLocation();
 
   useEffect(() => {
+    let platform: 'app' | 'mobile' | 'web' = 'web';
+    if (Capacitor.isNativePlatform()) {
+      platform = 'app';
+    } else if (
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 768 ||
+        /iphone|ipod|android.*mobile|windows phone|blackberry/i.test(navigator.userAgent))
+    ) {
+      platform = 'mobile';
+    } else {
+      platform = 'web';
+    }
+
     const payload = {
       path: location.pathname + location.search,
       referrer: document.referrer,
+      platform,
     };
-    api.post('/analytics/visit', payload).catch(() => {});
+    api
+      .post('/analytics/visit', payload, {
+        headers: { 'x-deck-platform': platform },
+      })
+      .catch(() => {});
   }, [location]);
 
   return null;
@@ -188,9 +249,7 @@ function DeepLinkHandler() {
         }
 
         if (token) {
-          try {
-            localStorage.setItem('token', token);
-          } catch (e) {}
+          safeSetItem('token', token);
 
           useAuthStore.getState().setAuth({ id: '', email: '', username: '', role: 'USER' } as any, token);
 
@@ -201,6 +260,26 @@ function DeepLinkHandler() {
             if (meRes.data?.data) {
               const user = meRes.data.data;
               useAuthStore.getState().setAuth(user, token);
+              const preferredRole = safeGetItem('ds_preferred_role');
+              if (preferredRole) {
+                safeRemoveItem('ds_preferred_role');
+              }
+              const hasPriorOnboardingActivity = Boolean(
+                user.onboardingCompletedAt ||
+                  user.listenerActivatedAt ||
+                  user.djFirstMixPublishedAt ||
+                  user.organiserProfileCompletedAt
+              );
+              if (!hasPriorOnboardingActivity && preferredRole) {
+                const setupRoute =
+                  preferredRole === 'DJ'
+                    ? '/onboarding/setup?role=DJ&step=identity'
+                    : preferredRole === 'EVENT_ORGANIZER'
+                    ? '/onboarding/setup?role=EVENT_ORGANIZER&step=details'
+                    : '/onboarding/setup?role=USER&step=interests';
+                navigate(setupRoute, { replace: true });
+                return;
+              }
               const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
               const target = user.role === 'DJ' ? (isMobile ? '/discover' : '/dashboard') : (user.role === 'ADMIN' || user.role === 'SUPER_ADMIN' ? '/admin' : '/discover');
               navigate(target, { replace: true });
@@ -209,7 +288,7 @@ function DeepLinkHandler() {
           } catch (e) {
             console.warn('[DeepLink] Immediate /auth/me fetch failed, falling back to /auth/callback:', e);
             // Dead token — clear it so we don't loop with a stale session
-            try { localStorage.removeItem('token'); } catch (err) {}
+            safeRemoveItem('token');
           }
 
           navigate(`/auth/callback?token=${encodeURIComponent(token)}#token=${encodeURIComponent(token)}`, {
@@ -217,10 +296,14 @@ function DeepLinkHandler() {
             state: { token },
           });
         } else if (error) {
-          console.warn('[DeepLink] Extracted error from URL:', error);
+          if (import.meta.env.DEV) {
+            console.warn('[DeepLink] Extracted error from URL:', error);
+          }
           navigate(`/login?error=${encodeURIComponent(error)}`, { replace: true, state: { error } });
         } else if (rawUrl.includes('decksalone') || rawUrl.includes('auth')) {
-          console.warn('[DeepLink] Callback received without token or error');
+          if (import.meta.env.DEV) {
+            console.warn('[DeepLink] Callback received without token or error');
+          }
           navigate('/login?error=google_auth_failed', { replace: true });
         }
       } catch (e) {
@@ -250,6 +333,8 @@ function DeepLinkHandler() {
 /* ─── App update checker: notifies users when a newer version is on Google Play ─── */
 function UpdateChecker() {
   useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
     const notifyIfUpdateAvailable = async () => {
       const available = await checkForUpdate();
       if (!available || wasUpdateToastShown()) return;
@@ -308,6 +393,8 @@ function SystemNotificationManager() {
     return () => clearInterval(interval);
   }, [isAuthenticated]);
 
+  useRealtimeNotifications();
+
   return null;
 }
 
@@ -326,24 +413,60 @@ function PushNotificationManager() {
 
 /* ──────────────────────── Router ──────────────────────── */
 export default function App() {
+  const [showSessionIntro, setShowSessionIntro] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    // Show brand splash intro ONLY for first-time unauthenticated launches (not every returning launch)
+    if (window.location.pathname !== '/' && window.location.pathname !== '/index.html') return false;
+    if (safeGetItem('ds_onboarded') === '1') return false;
+    if (Boolean(useAuthStore.getState().token) || useAuthStore.getState().savedAccounts.length > 0) {
+      return false;
+    }
+    try {
+      return sessionStorage.getItem('ds_intro_session') !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleIntroComplete = useCallback(() => {
+    try {
+      sessionStorage.setItem('ds_intro_session', '1');
+    } catch {}
+    setShowSessionIntro(false);
+  }, []);
+
   useEffect(() => {
-    // Gracefully fade out splash screen when the app is initialized and ready
-    hideSplashScreen(250);
+    // Gracefully fade out splash screen immediately when the app is initialized and ready
+    hideSplashScreen(0);
   }, []);
 
   return (
     <BrowserRouter>
+      <GlobalScrollManager />
+      <AnimatePresence>
+        {showSessionIntro && <AnimatedSplashScreen onComplete={handleIntroComplete} />}
+      </AnimatePresence>
       <DeepLinkHandler />
       <SystemNotificationManager />
       <PushNotificationManager />
       <UpdateChecker />
       <PopupManager />
       <AuthInitializer />
+      <FirstTimeOnboardingDetector />
       <VisitTracker />
-      <Suspense fallback={<div className="flex h-screen w-full items-center justify-center text-deck-accent"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-deck-accent"></div></div>}>
+      <Suspense fallback={<PageSkeleton />}>
         <Routes>
+          {/* Web / Native root alias */}
+          <Route path="index.html" element={<Navigate to="/" replace />} />
+
           {/* Auth callback (Google OAuth) */}
           <Route path="auth/callback" element={<AuthCallback />} />
+
+          {/* Public one-click email unsubscribe */}
+          <Route path="unsubscribe" element={<Unsubscribe />} />
+
+          {/* Existing-user free trial activation campaign */}
+          <Route path="activate-free-access" element={<ActivateFreeAccess />} />
 
           {/* Admin — protected, standalone layout */}
           <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SUPER_ADMIN']} fallback="/login" />}>
@@ -437,7 +560,14 @@ export default function App() {
             </Route>
           </Route>
 
+          {/* Standalone Notifications & Role-Based Onboarding Wizard Routes */}
+          <Route element={<ProtectedRoute fallback="/login" />}>
+            <Route path="notifications" element={<UserNotifications />} />
+            <Route path="onboarding/setup" element={<RoleOnboardingWizard />} />
+          </Route>
+
           {/* Auth screens (Standalone layout) */}
+          <Route path="onboarding" element={<Onboarding />} />
           <Route path="login" element={<Login />} />
           <Route path="register" element={<Register />} />
           <Route path="forgot-password" element={<ForgotPassword />} />
@@ -447,10 +577,12 @@ export default function App() {
           <Route element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="discover" element={<Discover />} />
+            <Route path="explore" element={<Discover />} />
             <Route path="rankings" element={<Rankings />} />
             <Route path="dj/:identifier" element={<DjProfile />} />
             <Route path="booking" element={<Booking />} />
             <Route path="mixes" element={<MixHub />} />
+            <Route path="sets" element={<MixHub />} />
             <Route path="mix/:id" element={<MixDetail />} />
             <Route path="mix/:id/edit" element={<EditMix />} />
             <Route path="mixes/:id" element={<MixDetail />} />
@@ -484,13 +616,17 @@ export default function App() {
             {/* Hearthis-style direct mix route: /:djIdentifier/:slug (e.g. /djfredmax/salone-mix-vol-xvi) */}
             <Route path=":djIdentifier/:slug" element={<MixDetail />} />
           </Route>
+
+          {/* Universal Catch-All Fallback: Prevents blank screen on unmatched route */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         <MixPlayer />
-        <TermsAcceptanceModal />
-        <LocationPrompt />
+        <PushBannerStack />
+        <LiveActivityPillBar />
         <ResumeListeningModal />
         <NotificationPermissionPrompt />
         <CookieConsent />
+        <Toaster position="top-center" richColors theme="dark" toastOptions={{ style: { zIndex: 99999 } }} />
       </Suspense>
     </BrowserRouter>
   );

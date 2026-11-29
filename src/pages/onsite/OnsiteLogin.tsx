@@ -78,7 +78,7 @@ export default function OnsiteLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col">
+    <div className="min-h-dvh bg-black text-white flex flex-col">
       <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
         <div className="w-20 h-20 rounded-2xl bg-[#d3da0c] flex items-center justify-center mb-8 shadow-lg shadow-[#d3da0c]/20">
           <ScanLine className="w-10 h-10 text-black" />
@@ -98,7 +98,7 @@ export default function OnsiteLogin() {
               className="w-full bg-[#111] border border-white/10 rounded-xl px-4 py-3.5 text-white placeholder:text-text-muted focus:outline-none focus:border-[#d3da0c] transition-colors font-mono text-sm"
               required
             />
-            <p className="text-[11px] text-text-muted">Paste event link from organizer or enter the ID</p>
+            <p className="text-[0.6875rem] text-text-muted">Paste event link from organizer or enter the ID</p>
           </div>
 
           <div className="space-y-2">

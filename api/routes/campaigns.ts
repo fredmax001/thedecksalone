@@ -5,6 +5,7 @@ const { authMiddleware } = require('../middleware/auth');
 const { uploadEventImage, extFromMime } = require('../utils/upload');
 const { uploadBuffer, deleteFile } = require('../utils/storage');
 const { ok, fail } = require('../utils/response');
+const { toPublicAudioUrl } = require('../utils/mixAudio');
 
 const router = express.Router();
 
@@ -72,7 +73,12 @@ router.get('/home-board', async (req: any, res: any) => {
       take: 10,
     });
 
-    return ok(res, { paidAds, events, djRankings, mixes });
+    return ok(res, {
+      paidAds,
+      events: events.map(({ onsitePassword: _op, ...rest }: any) => rest),
+      djRankings,
+      mixes: mixes.map(toPublicAudioUrl),
+    });
   } catch (error: any) {
     console.error('[campaigns.ts] Unhandled error:', error);
     return fail(res, 500, 'Internal server error');
@@ -125,7 +131,12 @@ const createCampaignSchema = z.object({
   targetId: z.string().optional(),
   budget: z.coerce.number().min(100, 'Minimum campaign budget is SLE 100'),
   currency: z.string().max(10).default('SLE'),
-  ctaUrl: z.string().url().optional().or(z.literal('')),
+  ctaUrl: z
+    .string()
+    .url()
+    .refine((val) => /^https?:\/\//i.test(val), 'CTA URL must start with http:// or https://')
+    .optional()
+    .or(z.literal('')),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
 });

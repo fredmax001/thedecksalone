@@ -355,23 +355,36 @@ async function getTrendingMixes(limit = 10) {
  * Personalized recommendations for a user based on their follows and likes.
  */
 async function getPersonalizedRecommendations(userId: string, limit = 10) {
-  const [follows, likedMixes] = await Promise.all([
+  const [follows, likedMixes, userRecord] = await Promise.all([
     prisma.follow.findMany({
       where: { userId },
       select: { djId: true },
     }),
     prisma.mixLike.findMany({
       where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
       include: {
         mix: { select: { genre: true, category: true, tags: true } },
       },
     }),
+    prisma.user?.findUnique
+      ? prisma.user.findUnique({
+          where: { id: userId },
+          select: { favoriteGenres: true },
+        }).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const followedDjIds = follows.map((f: any) => f.djId);
 
   const genreCounts: Record<string, number> = {};
   const categoryCounts: Record<string, number> = {};
+  if (Array.isArray(userRecord?.favoriteGenres)) {
+    for (const g of userRecord.favoriteGenres) {
+      if (g) genreCounts[g] = (genreCounts[g] || 0) + 2;
+    }
+  }
   for (const like of likedMixes) {
     if (like.mix.genre) genreCounts[like.mix.genre] = (genreCounts[like.mix.genre] || 0) + 1;
     if (like.mix.category) categoryCounts[like.mix.category] = (categoryCounts[like.mix.category] || 0) + 1;

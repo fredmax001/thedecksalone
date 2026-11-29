@@ -341,7 +341,7 @@ export default function MixComments({
       <span className="flex items-center gap-1 font-semibold text-xs text-text-primary">
         {name}
         {isDjCreator && (
-          <span className="bg-gold-gradient text-black text-[8px] font-black uppercase px-1 py-0 rounded-full flex items-center gap-0.5">
+          <span className="bg-gold-gradient text-black text-[0.5rem] font-black uppercase px-1 py-0 rounded-full flex items-center gap-0.5">
             <ShieldCheck className="w-2 h-2" /> DJ
           </span>
         )}
@@ -370,7 +370,7 @@ export default function MixComments({
         <button
           {...longPressProps}
           disabled={likingId === item.id}
-          className={`flex items-center gap-1 text-[10px] font-bold transition-colors ${
+          className={`flex items-center gap-1 text-[0.625rem] font-bold transition-colors ${
             item.isLiked ? 'text-red-400' : 'text-text-muted hover:text-red-400'
           }`}
         >
@@ -385,7 +385,7 @@ export default function MixComments({
         {onReply && (
           <button
             onClick={onReply}
-            className="flex items-center gap-1 text-[10px] font-bold text-text-muted hover:text-gold transition-colors"
+            className="flex items-center gap-1 text-[0.625rem] font-bold text-text-muted hover:text-gold transition-colors"
           >
             <CornerDownRight className="w-3 h-3" /> Reply
           </button>
@@ -407,7 +407,7 @@ export default function MixComments({
       >
         <Avatar className={`border border-white/10 shrink-0 ${isReply ? 'w-6 h-6' : 'w-8 h-8'}`}>
           <AvatarImage src={getMediaUrl(comment.user?.djProfile?.avatar || comment.user?.avatar) || undefined} />
-          <AvatarFallback className={`bg-dark-gray font-bold text-gold ${isReply ? 'text-[9px]' : 'text-xs'}`}>
+          <AvatarFallback className={`bg-dark-gray font-bold text-gold ${isReply ? 'text-[0.5625rem]' : 'text-xs'}`}>
             {(comment.user?.username || 'U')[0].toUpperCase()}
           </AvatarFallback>
         </Avatar>
@@ -416,7 +416,7 @@ export default function MixComments({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               {renderAuthorName(comment.user, comment.isDjCreator)}
-              <span className="text-[9px] text-text-muted ml-1.5">{formatCommentDate(comment.createdAt)}</span>
+              <span className="text-[0.5625rem] text-text-muted ml-1.5">{formatCommentDate(comment.createdAt)}</span>
             </div>
             {canDelete && (
               <button
@@ -428,7 +428,7 @@ export default function MixComments({
             )}
           </div>
 
-          <p className={`text-text-secondary whitespace-pre-wrap mt-0.5 leading-relaxed ${isReply ? 'text-[11px]' : 'text-xs'}`}>
+          <p className={`text-text-secondary whitespace-pre-wrap mt-0.5 leading-relaxed ${isReply ? 'text-[0.6875rem]' : 'text-xs'}`}>
             {comment.content}
           </p>
 

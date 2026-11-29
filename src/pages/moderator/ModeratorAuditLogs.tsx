@@ -41,7 +41,7 @@ export function ModeratorAuditLogs() {
           <div className="flex items-center gap-2">
             <FileText className="w-5 h-5 text-gold" />
             <h2 className="text-base font-bold text-white">Moderator Activity Log</h2>
-            <Badge className="bg-gold/20 text-gold border-gold/40 text-[10px]">Super Admin Audited</Badge>
+            <Badge className="bg-gold/20 text-gold border-gold/40 text-[0.625rem]">Super Admin Audited</Badge>
           </div>
           <p className="text-xs text-text-secondary mt-1">
             Complete historical audit record of all actions taken by Deck Salone Moderators.
@@ -63,19 +63,19 @@ export function ModeratorAuditLogs() {
             <Card key={log.id} className="bg-black-elevated border-dark-gray p-4 space-y-2">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="bg-gold/10 text-gold border border-gold/30 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                  <span className="bg-gold/10 text-gold border border-gold/30 text-[0.625rem] uppercase font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                     <Settings className="w-3 h-3 animate-spin-slow" />
                     {log.moderatorName || 'Moderator'}
                   </span>
-                  <Badge variant="outline" className="text-[10px] text-white border-dark-gray font-mono">
+                  <Badge variant="outline" className="text-[0.625rem] text-white border-dark-gray font-mono">
                     {log.action}
                   </Badge>
                   {log.targetType && (
-                    <Badge className="bg-dark-gray text-text-secondary text-[10px]">{log.targetType}</Badge>
+                    <Badge className="bg-dark-gray text-text-secondary text-[0.625rem]">{log.targetType}</Badge>
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 text-[11px] text-text-muted">
+                <div className="flex items-center gap-1 text-[0.6875rem] text-text-muted">
                   <Clock className="w-3.5 h-3.5" />
                   <span>{formatDateTime(log.createdAt)}</span>
                 </div>
@@ -94,11 +94,11 @@ export function ModeratorAuditLogs() {
 
               {/* Data Diff */}
               {(log.previousData || log.newData) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[0.6875rem] pt-1">
                   {log.previousData && (
                     <div className="bg-red-950/20 border border-red-500/20 p-2 rounded text-red-200">
                       <span className="font-semibold block text-red-400">Previous Data:</span>
-                      <pre className="whitespace-pre-wrap font-mono text-[10px] mt-1">
+                      <pre className="whitespace-pre-wrap font-mono text-[0.625rem] mt-1">
                         {JSON.stringify(log.previousData, null, 2)}
                       </pre>
                     </div>
@@ -106,7 +106,7 @@ export function ModeratorAuditLogs() {
                   {log.newData && (
                     <div className="bg-emerald-950/20 border border-emerald-500/20 p-2 rounded text-emerald-200">
                       <span className="font-semibold block text-emerald-400">New Data:</span>
-                      <pre className="whitespace-pre-wrap font-mono text-[10px] mt-1">
+                      <pre className="whitespace-pre-wrap font-mono text-[0.625rem] mt-1">
                         {JSON.stringify(log.newData, null, 2)}
                       </pre>
                     </div>

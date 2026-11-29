@@ -166,7 +166,7 @@ export default function Campaigns() {
               <Plus className="w-4 h-4 mr-2" /> New Campaign
             </Button>
           </DialogTrigger>
-          <DialogContent className="bg-black-surface border-dark-gray text-text-primary max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogContent className="bg-black-surface border-dark-gray text-text-primary max-w-lg max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="text-lg font-display uppercase tracking-wide">
                 Create Promotion Campaign
@@ -356,7 +356,7 @@ export default function Campaigns() {
                         </p>
                       </div>
                       <span
-                        className={`text-[10px] font-bold uppercase px-2 py-1 rounded-full ${
+                        className={`text-[0.625rem] font-bold uppercase px-2 py-1 rounded-full ${
                           STATUS_COLORS[campaign.status]
                         }`}
                       >

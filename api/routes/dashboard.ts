@@ -4,6 +4,7 @@ const { authMiddleware } = require('../middleware/auth');
 const { computeDjScore } = require('../utils/ranking');
 const { getMonthlyListeners } = require('../utils/monthlyListeners');
 const { ok, fail } = require('../utils/response');
+const { toPublicAudioUrl } = require('../utils/mixAudio');
 
 const router = express.Router();
 
@@ -116,9 +117,11 @@ router.get('/', authMiddleware, async (req, res) => {
       _count: { status: true },
     });
 
-    // Calculate live ranking score
-    const liveScores = await computeDjScore(dj.id);
-    const monthlyListeners = await getMonthlyListeners(dj.id);
+    // Run live score and monthly listener calculation in parallel instead of sequentially
+    const [liveScores, monthlyListeners] = await Promise.all([
+      computeDjScore(dj.id),
+      getMonthlyListeners(dj.id),
+    ]);
 
     const bookingEarnings = payments.filter((p: any) => p.status === 'COMPLETED').reduce((acc: number, p: any) => acc + (p.amount || 0), 0);
     const ticketEarnings = ticketRevenueAgg._sum.amount || 0;
@@ -165,7 +168,8 @@ router.get('/', authMiddleware, async (req, res) => {
           liveScores,
         },
         recentBookings,
-        topMixes,
+        // UPL-1: route local audio through the authorized endpoint
+        topMixes: topMixes.map(toPublicAudioUrl),
         recentReviews,
         rankingHistory,
         recentEvents,

@@ -39,6 +39,7 @@ import {
   MapPin,
   Headphones,
   Check,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
@@ -135,10 +136,10 @@ export default function VerificationDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] text-text-primary flex">
+    <div className="min-h-dvh bg-[#0A0A0A] text-text-primary flex">
       {/* ─── Sidebar ─── */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-black-surface border-r border-dark-gray transform transition-transform duration-300 ${
+        className={`fixed inset-y-0 left-0 z-[140] md:z-40 w-64 bg-black-surface border-r border-dark-gray transform transition-transform duration-300 pt-[env(safe-area-inset-top,0px)] md:pt-0 ${
           sidebarOpen ? 'translate-x-0 md:relative md:translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -150,8 +151,8 @@ export default function VerificationDashboard() {
               </div>
               <div>
                 <h1 className="text-base font-bold text-white tracking-wide">Verification Admin</h1>
-                <span className="text-[10px] bg-gold/20 text-gold font-mono px-2 py-0.5 rounded border border-gold/30">
-                  🛡️ DJ AUDIT PORTAL
+                <span className="text-[0.625rem] bg-gold/20 text-gold font-mono px-2 py-0.5 rounded border border-gold/30">
+                  DJ AUDIT PORTAL
                 </span>
               </div>
             </div>
@@ -174,7 +175,7 @@ export default function VerificationDashboard() {
                   <Icon className="w-4 h-4" />
                   {item.label}
                   {item.id === 'pending' && (pendingRequests?.length || 0) > 0 && (
-                    <span className="ml-auto bg-amber-500/20 text-amber-400 text-[10px] px-2 py-0.5 rounded-full border border-amber-500/30">
+                    <span className="ml-auto bg-amber-500/20 text-amber-400 text-[0.625rem] px-2 py-0.5 rounded-full border border-amber-500/30">
                       {pendingRequests?.length}
                     </span>
                   )}
@@ -190,7 +191,7 @@ export default function VerificationDashboard() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-semibold truncate text-white">{user?.name || user?.email?.split('@')[0]}</p>
-                <p className="text-[10px] text-gold uppercase font-bold">Verification Admin</p>
+                <p className="text-[0.625rem] text-gold uppercase font-bold">Verification Admin</p>
               </div>
             </div>
             <button
@@ -206,13 +207,13 @@ export default function VerificationDashboard() {
 
       {/* ─── Mobile Overlay ─── */}
       {sidebarOpen && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-30 md:hidden" onClick={() => setSidebarOpen(false)} />
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[135] md:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
       {/* ─── Main View ─── */}
       <main className="flex-1 min-w-0">
         {/* Top Header */}
-        <header className="sticky top-0 z-20 bg-[#0A0A0A]/90 backdrop-blur-md border-b border-dark-gray px-4 sm:px-6 py-4 flex items-center gap-4">
+        <header className="sticky top-0 z-20 bg-[#0A0A0A]/90 backdrop-blur-md border-b border-dark-gray px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-4 flex items-center gap-4">
           <button
             onClick={() => setSidebarOpen((o) => !o)}
             className="p-2 rounded-lg text-text-secondary hover:text-gold hover:bg-white/5 transition-colors"
@@ -242,13 +243,13 @@ export default function VerificationDashboard() {
           </div>
         </header>
 
-        <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+        <div className="p-4 sm:p-6 pb-[max(6rem,calc(var(--mini-player-height,0px)+env(safe-area-inset-bottom,0px)+3rem))] max-w-7xl mx-auto space-y-6">
 
           {/* KPI Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Card className="bg-black-surface border-dark-gray p-4 flex items-center justify-between">
               <div>
-                <p className="text-[11px] text-text-muted font-bold uppercase tracking-wider">Pending Submissions</p>
+                <p className="text-[0.6875rem] text-text-muted font-bold uppercase tracking-wider">Pending Submissions</p>
                 <p className="text-2xl font-black text-amber-400 mt-1">
                   {pendingLoading ? <Loader2 className="w-5 h-5 animate-spin text-amber-400" /> : (pendingRequests?.length || 0)}
                 </p>
@@ -260,7 +261,7 @@ export default function VerificationDashboard() {
 
             <Card className="bg-black-surface border-dark-gray p-4 flex items-center justify-between">
               <div>
-                <p className="text-[11px] text-text-muted font-bold uppercase tracking-wider">Verified DJ Roster</p>
+                <p className="text-[0.6875rem] text-text-muted font-bold uppercase tracking-wider">Verified DJ Roster</p>
                 <p className="text-2xl font-black text-emerald-400 mt-1">
                   {verifiedLoading ? <Loader2 className="w-5 h-5 animate-spin text-emerald-400" /> : verifiedList.length}
                 </p>
@@ -272,7 +273,7 @@ export default function VerificationDashboard() {
 
             <Card className="bg-black-surface border-dark-gray p-4 flex items-center justify-between">
               <div>
-                <p className="text-[11px] text-text-muted font-bold uppercase tracking-wider">Total Registered DJs</p>
+                <p className="text-[0.6875rem] text-text-muted font-bold uppercase tracking-wider">Total Registered DJs</p>
                 <p className="text-2xl font-black text-white mt-1">
                   {stats?.totalDjs || (allDjsData?.data?.length || 0)}
                 </p>
@@ -330,7 +331,7 @@ export default function VerificationDashboard() {
                                 />
                                 <div>
                                   <p className="text-xs font-bold text-white">{dj.stageName}</p>
-                                  <p className="text-[10px] text-text-muted">{dj.user?.email || dj.email}</p>
+                                  <p className="text-[0.625rem] text-text-muted">{dj.user?.email || dj.email}</p>
                                 </div>
                               </div>
                             </TableCell>
@@ -433,7 +434,7 @@ export default function VerificationDashboard() {
                                     <p className="text-xs font-bold text-white">{dj.stageName}</p>
                                     <VerifiedBadge dj={dj} size={13} />
                                   </div>
-                                  <p className="text-[10px] text-text-muted">{dj.user?.email || dj.email}</p>
+                                  <p className="text-[0.625rem] text-text-muted">{dj.user?.email || dj.email}</p>
                                 </div>
                               </div>
                             </TableCell>
@@ -492,7 +493,7 @@ export default function VerificationDashboard() {
                           <TableCell className="font-semibold text-white">{dj.stageName}</TableCell>
                           <TableCell className="text-xs text-text-muted">{dj.email}</TableCell>
                           <TableCell>
-                            <Badge className="bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px]">
+                            <Badge className="bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[0.625rem]">
                               UNVERIFIED
                             </Badge>
                           </TableCell>
@@ -521,7 +522,7 @@ export default function VerificationDashboard() {
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-gold" /> Official Verification Guidelines
                 </h3>
-                <p className="text-xs text-text-muted mt-1">Criteria for granting the official ✓ Verified DJ Checkmark on Deck Salone.</p>
+                <p className="text-xs text-text-muted mt-1">Criteria for granting the official Verified DJ Checkmark on Deck Salone.</p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -568,8 +569,8 @@ export default function VerificationDashboard() {
 
       {/* ─── DJ INSPECTOR MODAL ─── */}
       {inspectDj && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" onClick={() => setInspectDj(null)}>
-          <div className="bg-black-surface border border-gold/30 rounded-2xl max-w-lg w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[150] flex items-center justify-center p-4" onClick={() => setInspectDj(null)}>
+          <div className="bg-black-surface border border-gold/30 rounded-2xl max-w-lg w-full p-6 space-y-5 max-h-[90dvh] overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between border-b border-dark-gray pb-4">
               <div className="flex items-center gap-3">
                 <img
@@ -585,7 +586,7 @@ export default function VerificationDashboard() {
                   <p className="text-xs text-text-muted">{inspectDj.user?.email || inspectDj.email}</p>
                 </div>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => setInspectDj(null)} className="text-text-muted hover:text-white">✕</Button>
+              <Button size="sm" variant="ghost" onClick={() => setInspectDj(null)} className="text-text-muted hover:text-white p-1 h-auto"><X className="w-4 h-4" /></Button>
             </div>
 
             <div className="space-y-4 text-xs">
@@ -619,7 +620,7 @@ export default function VerificationDashboard() {
                 <span className="text-text-muted block font-semibold mb-1 uppercase tracking-wider">Genres & Styles:</span>
                 <div className="flex flex-wrap gap-1.5">
                   {(inspectDj.genres || ['Afrobeats', 'Salone Mix']).map((g: string, i: number) => (
-                    <Badge key={i} className="bg-gold/15 text-gold border-gold/30 text-[10px]">
+                    <Badge key={i} className="bg-gold/15 text-gold border-gold/30 text-[0.625rem]">
                       {g}
                     </Badge>
                   ))}
@@ -651,13 +652,13 @@ export default function VerificationDashboard() {
 
       {/* ─── REJECT REASON MODAL ─── */}
       {rejectReasonModalDj && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" onClick={() => setRejectReasonModalDj(null)}>
-          <form onSubmit={handleRejectSubmit} className="bg-black-surface border border-rose-500/30 rounded-2xl max-w-md w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[150] flex items-center justify-center p-4" onClick={() => setRejectReasonModalDj(null)}>
+          <form onSubmit={handleRejectSubmit} className="bg-black-surface border border-rose-500/30 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-dark-gray pb-3">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <XCircle className="w-4 h-4 text-rose-400" /> Reject Verification Request
               </h3>
-              <Button size="sm" type="button" variant="ghost" onClick={() => setRejectReasonModalDj(null)} className="text-text-muted hover:text-white">✕</Button>
+              <Button size="sm" type="button" variant="ghost" onClick={() => setRejectReasonModalDj(null)} className="text-text-muted hover:text-white p-1 h-auto"><X className="w-4 h-4" /></Button>
             </div>
             <div>
               <label className="text-xs font-semibold text-text-muted block mb-1">Reason for Rejection</label>

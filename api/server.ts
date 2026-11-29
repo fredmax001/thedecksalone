@@ -12,12 +12,12 @@ const cookieParser = require('cookie-parser');
 const { prisma } = require('./utils/prisma');
 const { authMiddleware } = require('./middleware/auth');
 const { generalLimiter } = require('./utils/rateLimiter');
-const { serveUploads } = require('./utils/upload');
+const { serveUploads, getUploadErrorResponse } = require('./utils/upload');
 require('./utils/passport'); // Initialize passport strategies
 
 // NEW: Import compression and logger
 const compression = require('compression');
-const { logger } = require('./utils/logger');
+const { logger, redactUrlToken } = require('./utils/logger');
 const promClient = require('prom-client');
 const { randomUUID: uuidv4 } = require('crypto');
 
@@ -54,6 +54,9 @@ const opportunityRoutes = require('./routes/opportunities');
 const setRoutes = require('./routes/sets');
 
 const notificationRoutes = require('./routes/notifications');
+const onboardingRoutes = require('./routes/onboarding');
+const trackingRoutes = require('./routes/tracking');
+const adminNotificationsRoutes = require('./routes/adminNotifications');
 const analyticsRoutes = require('./routes/analytics');
 const ticketRoutes = require('./routes/tickets');
 const eventTicketingRoutes = require('./routes/eventTicketing');
@@ -67,31 +70,51 @@ const smartPlaylistRoutes = require('./routes/smartPlaylists');
 const developerRoutes = require('./routes/developers');
 const hallOfFameRoutes = require('./routes/hallOfFame');
 const appVersionRoutes = require('./routes/appVersion');
+const blogRoutes = require('./routes/blog');
+const trialRoutes = require('./routes/trials');
+const { apiMonitorMiddleware } = require('./utils/apiMonitor');
 
 const app = express();
-// Trust reverse proxies (Nginx / Cloudflare / Host edge) to resolve client IP correctly
-app.set('trust proxy', true);
+// Trust exactly one reverse proxy hop (nginx) — INFRA-16: `true` trusts every
+// XFF entry, making req.ip the client-spoofable leftmost entry.
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 const ALLOWED_ORIGINS = FRONTEND_URL.split(',').map((u) => u.trim()).filter(Boolean);
+// Ensure official HTTPS domains, subdomains, and Capacitor native origins are allowed
+[
+  'https://decksalone.com',
+  'https://www.decksalone.com',
+  'https://app.decksalone.com',
+  'https://localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+].forEach((origin) => {
+  if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
+});
 // Add common dev server origins for local development only
 if (process.env.NODE_ENV !== 'production') {
-  ['http://localhost:3000', 'http://localhost:3001', 'http://127.0.0.1:3000', 'http://127.0.0.1:3001'].forEach((origin) => {
+  [
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'http://localhost:5173',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:3001',
+    'http://127.0.0.1:5173',
+  ].forEach((origin) => {
     if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
   });
 }
-// Capacitor mobile app origins (WebView runs on localhost scheme)
-['https://localhost', 'capacitor://localhost'].forEach((origin) => {
-  if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
-});
 
 
 // Security headers hardened for production
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
-  contentSecurityPolicy: false, // API returns JSON; CSP is enforced by the frontend
+  crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+  contentSecurityPolicy: false, // API returns JSON; CSP is enforced by nginx/frontend
   hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
   frameguard: { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   xssFilter: true,
   noSniff: true,
 }));
@@ -107,19 +130,20 @@ app.use((req, res, next) => {
 });
 
 function isAllowedOrigin(origin: string | undefined) {
-  if (!origin || origin === 'null') return true; // Allow requests without Origin header or null (mobile apps, curl, etc.)
+  // Allow requests without an Origin header (native apps, server-to-server, healthchecks).
+  // Explicitly reject literal 'null' origins (sandboxed iframe CORS bypass with credentials).
+  if (!origin) return true;
+  if (origin === 'null') return false;
   if (ALLOWED_ORIGINS.includes(origin)) return true;
-  // Allow Capacitor & Ionic mobile app origins in production
+  // Allow HTTPS decksalone.com subdomains only in production
+  if (/^https:\/\/([a-zA-Z0-9-]+\.)?decksalone\.com$/.test(origin)) return true;
+  // Allow exact Capacitor native WebView origins in production
   if (
     origin === 'https://localhost' ||
-    origin === 'http://localhost' ||
-    origin.startsWith('capacitor://') ||
-    origin.startsWith('ionic://') ||
-    /^https?:\/\/localhost(:\d+)?$/.test(origin)
+    origin === 'capacitor://localhost' ||
+    origin === 'ionic://localhost'
   ) return true;
-  // In production, only explicitly-listed origins are allowed. Do NOT use wildcard
-  // subdomain regex — a compromised subdomain could make credentialed requests.
-  return process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+  return process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 }
 
 // Middleware - restrict browser origins in production.
@@ -161,11 +185,11 @@ app.use((req, res, next) => {
       .labels(req.method, req.route ? req.route.path : req.path, res.statusCode)
       .observe(responseTimeInMs / 1000);
       
-    // Log request completion
+    // Log request completion (D2: token= JWTs in gated media URLs must not hit logs)
     logger.info('HTTP Request', {
       requestId: req.id,
       method: req.method,
-      url: req.originalUrl,
+      url: redactUrlToken(req.originalUrl),
       status: res.statusCode,
       duration: responseTimeInMs
     });
@@ -190,8 +214,19 @@ app.get('/health', async (req, res) => {
   } catch (error) {
     return res.status(503).json({ success: false, error: 'Database unreachable' });
   }
-  res.json({ success: true, message: 'Deck Salone API is running', database: 'up', timestamp: new Date().toISOString() });
+  const { getCacheStats } = require('./utils/redis');
+  res.json({
+    success: true,
+    message: 'Deck Salone API is running',
+    database: 'up',
+    cache: getCacheStats(),
+    timestamp: new Date().toISOString(),
+  });
 });
+
+// Readiness check (D4/3b): DB + Redis, used by the compose healthcheck.
+// Kept separate from /health above, which compose already references.
+app.get('/health/readiness', require('./utils/readiness').readinessHandler);
 
 // Expose Prometheus metrics endpoint (restricted to internal IPs or bearer token)
 app.get('/metrics', async (req, res) => {
@@ -215,6 +250,7 @@ app.get('/metrics', async (req, res) => {
 });
 
 // Rate limit API traffic only. Static frontend assets should not consume API quota.
+app.use('/api', apiMonitorMiddleware);
 app.use('/api', generalLimiter);
 
 app.use('/api/auth', authRoutes);
@@ -250,42 +286,82 @@ app.use('/api/gigs', gigRoutes);
 app.use('/api/opportunities', authMiddleware, opportunityRoutes);
 app.use('/api/photos', photoRoutes);
 app.use('/api/sets', setRoutes);
-app.use('/api/notifications', authMiddleware, notificationRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/onboarding', onboardingRoutes);
+app.use('/api/tracking', trackingRoutes);
+app.use('/api/admin/notification-intelligence', adminNotificationsRoutes);
 app.use('/api/developers', developerRoutes);
 app.use('/api/hall-of-fame', hallOfFameRoutes);
+app.use('/api/blog', blogRoutes);
 app.use('/api/app', appVersionRoutes);
+app.use('/api/trials', trialRoutes);
 
-// Safe image proxy endpoint to allow Canvas export without CORS/tainting issues
+// Safe image proxy endpoint to allow Canvas export without CORS/tainting issues.
+// Hardened against SSRF (UPL-4 / INFRA-5): host allowlist, private-IP block after
+// DNS resolution, no redirect following, 5 MB cap, image content-types only.
 app.get('/api/proxy-image', async (req, res) => {
+  const { assertSafeProxyUrl, ProxyUrlError, PROXY_ALLOWED_CONTENT_TYPES } = require('./utils/imageProxy');
   try {
     const imageUrl = req.query.url;
-    if (!imageUrl || typeof imageUrl !== 'string' || (!imageUrl.startsWith('http://') && !imageUrl.startsWith('https://'))) {
+    if (!imageUrl || typeof imageUrl !== 'string') {
       return res.status(400).send('Invalid image URL');
     }
 
+    const parsed = await assertSafeProxyUrl(imageUrl);
+
     const axios = require('axios');
-    const response = await axios.get(imageUrl, {
+    // maxRedirects: 0 — a 3xx is rejected by validateStatus, so redirect-to-internal
+    // bypasses are impossible; each hop would re-validate the allowlist anyway.
+    const response = await axios.get(parsed.toString(), {
       responseType: 'arraybuffer',
       timeout: 10000,
+      maxContentLength: 5 * 1024 * 1024,
+      maxRedirects: 0,
+      validateStatus: (s: number) => s >= 200 && s < 300,
       headers: {
         'User-Agent': 'DeckSalone/1.0 ImageProxy',
       },
     });
 
-    const contentType = response.headers['content-type'] || 'image/jpeg';
+    const contentType = String(response.headers['content-type'] || '')
+      .split(';')[0].trim().toLowerCase();
+    if (!PROXY_ALLOWED_CONTENT_TYPES.has(contentType)) {
+      return res.status(502).send('Upstream returned an unsupported content type');
+    }
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
     return res.send(Buffer.from(response.data));
   } catch (error) {
-    return res.status(500).send('Failed to proxy image');
+    if (error instanceof ProxyUrlError || (error && error.statusCode === 400)) {
+      return res.status(400).send((error && error.message) || 'Invalid image URL');
+    }
+    return res.status(502).send('Failed to proxy image');
   }
 });
 
 // OG Meta routes for social media sharing (own file)
 app.use('/og', ogRoutes);
 app.use('/sitemap.xml', sitemapRoutes);
+
+// Android App Links domain verification (Digital Asset Links).
+// Must be served before express.static, which ignores dot-directories.
+app.get('/.well-known/assetlinks.json', (_req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.status(200).send(JSON.stringify([
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: 'decksalone.com',
+        sha256_cert_fingerprints: [
+          '9C:BC:6D:60:69:6C:30:04:1B:CB:C1:FC:43:0E:12:CC:57:4B:BA:7A:FE:FD:A4:A0:A7:5F:74:BE:F7:12:6C:F7',
+        ],
+      },
+    },
+  ]));
+});
 
 // Serve built frontend static files (production build) with cache-busting
 // Handle both ts-node (runs from api/) and compiled dist (runs from api/dist/)
@@ -307,6 +383,27 @@ app.use(express.static(distDir, {
 }));
 
 const fs = require('fs');
+
+// Cache index.html template in memory to eliminate blocking fs.readFileSync on every SPA navigation
+let cachedIndexHtml: string | null = null;
+let cachedIndexMtimeMs = 0;
+
+function getIndexHtmlTemplate(indexPath: string): string | null {
+  try {
+    if (process.env.NODE_ENV === 'production' && cachedIndexHtml) {
+      return cachedIndexHtml;
+    }
+    if (!fs.existsSync(indexPath)) return null;
+    const stat = fs.statSync(indexPath);
+    if (!cachedIndexHtml || stat.mtimeMs !== cachedIndexMtimeMs) {
+      cachedIndexHtml = fs.readFileSync(indexPath, 'utf8');
+      cachedIndexMtimeMs = stat.mtimeMs;
+    }
+    return cachedIndexHtml;
+  } catch {
+    return null;
+  }
+}
 
 // Simple in-memory LRU cache for SSR meta tags (30s TTL) to avoid DB hits on every page load
 const META_CACHE_TTL_MS = 30_000;
@@ -340,11 +437,10 @@ async function serveAppWithMeta(req, res) {
   res.setHeader('Expires', '0');
 
   const indexPath = path.join(distDir, 'index.html');
-  if (!fs.existsSync(indexPath)) {
+  let html = getIndexHtmlTemplate(indexPath);
+  if (!html) {
     return res.status(404).send('App not built yet');
   }
-
-  let html = fs.readFileSync(indexPath, 'utf8');
 
   const makeAbsoluteUrl = (u) => {
     if (!u) return 'https://decksalone.com/logo-web.png';
@@ -375,10 +471,18 @@ async function serveAppWithMeta(req, res) {
   };
 
   // Default site metadata fallback
-  let title = staticRouteTitles[req.path] || (req.path === '/' || !req.path ? 'Deck Salone' : 'Deck Salone');
+  let cleanPath = req.path || '/';
+  if (cleanPath.length > 1 && cleanPath.endsWith('/')) {
+    cleanPath = cleanPath.slice(0, -1);
+  }
+  let pageUrl = `https://decksalone.com${cleanPath === '/' ? '' : cleanPath}`;
+  if (cleanPath === '/') {
+    pageUrl = 'https://decksalone.com/';
+  }
+
+  let title = staticRouteTitles[cleanPath] || (cleanPath === '/' ? 'Deck Salone' : 'Deck Salone');
   let description = "Discover top DJs, listen to exclusive Sierra Leonean mixes, book DJs for events, and experience live DJ battles on Deck Salone.";
   let image = "https://decksalone.com/logo-web.png";
-  let pageUrl = `https://decksalone.com${req.path}`;
 
   // Check cache first to avoid DB queries on every page load
   const cached = getCachedMeta(req.path);
@@ -441,6 +545,9 @@ async function serveAppWithMeta(req, res) {
 
       if (mix) {
         const djName = mix.dj?.stageName || 'DJ';
+        const djHandle = mix.dj?.user?.username || (mix.dj?.stageName ? mix.dj.stageName.toLowerCase().replace(/[^a-z0-9_-]/g, '') : 'dj');
+        const mixSlug = mix.slug || (mix.title ? mix.title.toLowerCase().replace(/[^a-z0-9_-]/g, '-') : mix.id);
+        pageUrl = `https://decksalone.com/${djHandle}/${mixSlug}`;
         title = `Deck Salone | ${mix.title}`;
         description = mix.description
           ? mix.description.slice(0, 160)
@@ -462,6 +569,8 @@ async function serveAppWithMeta(req, res) {
           include: { user: true },
         });
         if (dj) {
+          const djHandle = dj.user?.username || dj.stageName.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+          pageUrl = `https://decksalone.com/dj/${djHandle}`;
           title = `Deck Salone | ${dj.stageName}`;
           description = dj.bio
             ? dj.bio.slice(0, 160)
@@ -561,6 +670,7 @@ async function serveAppWithMeta(req, res) {
   html = html
     .replace(/<title>.*?<\/title>/gi, `<title>${safeTitle}</title>`)
     .replace(/<meta name="description" content=".*?" \/>/gi, `<meta name="description" content="${safeDesc}" />`)
+    .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/gi, `<link rel="canonical" href="${safeUrl}" />`)
     .replace(/<meta property="og:title" content=".*?" \/>/gi, `<meta property="og:title" content="${safeTitle}" />`)
     .replace(/<meta property="og:description" content=".*?" \/>/gi, `<meta property="og:description" content="${safeDesc}" />`)
     .replace(/<meta property="og:image" content=".*?" \/>/gi, `<meta property="og:image" content="${safeImage}" />`)
@@ -591,7 +701,13 @@ const { sendErrorAlert } = require('./utils/logger');
 
 // Global error handler
 app.use((err, req, res, next) => {
-  logger.error('Error:', { error: err.message, stack: err.stack, path: req.path });
+  // UPL-12: multer rejections and fileFilter errors map to 413/400, not 500.
+  const uploadError = getUploadErrorResponse(err);
+  if (uploadError) {
+    return res.status(uploadError.status).json({ success: false, error: uploadError.message });
+  }
+
+  logger.error('Error:', { error: err.message, stack: err.stack, path: redactUrlToken(req.path) });
   const status = err.status || 500;
   const message = status >= 500 ? 'Internal server error' : (err.message || 'Internal server error');
 
@@ -600,7 +716,7 @@ app.use((err, req, res, next) => {
     sendErrorAlert({
       message: err.message || 'Internal server error',
       stack: err.stack,
-      path: req.path,
+      path: redactUrlToken(req.path),
       method: req.method,
       statusCode: status,
     }).catch(() => {});
@@ -610,7 +726,7 @@ app.use((err, req, res, next) => {
       source: 'API',
       message: err.message || 'Internal server error',
       stackTrace: err.stack,
-      path: req.path,
+      path: redactUrlToken(req.path),
       method: req.method,
       userId: req.user?.id || null,
       userEmail: req.user?.email || null,
@@ -625,11 +741,36 @@ app.use((err, req, res, next) => {
   });
 });
 
+// Module-level handles for graceful shutdown (INFRA-3): the HTTP server, the
+// background setInterval/setTimeout handles, and a double-shutdown guard.
+let httpServer: import('http').Server | null = null;
+const backgroundIntervals: NodeJS.Timeout[] = [];
+const backgroundTimeouts: NodeJS.Timeout[] = [];
+let isShuttingDown = false;
+
 // Graceful shutdown
 async function shutdown() {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
   logger.info('Shutting down gracefully...');
+
+  // Stop background jobs from firing new work while we drain (INFRA-3).
+  backgroundIntervals.forEach((t) => clearInterval(t));
+  backgroundTimeouts.forEach((t) => clearTimeout(t));
+
+  // Stop accepting new connections and wait (bounded) for in-flight requests.
+  // server.close() only fires its callback once all sockets drain; if it
+  // doesn't within 10s we exit anyway so SIGKILL never truncates shutdown.
+  const drain = new Promise<void>((resolve) => {
+    if (!httpServer || !httpServer.listening) return resolve();
+    httpServer.close(() => resolve());
+  });
+  await Promise.race([
+    drain,
+    new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+  ]);
+
   await prisma.$disconnect();
-  // Close the server if it's attached (handled outside this function usually)
   process.exit(0);
 }
 
@@ -646,19 +787,19 @@ function startBackgroundJobs() {
 
   // Run 14-day trial notifications check on startup and every 6 hours
   checkAndSendTrialNotifications();
-  setInterval(checkAndSendTrialNotifications, 6 * 60 * 60 * 1000);
+  backgroundIntervals.push(setInterval(checkAndSendTrialNotifications, 6 * 60 * 60 * 1000));
 
   // Run daily bug report check every 24 hours (and 30 seconds after startup)
-  setTimeout(() => {
+  backgroundTimeouts.push(setTimeout(() => {
     checkAndSendDailyBugReport();
-  }, 30 * 1000);
-  setInterval(checkAndSendDailyBugReport, 24 * 60 * 60 * 1000);
+  }, 30 * 1000));
+  backgroundIntervals.push(setInterval(checkAndSendDailyBugReport, 24 * 60 * 60 * 1000));
 
   // Clean up read notifications older than 30 days every 24 hours (and on startup)
   cleanupOldNotifications(30).catch((err: any) => logger.error('[Server] Notification cleanup failed:', err));
-  setInterval(() => {
+  backgroundIntervals.push(setInterval(() => {
     cleanupOldNotifications(30).catch((err: any) => logger.error('[Server] Notification cleanup failed:', err));
-  }, 24 * 60 * 60 * 1000);
+  }, 24 * 60 * 60 * 1000));
 
   // Purge any Daily System Bug Report notifications mistakenly sent to non-admin users (MODERATOR, etc.)
   prisma.notification.deleteMany({
@@ -673,13 +814,21 @@ function startBackgroundJobs() {
 }
 
 if (require.main === module) {
-  app.listen(PORT, () => {
+  httpServer = app.listen(PORT, () => {
     logger.info(`Deck Salone API running on port ${PORT}`);
     logger.info(`Health check: http://localhost:${PORT}/health`);
     startBackgroundJobs();
   });
 }
 
+function startServer(port = PORT, onListen?: () => void) {
+  httpServer = app.listen(port, () => {
+    if (typeof onListen === 'function') onListen();
+  });
+  return httpServer;
+}
+
 app.startBackgroundJobs = startBackgroundJobs;
+app.startServer = startServer;
 module.exports = app;
 

@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import Capacitor
 
 @UIApplicationMain
@@ -7,8 +8,20 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Configure native iOS playback audio session category once at launch so
+        // WKWebView's media engine plays in background, on lock screen, and through
+        // the silent switch without the main process stealing AVAudioSession focus.
+        configurePlaybackAudioSession()
         return true
+    }
+
+    private func configurePlaybackAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, options: [])
+        } catch {
+            CAPLog.print("DeckAudioSession: Failed to configure AVAudioSession category: \(error.localizedDescription)")
+        }
     }
 
     func applicationWillResignActive(_ application: UIApplication) {

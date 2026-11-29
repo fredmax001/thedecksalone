@@ -1,42 +1,41 @@
-interface CacheEntry<T = any> {
-  value: T;
-  expiry: number;
-}
+import {
+  withCache as redisWithCache,
+  clearCache as redisClearCache,
+  clearCachePrefix,
+  getCacheStats,
+} from './redis';
 
-const store = new Map<string, CacheEntry>();
-
+/**
+ * Unified cache adapter.
+ * Accepts either milliseconds (>= 1000) or seconds (< 1000) and delegates to the
+ * multi-tier Redis + bounded in-memory LRU cache in `./redis`.
+ */
 export async function withCache<T>(
   key: string,
-  ttlMs: number,
+  ttlMsOrSeconds: number,
   factory: () => Promise<T>
 ): Promise<T> {
-  const now = Date.now();
-  const cached = store.get(key);
-  if (cached && cached.expiry > now) {
-    return cached.value as T;
-  }
-
-  const value = await factory();
-  store.set(key, { value, expiry: now + ttlMs });
-  return value;
+  const ttlSeconds = ttlMsOrSeconds >= 1000 ? Math.round(ttlMsOrSeconds / 1000) : Math.max(1, ttlMsOrSeconds);
+  return redisWithCache(key, ttlSeconds, factory);
 }
 
 export function clearCache(pattern?: string | RegExp): void {
   if (!pattern) {
-    store.clear();
+    void redisClearCache();
     return;
   }
-
-  const regex = typeof pattern === 'string' ? new RegExp(pattern) : pattern;
-  for (const key of store.keys()) {
-    if (regex.test(key)) {
-      store.delete(key);
-    }
+  if (pattern instanceof RegExp) {
+    const source = pattern.source.replace(/^\^/, '').replace(/\.\*$/, '');
+    void clearCachePrefix(source);
+    return;
   }
+  void redisClearCache(pattern);
 }
 
 export function cacheStats() {
+  const stats = getCacheStats();
   return {
-    keys: store.size,
+    keys: stats.memoryKeys,
+    ...stats,
   };
 }

@@ -14,7 +14,6 @@ import {
   Users,
   Radio,
   CheckCircle2,
-  Sparkles,
   ArrowRight,
   Layers,
   Monitor,
@@ -124,7 +123,6 @@ const ecosystemPillars = [
       'Bridging Sierra Leonean sound culture with the broader African music industry and global diaspora audiences across the UK, US, and beyond.',
   },
   {
-    icon: Sparkles,
     title: 'Creator Economy & Monetization',
     description:
       'Empowering DJs with sustainable revenue opportunities through bookings, sponsorships, brand partnerships, and future tipping models.',
@@ -178,7 +176,7 @@ export default function About() {
   const [viewMode, setViewMode] = useState<'desktop' | 'mobile'>('desktop');
 
   return (
-    <div className="min-h-screen bg-black text-text-primary selection:bg-gold selection:text-black">
+    <div className="min-h-dvh bg-black text-text-primary selection:bg-gold selection:text-black">
       {/* ─── HERO SECTION ─── */}
       <section className="relative pt-32 pb-20 sm:pb-28 overflow-hidden border-b border-white/5 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-gold/10 via-black to-black">
         <div className="container-main relative z-10">
@@ -230,13 +228,13 @@ export default function About() {
             <div className="lg:col-span-5 flex justify-center">
               <FadeIn direction="left" delay={0.2}>
                 <div className="relative group max-w-sm sm:max-w-md w-full">
-                  {/* Glowing backdrop */}
-                  <div className="absolute -inset-1 bg-gradient-to-r from-gold/40 to-yellow-600/30 rounded-3xl blur-xl opacity-60 group-hover:opacity-100 transition duration-1000"></div>
+                  {/* Subtle backdrop */}
+                  <div className="absolute -inset-0.5 bg-gold/20 rounded-2xl blur-md opacity-40 group-hover:opacity-75 transition duration-500"></div>
                   
                   <div className="relative rounded-2xl bg-black-surface border border-gold/30 p-8 sm:p-10 flex flex-col items-center text-center shadow-2xl">
                     <div className="w-full flex items-center justify-center p-4 rounded-xl bg-black/80 border border-white/5 mb-6">
                       <img
-                        src="/deck-salone-brand-logo-square.png"
+                        src="/deck.svg"
                         alt="Deck Salone Official Emblem"
                         className="w-44 sm:w-56 h-auto object-contain filter drop-shadow-[0_4px_20px_rgba(255,245,89,0.25)]"
                       />
@@ -247,7 +245,7 @@ export default function About() {
                     <p className="text-xs text-text-muted mt-1 uppercase tracking-wider">
                       An Initiative by Sound It Entertainment
                     </p>
-                    <div className="mt-4 pt-4 border-t border-white/10 w-full grid grid-cols-2 gap-2 text-center text-[11px] text-text-secondary">
+                    <div className="mt-4 pt-4 border-t border-white/10 w-full grid grid-cols-2 gap-2 text-center text-[0.6875rem] text-text-secondary">
                       <div className="p-2 rounded-lg bg-black-elevated/60 border border-white/5">
                         <span className="text-gold font-bold block text-sm">100%</span>
                         Sierra Leonean Born
@@ -361,9 +359,6 @@ export default function About() {
             <FadeIn>
               <div className="h-full bg-black-surface border border-white/10 hover:border-gold/30 transition-all rounded-2xl p-8 flex flex-col justify-between">
                 <div>
-                  <div className="w-12 h-12 rounded-xl bg-gold/10 border border-gold/30 flex items-center justify-center text-gold mb-6">
-                    <Sparkles className="w-6 h-6" />
-                  </div>
                   <h3 className="font-display text-xl sm:text-2xl font-bold uppercase text-text-primary mb-3">
                     Our Mission
                   </h3>
@@ -421,9 +416,11 @@ export default function About() {
                 <FadeIn key={pillar.title} delay={i * 0.05}>
                   <div className="h-full bg-black-surface border border-white/5 rounded-2xl p-6 hover:border-gold/30 hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between group">
                     <div>
-                      <div className="w-12 h-12 rounded-xl bg-black border border-white/10 group-hover:border-gold/40 flex items-center justify-center text-gold mb-5 transition-colors">
-                        <Icon className="w-6 h-6" />
-                      </div>
+                      {Icon && (
+                        <div className="w-12 h-12 rounded-xl bg-black border border-white/10 group-hover:border-gold/40 flex items-center justify-center text-gold mb-5 transition-colors">
+                          <Icon className="w-6 h-6" />
+                        </div>
+                      )}
                       <h3 className="font-display text-base font-bold uppercase text-text-primary mb-2.5 group-hover:text-gold transition-colors">
                         {pillar.title}
                       </h3>
@@ -497,11 +494,11 @@ export default function About() {
                           <span className="w-2.5 h-2.5 rounded-full bg-yellow-500/80"></span>
                           <span className="w-2.5 h-2.5 rounded-full bg-green-500/80"></span>
                         </div>
-                        <div className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-black-elevated/90 border border-white/5 text-[11px] text-text-muted font-mono max-w-[200px] sm:max-w-xs truncate">
+                        <div className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-black-elevated/90 border border-white/5 text-[0.6875rem] text-text-muted font-mono max-w-[200px] sm:max-w-xs truncate">
                           <span className="text-gold/80">https://</span>
                           <span className="text-text-secondary">{screen.path}</span>
                         </div>
-                        <span className="text-[10px] uppercase font-semibold tracking-wider text-gold px-2 py-0.5 rounded bg-gold/10 border border-gold/20">
+                        <span className="text-[0.625rem] uppercase font-semibold tracking-wider text-gold px-2 py-0.5 rounded bg-gold/10 border border-gold/20">
                           {screen.badge}
                         </span>
                       </div>
@@ -558,7 +555,7 @@ export default function About() {
                         <h4 className="text-sm font-bold uppercase text-text-primary group-hover:text-gold transition-colors">
                           {screen.title}
                         </h4>
-                        <span className="text-[10px] uppercase font-semibold text-gold px-2 py-0.5 rounded bg-gold/10 border border-gold/20">
+                        <span className="text-[0.625rem] uppercase font-semibold text-gold px-2 py-0.5 rounded bg-gold/10 border border-gold/20">
                           {screen.badge}
                         </span>
                       </div>
@@ -598,7 +595,7 @@ export default function About() {
                       <h3 className="font-display text-lg sm:text-xl font-bold uppercase text-text-primary">
                         {group.title}
                       </h3>
-                      <span className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-gold/10 text-gold border border-gold/20">
+                      <span className="text-[0.625rem] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-gold/10 text-gold border border-gold/20">
                         {group.badge}
                       </span>
                     </div>

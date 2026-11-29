@@ -20,8 +20,10 @@ if (cluster.isPrimary && process.env.NODE_ENV === 'production') {
 
   cluster.on('exit', (worker, code, signal) => {
     logger.warn(`Worker ${worker.process.pid} died with code: ${code}, and signal: ${signal}`);
-    logger.info('Starting a new worker...');
-    cluster.fork();
+    setTimeout(() => {
+      logger.info('Starting a new worker...');
+      cluster.fork();
+    }, 1000);
   });
 
   // Run background jobs on the primary process only so they are not duplicated
@@ -30,8 +32,9 @@ if (cluster.isPrimary && process.env.NODE_ENV === 'production') {
     app.startBackgroundJobs();
   }
 } else {
-  // Run the main server application
-  app.listen(PORT, () => {
+  // Run the main server application (registers httpServer handle for graceful shutdown)
+  const listenFn = typeof app.startServer === 'function' ? app.startServer.bind(app) : app.listen.bind(app);
+  listenFn(PORT, () => {
     const label = cluster.isWorker ? `Worker ${process.pid}` : 'Server';
     logger.info(`${label} running on port ${PORT}`);
 

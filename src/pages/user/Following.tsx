@@ -100,7 +100,7 @@ function DJCard({ dj, index }: { dj: FollowingDJ; index: number }) {
               {dj.genre && dj.genre.length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-2">
                   {dj.genre.slice(0, 3).map((g) => (
-                    <Badge key={g} className="bg-black-surface text-text-secondary border-dark-gray text-[10px]">
+                    <Badge key={g} className="bg-black-surface text-text-secondary border-dark-gray text-[0.625rem]">
                       {g}
                     </Badge>
                   ))}
@@ -217,7 +217,7 @@ function DJListRow({ dj, index }: { dj: FollowingDJ; index: number }) {
               {dj.genre && dj.genre.length > 0 && (
                 <div className="hidden sm:flex flex-wrap gap-1 mt-1.5 max-w-[220px]">
                   {dj.genre.slice(0, 2).map((g) => (
-                    <Badge key={g} className="bg-black-surface text-text-secondary border-dark-gray text-[10px]">
+                    <Badge key={g} className="bg-black-surface text-text-secondary border-dark-gray text-[0.625rem]">
                       {g}
                     </Badge>
                   ))}
@@ -237,7 +237,7 @@ function DJListRow({ dj, index }: { dj: FollowingDJ; index: number }) {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs text-text-primary truncate">{dj.latestMix.title}</p>
-                    <p className="text-[10px] text-text-muted">Mix</p>
+                    <p className="text-[0.625rem] text-text-muted">Mix</p>
                   </div>
                 </div>
               ) : dj.latestEvent ? (
@@ -250,7 +250,7 @@ function DJListRow({ dj, index }: { dj: FollowingDJ; index: number }) {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs text-text-primary truncate">{dj.latestEvent.title}</p>
-                    <p className="text-[10px] text-text-muted">Event</p>
+                    <p className="text-[0.625rem] text-text-muted">Event</p>
                   </div>
                 </div>
               ) : (

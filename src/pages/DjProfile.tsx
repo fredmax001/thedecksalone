@@ -32,6 +32,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { getDjShareUrl } from "@/lib/publicUrl";
 import { toast } from "sonner";
 import { cn, imageFallback } from "@/lib/utils";
 import { formatCompactNumber } from "@/lib/formatting";
@@ -363,14 +364,14 @@ function BookingModal({
     return (
       <AnimatePresence>
         <motion.div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[150] flex items-center justify-center p-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
         >
           <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
           <motion.div
-            className="relative w-full max-w-md bg-black-elevated border border-dark-gray rounded-2xl p-8 text-center"
+            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-black-elevated border border-dark-gray rounded-2xl p-8 text-center"
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
           >
@@ -398,7 +399,7 @@ function BookingModal({
   return (
     <AnimatePresence>
       <motion.div
-        className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+        className="fixed inset-0 z-[150] flex items-center justify-center p-4"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -414,7 +415,7 @@ function BookingModal({
 
         {/* Panel */}
         <motion.div
-          className="relative z-10 w-full max-w-2xl bg-[#111111] border border-[rgba(255,255,255,0.05)] rounded-2xl p-6 sm:p-8 max-h-[90vh] overflow-y-auto"
+          className="relative z-10 w-full max-w-2xl bg-[#111111] border border-[rgba(255,255,255,0.05)] rounded-2xl p-6 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[90dvh] overflow-y-auto overscroll-contain"
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 30 }}
@@ -899,12 +900,12 @@ function OverviewTab({ dj, onBookClick }: { dj: DJ; onBookClick?: () => void }) 
                 <div className="flex items-center gap-1.5 text-gold text-xs font-bold uppercase">
                   <Crown size={14} /> Direct Contacts Reserved for Pro
                 </div>
-                <p className="text-[11px] text-text-muted leading-relaxed">
+                <p className="text-[0.6875rem] text-text-muted leading-relaxed">
                   Direct WhatsApp & social media links are unlocked for Pro & Pro+ DJs. Use our official booking system to hire this DJ safely!
                 </p>
                 <button
                   onClick={() => onBookClick?.()}
-                  className="w-full mt-1 bg-gold-gradient text-black font-bold uppercase text-[10px] py-2 rounded-full btn-press"
+                  className="w-full mt-1 bg-gold-gradient text-black font-bold uppercase text-[0.625rem] py-2 rounded-full btn-press"
                 >
                   Book DJ via Deck Salone
                 </button>
@@ -964,7 +965,7 @@ function MixesTab({ dj }: { dj: DJ }) {
             {/* Artwork */}
             <div className="relative aspect-square overflow-hidden">
               <img
-                src={mix.coverImage || "/mix-placeholder.jpg"}
+                src={getMediaUrl(mix.coverImage) || "/mix-placeholder.jpg"}
                 alt={mix.title}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-400"
               />
@@ -1025,7 +1026,7 @@ function MixesTab({ dj }: { dj: DJ }) {
               {/* Mini waveform */}
               <div className="mt-3 h-10 flex items-end gap-[2px]">
                 {Array.from({ length: 30 }).map((_, wi) => {
-                  const height = 20 + Math.sin(wi * 0.8) * 15 + Math.random() * 15;
+                  const height = 25 + Math.sin(wi * 0.8) * 20 + ((wi * 7) % 15);
                   return (
                     <div
                       key={wi}
@@ -1056,7 +1057,7 @@ function PhotosTab({ dj }: { dj: DJ }) {
 
   const handleDownload = async (imageUrl: string, filename: string) => {
     try {
-      toast.info("Downloading photo... 📸");
+      toast.info("Downloading photo...");
       const fullUrl = imageUrl.startsWith("http") || imageUrl.startsWith("blob:") || imageUrl.startsWith("data:")
         ? imageUrl
         : getMediaUrl(imageUrl);
@@ -1143,7 +1144,7 @@ function PhotosTab({ dj }: { dj: DJ }) {
                 {photo.caption && (
                   <p className="text-xs text-white font-medium truncate mb-1">{photo.caption}</p>
                 )}
-                <span className="text-[10px] text-gold font-semibold uppercase tracking-wider flex items-center gap-1">
+                <span className="text-[0.625rem] text-gold font-semibold uppercase tracking-wider flex items-center gap-1">
                   <Maximize2 className="w-3 h-3" /> View & Download HD
                 </span>
               </div>
@@ -1155,7 +1156,7 @@ function PhotosTab({ dj }: { dj: DJ }) {
       {/* Fullscreen Photo Lightbox Modal */}
       <AnimatePresence>
         {selectedPhoto && selectedPhotoIndex !== null && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
             <motion.div
               className="absolute inset-0 bg-black/95 backdrop-blur-md"
               initial={{ opacity: 0 }}
@@ -1208,11 +1209,11 @@ function PhotosTab({ dj }: { dj: DJ }) {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
             >
-              <div className="relative max-h-[75vh] rounded-2xl overflow-hidden shadow-2xl border border-white/10 bg-black">
+              <div className="relative max-h-[75dvh] rounded-2xl overflow-hidden shadow-2xl border border-white/10 bg-black">
                 <img
                   src={selectedPhoto.url}
                   alt={selectedPhoto.caption || `${dj.stageName} photo`}
-                  className="max-h-[75vh] w-auto object-contain"
+                  className="max-h-[75dvh] w-auto object-contain"
                 />
               </div>
 
@@ -1296,7 +1297,7 @@ function StatsTab({ dj }: { dj: DJ }) {
                 >
                   {metric.value}
                 </p>
-                <p className="mt-1 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                <p className="mt-1 text-[0.625rem] font-medium uppercase tracking-wider text-text-muted">
                   {metric.label}
                 </p>
               </div>
@@ -1346,7 +1347,7 @@ function StatsTab({ dj }: { dj: DJ }) {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="mt-2 flex justify-between text-[10px] text-text-muted">
+              <div className="mt-2 flex justify-between text-[0.625rem] text-text-muted">
                 <span>{rankingChartData.length} weeks ago</span>
                 <span>This week</span>
               </div>
@@ -1772,7 +1773,7 @@ function SimilarDJsSection({ currentDj }: { currentDj: DJ }) {
                 {djItem.genres.slice(0, 3).map((genre) => (
                   <span
                     key={genre}
-                    className="px-2 py-0.5 rounded-full border border-[rgba(255,255,255,0.1)] text-[10px] text-text-muted"
+                    className="px-2 py-0.5 rounded-full border border-[rgba(255,255,255,0.1)] text-[0.625rem] text-text-muted"
                   >
                     {genre}
                   </span>
@@ -1781,15 +1782,15 @@ function SimilarDJsSection({ currentDj }: { currentDj: DJ }) {
               <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                 <div>
                   <p className="font-mono-data text-xs text-text-primary">{formatCompactNumber(djItem.totalFollowers)}</p>
-                  <p className="text-[9px] text-text-muted uppercase">Followers</p>
+                  <p className="text-[0.5625rem] text-text-muted uppercase">Followers</p>
                 </div>
                 <div>
                   <p className="font-mono-data text-xs text-text-primary">{djItem.totalMixes}</p>
-                  <p className="text-[9px] text-text-muted uppercase">Mixes</p>
+                  <p className="text-[0.5625rem] text-text-muted uppercase">Mixes</p>
                 </div>
                 <div>
                   <p className="font-mono-data text-xs text-gold">{djItem.averageRating.toFixed(1)}</p>
-                  <p className="text-[9px] text-text-muted uppercase">Rating</p>
+                  <p className="text-[0.5625rem] text-text-muted uppercase">Rating</p>
                 </div>
               </div>
             </div>
@@ -1806,30 +1807,25 @@ function DjFollowButton({ djId, djUserId }: { djId: string; djUserId?: string })
   const { follow, unfollow } = useFollowDj(djId);
 
   const [localError, setLocalError] = useState<string | null>(null);
-  // Local override to persist follow state across buggy backend invalidations
-  const [localFollowing, setLocalFollowing] = useState<boolean | null>(null);
-
-  const isFollowing = localFollowing ?? followStatus?.following ?? false;
+  const isFollowing = followStatus?.following ?? false;
 
   // Don't show follow button if user is not logged in or is the DJ themselves
   if (!user || (djUserId && user.id === djUserId)) return null;
 
   const handleClick = () => {
+    if (follow.isPending || unfollow.isPending) return;
     setLocalError(null);
     const nextState = !isFollowing;
-    setLocalFollowing(nextState);
 
     if (nextState) {
       follow.mutate(undefined, {
         onError: (err) => {
-          setLocalFollowing(false);
           setLocalError(err instanceof Error ? err.message : 'Failed to follow');
         },
       });
     } else {
       unfollow.mutate(undefined, {
         onError: (err) => {
-          setLocalFollowing(true);
           setLocalError(err instanceof Error ? err.message : 'Failed to unfollow');
         },
       });
@@ -1865,7 +1861,7 @@ function DjFollowButton({ djId, djUserId }: { djId: string; djUserId?: string })
         )}
       </button>
       {localError && (
-        <span className="text-[10px] text-red-400 text-center">{localError}</span>
+        <span className="text-[0.625rem] text-red-400 text-center">{localError}</span>
       )}
     </div>
   );
@@ -1874,7 +1870,8 @@ function DjFollowButton({ djId, djUserId }: { djId: string; djUserId?: string })
 function SetsTab({ djId }: { djId: string }) {
   const [sets, setSets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const { play, setQueue } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
 
   useEffect(() => {
     api.get(`/sets/dj/${djId}`)
@@ -1917,8 +1914,8 @@ function SetsTab({ djId }: { djId: string }) {
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-3 justify-between">
-                <span className="text-[10px] uppercase font-bold text-gold px-2 py-0.5 rounded bg-black/60 border border-gold/30">{set.genre || 'Playlist'}</span>
-                <span className="text-[10px] text-white px-2 py-0.5 rounded bg-black/60">{set.mixCount || 0} Mixes</span>
+                <span className="text-[0.625rem] uppercase font-bold text-gold px-2 py-0.5 rounded bg-black/60 border border-gold/30">{set.genre || 'Playlist'}</span>
+                <span className="text-[0.625rem] text-white px-2 py-0.5 rounded bg-black/60">{set.mixCount || 0} Mixes</span>
               </div>
             </div>
             <h4 className="font-display font-bold text-base text-text-primary uppercase truncate">{set.title}</h4>
@@ -1960,7 +1957,7 @@ export default function DjProfile() {
   const { identifier } = useParams<{ identifier: string }>();
   const navigate = useNavigate();
 
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState("mixes");
   const { user } = useAuthStore();
   const [isBookingOpen, setIsBookingOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
@@ -1991,15 +1988,13 @@ export default function DjProfile() {
 
   const tabs = useMemo(
     () => [
-      { key: "overview", label: "Overview" },
-      { key: "highlights", label: "Highlights", count: dj?.highlights?.length },
-      { key: "reups", label: "Re-ups", count: dj?.reups?.length },
-      { key: "mixes", label: "Mixes", count: dj?.totalMixes },
-      { key: "sets", label: "Sets & Playlists" },
-      { key: "photos", label: "Photos", count: dj?.photos?.length },
-      { key: "stats", label: "Stats" },
-      { key: "reviews", label: "Reviews", count: dj?.reviews?.length },
+      { key: "mixes", label: "Sets", count: dj?.totalMixes },
+      { key: "sets", label: "Playlists" },
+      { key: "overview", label: "About" },
       { key: "events", label: "Events" },
+      { key: "photos", label: "Photos", count: dj?.photos?.length },
+      { key: "reviews", label: "Reviews", count: dj?.reviews?.length },
+      { key: "stats", label: "Stats" },
     ],
     [dj]
   );
@@ -2043,38 +2038,43 @@ export default function DjProfile() {
 
       {/* Cover Banner */}
       <motion.div
-        className="relative w-full h-[200px] sm:h-[280px] overflow-hidden rounded-b-3xl"
+        className="relative w-full h-[210px] sm:h-[280px] overflow-hidden bg-[#111111]"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.5 }}
       >
         <img
-          src={dj.coverBanner || "/cover-placeholder.jpg"}
+          src={getMediaUrl(dj.coverBanner) || "/images/battle-arena.jpg"}
           alt={`${dj.stageName} cover`}
-          onError={imageFallback}
-          className="w-full h-full object-cover"
+          onError={(e) => {
+            const target = e.currentTarget as HTMLImageElement;
+            if (!target.src.endsWith("/images/battle-arena.jpg")) {
+              target.src = "/images/battle-arena.jpg";
+            }
+          }}
+          className="w-full h-full object-cover object-center"
         />
-        <div className="absolute inset-0 bg-hero-overlay" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-black/10" />
         {dj.subscriptionTier === 'legend' && (
           <div className="absolute inset-0 bg-gradient-to-t from-black via-yellow-400/10 to-transparent pointer-events-none mix-blend-screen" />
         )}
       </motion.div>
 
       {/* Content Layer */}
-      <div className="container-main -mt-[60px] relative z-10">
-        <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-6">
+      <div className="container-main -mt-[52px] sm:-mt-[60px] relative z-10">
+        <div className="flex flex-col sm:flex-row items-start gap-3.5 sm:gap-6">
           {/* Avatar */}
           <motion.div
-            className="relative shrink-0 self-center sm:self-auto"
+            className="relative shrink-0 self-start"
             variants={scaleIn}
             initial="hidden"
             animate="visible"
           >
             <div className={cn(
-              "w-[100px] h-[100px] sm:w-[140px] sm:h-[140px] rounded-full border-[3px] overflow-hidden bg-[#111111] relative z-10",
+              "w-[92px] h-[92px] sm:w-[140px] sm:h-[140px] rounded-full border-[3px] overflow-hidden bg-[#111111] relative z-10 shadow-2xl",
               dj.subscriptionTier === 'legend' 
-                ? "border-yellow-400 shadow-[0_0_30px_rgba(250,204,21,0.3)]"
-                : "border-gold"
+                ? "border-[#FFF559] shadow-[0_0_30px_rgba(255,245,89,0.3)]"
+                : "border-[#FFF559]"
             )}>
               {dj.subscriptionTier === 'legend' && (
                 <div className="absolute inset-0 rounded-full border border-yellow-400/50 animate-ping opacity-20" style={{ animationDuration: '3s' }} />
@@ -2089,184 +2089,201 @@ export default function DjProfile() {
             {dj.verified && (
               <VerifiedBadge 
                 dj={dj} 
-                size={32} 
-                className="absolute bottom-0 right-0 z-20 rounded-full border-2 border-black bg-black" 
+                size={28} 
+                className="absolute bottom-0 right-0 z-20 rounded-full border-2 border-black bg-black sm: hidden" 
               />
             )}
           </motion.div>
 
           {/* Profile Info */}
           <motion.div
-            className="flex-1 text-center sm:text-left"
+            className="flex-1 text-left w-full"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.5 }}
+            transition={{ duration: 0.5, delay: 0.2 }}
           >
-            {/* Name */}
-            <div className="flex flex-col sm:flex-row items-center gap-3">
-              <h1 className="font-display text-2xl sm:text-4xl font-semibold uppercase tracking-tight text-text-primary">
+            {/* Name + Verified Badge */}
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white">
                 {dj.stageName}
               </h1>
+              {dj.verified && (
+                <VerifiedBadge dj={dj} size={22} className="shrink-0" />
+              )}
               {dj.subscriptionTier === 'legend' && (
-                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-gradient-to-r from-yellow-400/20 to-amber-500/20 text-yellow-400 text-xs font-black uppercase tracking-widest border border-yellow-400/50 shadow-[0_0_15px_rgba(250,204,21,0.2)]">
-                  <Crown className="w-4 h-4" />
+                <span className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-yellow-400/20 to-amber-500/20 text-[#FFF559] text-[0.625rem] font-black uppercase tracking-widest border border-[#FFF559]/50">
+                  <Crown className="w-3.5 h-3.5" />
                   Pro+
                 </span>
               )}
               {dj.subscriptionTier === 'pro' && (
-                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-gold/20 text-gold text-xs font-bold uppercase tracking-widest border border-gold/30">
-                  <Zap className="w-4 h-4" />
+                <span className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold/20 text-gold text-[0.625rem] font-bold uppercase tracking-widest border border-gold/30">
+                  <Zap className="w-3.5 h-3.5" />
                   Pro
                 </span>
               )}
             </div>
 
-            {/* Real name */}
-            {dj.fullName && (
-              <p className="mt-1 text-sm text-text-secondary">{dj.fullName}</p>
+            {/* Location Row */}
+            <div className="mt-1 flex items-center gap-1.5 text-xs sm:text-sm text-[#999999]">
+              <MapPin size={13} className="text-[#999999] shrink-0" />
+              <span>{formatDjLocation(dj.city, dj.community)}{dj.country ? `, ${dj.country}` : ''}</span>
+              {dj.startYear ? (
+                <>
+                  <span>•</span>
+                  <span>Active Since '{dj.startYear.toString().slice(-2)}</span>
+                </>
+              ) : null}
+            </div>
+
+            {/* Genres Row (Dot separated on mobile matching mockup) */}
+            {dj.genres.length > 0 && (
+              <p className="mt-1.5 text-xs sm:text-sm font-medium text-[#CCCCCC]">
+                {dj.genres.slice(0, 4).join(' • ')}
+              </p>
             )}
 
             {/* Badges Row */}
-            <div className="mt-2 flex flex-wrap items-center justify-center sm:justify-start gap-2">
-              {dj.badges
-                .filter((b) => b !== 'Verified DJ')
-                .map((badge, i) => (
-                  <motion.span
-                    key={badge}
-                    className={cn(
-                      "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wighter border border-gold/30 text-gold bg-[rgba(244,224,89,0.1)]"
-                    )}
-                    initial={{ opacity: 0, scale: 0 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{
-                      type: "spring",
-                      stiffness: 500,
-                      damping: 30,
-                      delay: 0.7 + i * 0.1,
-                    }}
-                  >
-                    {badge}
-                  </motion.span>
-                ))}
-            </div>
-
-            {/* Meta Row */}
-            <div className="mt-2 flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1 text-sm text-text-muted">
-              <div className="flex flex-wrap gap-1.5">
-                {dj.genres.slice(0, 3).map((genre) => (
-                  <span
-                    key={genre}
-                    className="px-2 py-0.5 rounded-full border border-gold/40 text-[10px] text-gold"
-                  >
-                    {genre}
-                  </span>
-                ))}
+            {dj.badges.filter((b) => b !== 'Verified DJ').length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center justify-start gap-2">
+                {dj.badges
+                  .filter((b) => b !== 'Verified DJ')
+                  .map((badge, i) => (
+                    <motion.span
+                      key={badge}
+                      className="px-2.5 py-0.5 rounded-full text-[0.625rem] font-bold uppercase tracking-wider border border-gold/30 text-gold bg-[rgba(244,224,89,0.1)]"
+                      initial={{ opacity: 0, scale: 0 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{
+                        type: "spring",
+                        stiffness: 500,
+                        damping: 30,
+                        delay: 0.4 + i * 0.08,
+                      }}
+                    >
+                      {badge}
+                    </motion.span>
+                  ))}
               </div>
-              <span className="hidden sm:inline text-text-muted">·</span>
-              <span className="flex items-center gap-1">
-                <MapPin size={13} />
-                {formatDjLocation(dj.city, dj.community)}
-              </span>
-              <span className="hidden sm:inline text-text-muted">·</span>
-              <span>Active Since {dj.startYear ? `'${dj.startYear.toString().slice(-2)}'` : ''}</span>
-            </div>
-          </motion.div>
-
-          {/* Action Buttons */}
-          <motion.div
-            className="flex flex-col gap-2 w-full sm:w-auto mt-2 sm:mt-0"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.6 }}
-          >
-            <DjFollowButton djId={dj.id} djUserId={dj.userId} />
-
-            {/* Direct Fan-to-DJ Support Button */}
-            {user?.id && dj.userId && user.id === dj.userId ? null : (
-              <button
-                onClick={() => setIsSupportOpen(true)}
-                className="flex-1 sm:flex-auto px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-400 via-[#f4e059] to-yellow-300 text-black text-xs font-black uppercase hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#f4e059]/20 btn-press"
-              >
-                <Heart size={15} />
-                <span>Support DJ</span>
-              </button>
             )}
-
-            <button
-              onClick={() => setIsBookingOpen(true)}
-              className="flex-1 sm:flex-auto px-6 py-2.5 rounded-full bg-gold-gradient text-black text-sm font-semibold uppercase hover:scale-[1.02] transition-transform flex items-center justify-center gap-2 btn-press"
-            >
-              <Calendar size={16} />
-              Book Now
-            </button>
-            <div className="flex gap-2">
-              {dj.whatsappNumber ? (
-                <a
-                  href={`https://wa.me/${dj.whatsappNumber.replace(/\D/g, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 sm:flex-auto px-4 py-2.5 rounded-full border border-[rgba(255,255,255,0.2)] text-sm font-medium text-text-primary hover:bg-[rgba(255,255,255,0.05)] transition-colors flex items-center justify-center gap-2 btn-press-subtle"
-                >
-                  <Phone size={16} />
-                  <span className="hidden sm:inline">WhatsApp</span>
-                </a>
-              ) : user?.id && dj.userId && user.id === dj.userId ? null : (
-                <button
-                  onClick={handleMessageClick}
-                  className="flex-1 sm:flex-auto px-4 py-2.5 rounded-full border border-[rgba(255,255,255,0.2)] text-sm font-medium text-text-primary hover:bg-[rgba(255,255,255,0.05)] transition-colors flex items-center justify-center gap-2 btn-press-subtle"
-                >
-                  <MessageCircle size={16} />
-                  <span className="hidden sm:inline">Message</span>
-                </button>
-              )}
-              <ShareButton
-                url={`${typeof window !== 'undefined' ? window.location.origin : ''}/dj/${dj.username || dj.id}`}
-                title={`Check out ${dj.stageName} on The Deck Salone`}
-                description={dj.bio?.slice(0, 160) || ''}
-                size="md"
-                preview={{
-                  type: "dj",
-                  avatar: dj.avatar ? getMediaUrl(dj.avatar) : undefined,
-                  stageName: dj.stageName,
-                  city: formatDjLocation(dj.city, dj.community),
-                  genres: dj.genres,
-                  followers: dj.totalFollowers,
-                  rankingPosition: dj.rankingPosition,
-                }}
-              />
-            </div>
           </motion.div>
         </div>
 
-        {/* ═══ Quick Stats Bar ═══ */}
+        {/* ═══ Quick Stats Bar (Sets | Followers | Plays) ═══ */}
         <motion.div
-          className="mt-6 grid grid-cols-3 sm:grid-cols-5 gap-3 sm:gap-4 bg-[#111111] rounded-xl px-4 sm:px-6 py-4 border border-[rgba(255,255,255,0.05)]"
-          initial={{ opacity: 0, y: 20 }}
+          className="mt-4 grid grid-cols-3 sm:grid-cols-4 gap-2 sm:gap-4 bg-[#111111] rounded-2xl px-3 sm:px-6 py-3.5 border border-white/[0.08]"
+          initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.9 }}
+          transition={{ duration: 0.4, delay: 0.3 }}
         >
           {[
-            { label: "NATIONAL RANK", value: `#${dj.rankingPosition}`, color: "gold" },
-            { label: "RANKING SCORE", value: dj.rankingScore, color: "gold" },
-            { label: "FOLLOWERS", value: formatCompactNumber(dj.totalFollowers), color: "text-primary" },
-            { label: "MIXES", value: dj.totalMixes, color: "text-primary" },
-            { label: "RATING", value: dj.averageRating.toFixed(1), color: "gold", showStar: true },
+            { label: "Sets", value: dj.totalMixes, color: "text-primary" },
+            { label: "Followers", value: formatCompactNumber(dj.totalFollowers), color: "text-primary" },
+            { label: "Plays", value: formatCompactNumber(dj.totalStreams), color: "text-primary" },
+            { label: "Rank", value: `#${dj.rankingPosition}`, color: "gold", hideOnMobile: true },
           ].map((stat) => (
-            <div key={stat.label} className="text-center">
+            <div key={stat.label} className={cn("text-center", (stat as any).hideOnMobile && "hidden sm:block")}>
               <p
                 className={cn(
-                  "font-mono-data text-base sm:text-xl font-semibold",
-                  stat.color === "gold" ? "text-gold" : "text-text-primary"
+                  "text-lg sm:text-2xl font-black",
+                  stat.color === "gold" ? "text-gold" : "text-white"
                 )}
               >
-                {stat.showStar && <Star size={14} className="inline fill-gold text-gold mr-1 -mt-1" />}
                 {stat.value}
               </p>
-              <p className="mt-0.5 text-[9px] sm:text-[10px] font-medium uppercase tracking-wider text-text-muted">
+              <p className="mt-0.5 text-[0.6875rem] sm:text-xs font-medium text-[#999999]">
                 {stat.label}
               </p>
             </div>
           ))}
+        </motion.div>
+
+        {/* ═══ Action Buttons Row (Book DJ + Follow / Owner Controls) ═══ */}
+        <motion.div
+          className="mt-4 flex flex-wrap items-center gap-2.5"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.4 }}
+        >
+          {user?.id && dj.userId && user.id === dj.userId ? (
+            <>
+              <button
+                onClick={() => navigate('/dashboard/profile')}
+                className="flex-1 h-11 px-5 rounded-full bg-[#FFF559] text-black text-sm font-bold hover:brightness-105 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+              >
+                <span>Edit DJ Profile</span>
+              </button>
+              <button
+                onClick={() => navigate('/dashboard/mixes')}
+                className="flex-1 h-11 px-5 rounded-full bg-[#1B1B1B] border border-white/15 text-white text-sm font-semibold hover:bg-white/10 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+              >
+                <Music size={15} className="text-[#FFF559]" />
+                <span>Manage Sets</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => setIsBookingOpen(true)}
+                className="flex-1 h-11 px-6 rounded-full bg-[#FFF559] text-black text-sm font-bold hover:brightness-105 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FFF559]/15"
+              >
+                <Calendar size={15} />
+                <span>Book DJ</span>
+              </button>
+
+              <div className="flex-1 [&>*]:w-full [&>button]:h-11 [&>button]:rounded-full">
+                <DjFollowButton djId={dj.id} djUserId={dj.userId} />
+              </div>
+
+              <button
+                onClick={() => setIsSupportOpen(true)}
+                className="h-11 px-4 rounded-full bg-[#1B1B1B] border border-[#FFF559]/30 text-[#FFF559] text-xs font-bold hover:bg-[#FFF559]/10 active:scale-95 transition-all flex items-center justify-center gap-1.5"
+                title="Support DJ"
+              >
+                <Heart size={15} />
+                <span className="hidden sm:inline">Support</span>
+              </button>
+            </>
+          )}
+
+          <div className="flex items-center gap-2">
+            {dj.whatsappNumber ? (
+              <a
+                href={`https://wa.me/${dj.whatsappNumber.replace(/\D/g, '')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-11 w-11 sm:w-auto sm:px-4 rounded-full bg-[#1B1B1B] border border-white/15 text-sm font-medium text-white hover:bg-white/10 transition-colors flex items-center justify-center gap-2"
+                aria-label="WhatsApp"
+              >
+                <Phone size={16} />
+                <span className="hidden sm:inline">WhatsApp</span>
+              </a>
+            ) : user?.id && dj.userId && user.id === dj.userId ? null : (
+              <button
+                onClick={handleMessageClick}
+                className="h-11 w-11 sm:w-auto sm:px-4 rounded-full bg-[#1B1B1B] border border-white/15 text-sm font-medium text-white hover:bg-white/10 transition-colors flex items-center justify-center gap-2"
+                aria-label="Message"
+              >
+                <MessageCircle size={16} />
+                <span className="hidden sm:inline">Message</span>
+              </button>
+            )}
+            <ShareButton
+              url={getDjShareUrl(dj.username || dj.id)}
+              title={`Check out ${dj.stageName} on The Deck Salone`}
+              description={dj.bio?.slice(0, 160) || ''}
+              size="md"
+              preview={{
+                type: "dj",
+                avatar: dj.avatar ? getMediaUrl(dj.avatar) : undefined,
+                stageName: dj.stageName,
+                city: formatDjLocation(dj.city, dj.community),
+                genres: dj.genres,
+                followers: dj.totalFollowers,
+                rankingPosition: dj.rankingPosition,
+              }}
+            />
+          </div>
         </motion.div>
       </div>
 
@@ -2293,7 +2310,7 @@ export default function DjProfile() {
                 <span className="flex items-center gap-2">
                   {tab.label}
                   {typeof tab.count === "number" && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#181818] text-[10px] text-text-secondary">
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#181818] text-[0.625rem] text-text-secondary">
                       {tab.count}
                     </span>
                   )}

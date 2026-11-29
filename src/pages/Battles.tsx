@@ -290,7 +290,7 @@ export default function Battles() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: 0.1 }}
           >
-            <span className="text-[11px] font-bold uppercase tracking-[0.15em] text-gold">
+            <span className="text-[0.6875rem] font-bold uppercase tracking-[0.15em] text-gold">
               Weekly Competition
             </span>
           </motion.div>
@@ -337,7 +337,7 @@ export default function Battles() {
                 <span className="animate-pulse-ring absolute inline-flex h-full w-full rounded-full bg-red opacity-75" />
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red" />
               </span>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-text-primary">
+              <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-text-primary">
                 {weekLabel}
               </span>
             </motion.div>
@@ -348,7 +348,7 @@ export default function Battles() {
               animate={{ opacity: 1 }}
               transition={{ delay: 0.6 }}
             >
-              <span className="text-[10px] text-text-muted uppercase tracking-wider">
+              <span className="text-[0.625rem] text-text-muted uppercase tracking-wider">
                 Ends in:
               </span>
               <CountdownTimer targetDate={targetDate} className="justify-center text-xs" />
@@ -415,7 +415,7 @@ export default function Battles() {
                     whileHover={{ y: -2 }}
                   >
                     <div className="flex flex-col items-center text-center">
-                      <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider bg-gold text-black rounded-full">
+                      <span className="px-3 py-1 text-[0.625rem] font-semibold uppercase tracking-wider bg-gold text-black rounded-full">
                         Challenger
                       </span>
                       <div className="w-24 h-24 rounded-full bg-gold/10 border-[3px] border-gold flex items-center justify-center mt-4 overflow-hidden">
@@ -485,7 +485,7 @@ export default function Battles() {
                   <div className="w-12 h-12 rounded-full bg-black-elevated border border-white/10 flex items-center justify-center">
                     <span className="font-mono text-lg font-bold text-gold">VS</span>
                   </div>
-                  <p className="mt-1 font-mono text-[10px] text-text-muted uppercase">{totalVotes} votes</p>
+                  <p className="mt-1 font-mono text-[0.625rem] text-text-muted uppercase">{totalVotes} votes</p>
                 </FadeIn>
 
                 {/* Center VS */}
@@ -522,7 +522,7 @@ export default function Battles() {
                     whileHover={{ y: -2 }}
                   >
                     <div className="flex flex-col items-center text-center">
-                      <span className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider bg-purple text-white rounded-full">
+                      <span className="px-3 py-1 text-[0.625rem] font-semibold uppercase tracking-wider bg-purple text-white rounded-full">
                         Defender
                       </span>
                       <div className="w-24 h-24 rounded-full bg-purple/10 border-[3px] border-purple flex items-center justify-center mt-4 overflow-hidden">
@@ -599,7 +599,7 @@ export default function Battles() {
                       transition={{ duration: 1, delay: 0.8 }}
                     >
                       {leftPercent > 15 && (
-                        <span className="text-[10px] font-bold text-black">{leftPercent}%</span>
+                        <span className="text-[0.625rem] font-bold text-black">{leftPercent}%</span>
                       )}
                     </motion.div>
                     <motion.div
@@ -609,7 +609,7 @@ export default function Battles() {
                       transition={{ duration: 1, delay: 0.8 }}
                     >
                       {rightPercent > 15 && (
-                        <span className="text-[10px] font-bold text-white">{rightPercent}%</span>
+                        <span className="text-[0.625rem] font-bold text-white">{rightPercent}%</span>
                       )}
                     </motion.div>
                   </div>
@@ -912,7 +912,7 @@ export default function Battles() {
                                 {e1.dj.stageName}
                               </p>
                               {e1.finalScore >= e2.finalScore && (
-                                <span className="text-[10px] font-semibold text-green uppercase tracking-wider">
+                                <span className="text-[0.625rem] font-semibold text-green uppercase tracking-wider">
                                   Won
                                 </span>
                               )}
@@ -936,7 +936,7 @@ export default function Battles() {
                                 {e2.dj.stageName}
                               </p>
                               {e2.finalScore > e1.finalScore && (
-                                <span className="text-[10px] font-semibold text-green uppercase tracking-wider">
+                                <span className="text-[0.625rem] font-semibold text-green uppercase tracking-wider">
                                   Won
                                 </span>
                               )}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Megaphone, ChevronDown, ChevronUp, ExternalLink, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getMediaUrl } from '@/lib/api';
 import type { CarouselApi } from '@/components/ui/carousel';
@@ -37,7 +37,7 @@ export default function AdStrip({ paidAds }: AdStripProps) {
   if (!paidAds || paidAds.length === 0) {
     return (
       <section className="space-y-1">
-        <SectionHeader title="Sponsored" subtitle="Partner campaigns" icon={<Megaphone className="w-4 h-4" />} />
+        <SectionHeader title="Sponsored" subtitle="Partner campaigns" />
         <div className="rounded-2xl border border-dark-gray bg-black-surface p-8 text-center text-text-secondary text-sm">
           No sponsored campaigns right now.
         </div>
@@ -53,7 +53,7 @@ export default function AdStrip({ paidAds }: AdStripProps) {
 
   return (
     <section className="space-y-3">
-      <SectionHeader title="Sponsored" subtitle="Partner campaigns & events" icon={<Megaphone className="w-4 h-4 text-gold" />} />
+      <SectionHeader title="Sponsored" subtitle="Partner campaigns & events" />
 
       <Carousel
         setApi={setApi}
@@ -92,7 +92,7 @@ export default function AdStrip({ paidAds }: AdStripProps) {
 
                     <div className="absolute inset-0 p-4 flex flex-col justify-between z-10">
                       {/* Badge */}
-                      <span className="self-start text-[9px] sm:text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-gold text-black shadow-md">
+                      <span className="self-start text-[0.5625rem] sm:text-[0.625rem] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-gold text-black shadow-md">
                         {ad.badge || 'Sponsored'}
                       </span>
 
@@ -138,7 +138,7 @@ export default function AdStrip({ paidAds }: AdStripProps) {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="space-y-1">
-                            <span className="text-[10px] font-mono text-gold uppercase tracking-wider">
+                            <span className="text-[0.625rem] font-mono text-gold uppercase tracking-wider">
                               Campaign Details
                             </span>
                             <h4 className="font-display font-bold text-sm sm:text-base text-white uppercase leading-snug">
@@ -173,7 +173,7 @@ export default function AdStrip({ paidAds }: AdStripProps) {
                             <button
                               type="button"
                               onClick={(e) => toggleExpand(String(ad.id), e)}
-                              className="text-[11px] font-semibold text-text-muted hover:text-white"
+                              className="text-[0.6875rem] font-semibold text-text-muted hover:text-white"
                             >
                               Hide details ▴
                             </button>

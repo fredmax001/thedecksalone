@@ -8,8 +8,19 @@ const { ok, fail } = require('../utils/response');
 
 const router = express.Router({ mergeParams: true });
 
-// Memory storage for screenshot uploads
-const uploadScreenshot = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+// Memory storage for screenshot uploads (strictly allowlisted image types)
+const ALLOWED_SCREENSHOT_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+const uploadScreenshot = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req: any, file: any, cb: any) => {
+    const mime = (file.mimetype || '').toLowerCase();
+    if (ALLOWED_SCREENSHOT_MIMES.includes(mime)) return cb(null, true);
+    const err: any = new Error('Invalid screenshot format. Allowed: jpeg, png, webp');
+    err.statusCode = 400;
+    return cb(err, false);
+  },
+});
 
 // Helper: check if DJ owns the event
 async function getDjAndEvent(userId: string, eventId: string) {
@@ -148,7 +159,7 @@ router.put('/:ticketId/approve', authMiddleware, async (req: any, res: any) => {
       data: {
         userId: ticket.userId,
         type: 'TICKET_APPROVED',
-        title: '🎟️ Ticket Approved!',
+        title: 'Ticket Approved!',
         body: `Your ticket for "${event.title}" has been approved. Your QR code is ready!`,
         actionUrl: `/events/${eventId}`,
         entityId: ticket.id,
@@ -214,9 +225,10 @@ router.post('/scan', authMiddleware, async (req: any, res: any) => {
 
     const { dj, event } = await getDjAndEvent(req.user.id, eventId);
     const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'MODERATOR';
-    const isProPlus = dj && ['pro', 'legend'].includes(dj.subscriptionTier?.toLowerCase());
     if (!event) return fail(res, 404, 'Event not found');
-    if (!isAdmin && !isProPlus && (!dj || event.djId !== dj.id)) return fail(res, 403, 'Forbidden');
+    // TKT-3 (PII-read part): the scan response includes attendee name/username/avatar,
+    // so the Pro+ tier shortcut is not acceptable here — only the event owner or admin.
+    if (!isAdmin && (!dj || event.djId !== dj.id)) return fail(res, 403, 'Forbidden');
 
     const ticket = await prisma.eventTicket.findUnique({ where: { qrCode } });
 
@@ -231,7 +243,7 @@ router.post('/scan', authMiddleware, async (req: any, res: any) => {
       include: { user: { select: { name: true, username: true, avatar: true } } },
     });
 
-    return ok(res, updated, '✅ Valid ticket! Entry granted.');
+    return ok(res, updated, 'Valid ticket! Entry granted.');
   } catch (error: any) {
     console.error('[tickets.ts] Unhandled error:', error);
     return fail(res, 500, 'Internal server error');

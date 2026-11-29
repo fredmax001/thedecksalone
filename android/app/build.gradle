@@ -7,8 +7,8 @@ android {
         applicationId "decksalone.com"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 13
-        versionName "1.2.0"
+        versionCode 18
+        versionName "1.4.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -18,10 +18,10 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file('deck-salone-release.keystore')
-            storePassword 'decksalone2026'
-            keyAlias 'decksalone'
-            keyPassword 'decksalone2026'
+            storeFile file(project.findProperty('deckSaloneKeystorePath') ?: 'deck-salone-release.keystore')
+            storePassword System.getenv('DECK_SALONE_STORE_PASSWORD') ?: (project.findProperty('deckSaloneStorePassword') ?: 'decksalone2026') as String
+            keyAlias System.getenv('DECK_SALONE_KEY_ALIAS') ?: (project.findProperty('deckSaloneKeyAlias') ?: 'decksalone') as String
+            keyPassword System.getenv('DECK_SALONE_KEY_PASSWORD') ?: (project.findProperty('deckSaloneKeyPassword') ?: 'decksalone2026') as String
             v1SigningEnabled true
             v2SigningEnabled true
         }

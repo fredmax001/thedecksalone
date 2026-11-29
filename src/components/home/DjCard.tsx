@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Play } from 'lucide-react';
 import { getMediaUrl } from '@/lib/api';
 import { usePlayerStore } from '@/stores/playerStore';
+import { stripEmojis } from '@/lib/utils';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { OptimizedImage } from '@/components/ui/optimized-image';
 import type { HomeDJ } from './types';
@@ -21,11 +22,12 @@ export default function DjCard({ dj, variant = 'portrait', index = 0 }: DjCardPr
     e.stopPropagation();
     const mix = dj.mixes?.[0];
     if (!mix?.audioUrl) return;
+    const cleanStageName = stripEmojis(dj.stageName) || 'DJ';
     play(
       {
         id: mix.id,
         title: mix.title,
-        dj: dj.stageName,
+        dj: cleanStageName,
         audioUrl: mix.audioUrl,
         cover: mix.coverImage || dj.avatar || '/mix-placeholder.jpg',
         genre: mix.genre || 'Afrobeats',
@@ -49,8 +51,8 @@ export default function DjCard({ dj, variant = 'portrait', index = 0 }: DjCardPr
           <div className="relative p-[2px] rounded-full border-2 border-gold group-hover:scale-105 transition-transform shadow-[0_0_14px_rgba(244,224,89,0.25)]">
             <div className="w-[64px] h-[64px] sm:w-[84px] sm:h-[84px] rounded-full overflow-hidden bg-black">
               <OptimizedImage
-                src={dj.avatar ? getMediaUrl(dj.avatar) : '/default-avatar.jpg'}
-                alt={dj.stageName}
+                src={dj.avatar ? getMediaUrl(dj.avatar, 200) : '/default-avatar.jpg'}
+                alt={stripEmojis(dj.stageName) || 'DJ'}
                 width={128}
                 height={128}
                 objectFit="cover"
@@ -67,8 +69,8 @@ export default function DjCard({ dj, variant = 'portrait', index = 0 }: DjCardPr
               </span>
             )}
           </div>
-          <span className="text-[10px] sm:text-xs font-bold text-white group-hover:text-gold transition-colors truncate w-full text-center leading-tight">
-            {dj.stageName}
+          <span className="text-[0.625rem] sm:text-xs font-bold text-white group-hover:text-gold transition-colors truncate w-full text-center leading-tight">
+            {stripEmojis(dj.stageName) || 'DJ'}
           </span>
         </Link>
       </motion.div>
@@ -85,8 +87,8 @@ export default function DjCard({ dj, variant = 'portrait', index = 0 }: DjCardPr
       <Link to={profileLink} className="group block">
         <div className="relative aspect-[3/4] rounded-xl sm:rounded-2xl overflow-hidden bg-black-surface border border-dark-gray group-hover:border-gold/50 transition-all duration-300 shadow-card">
           <OptimizedImage
-            src={dj.avatar ? getMediaUrl(dj.avatar) : '/default-avatar.jpg'}
-            alt={dj.stageName}
+            src={dj.avatar ? getMediaUrl(dj.avatar, 400) : '/default-avatar.jpg'}
+            alt={stripEmojis(dj.stageName) || 'DJ'}
             width={400}
             height={533}
             objectFit="cover"
@@ -104,9 +106,9 @@ export default function DjCard({ dj, variant = 'portrait', index = 0 }: DjCardPr
           <div className="absolute bottom-0 inset-x-0 p-3 sm:p-4 flex items-end justify-between gap-2">
             <div className="min-w-0">
               <h3 className="font-display font-black text-xs sm:text-sm text-white uppercase tracking-tight truncate group-hover:text-gold transition-colors">
-                {dj.stageName}
+                {stripEmojis(dj.stageName) || 'DJ'}
               </h3>
-              <p className="text-[10px] sm:text-xs text-text-secondary truncate mt-0.5">
+              <p className="text-[0.625rem] sm:text-xs text-text-secondary truncate mt-0.5">
                 {dj.genres?.[0] || dj.city || 'Afrobeats'}
               </p>
             </div>
@@ -115,7 +117,7 @@ export default function DjCard({ dj, variant = 'portrait', index = 0 }: DjCardPr
                 type="button"
                 onClick={handlePlay}
                 className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gold text-black flex items-center justify-center shadow-lg hover:scale-110 active:scale-95 transition-transform shrink-0"
-                aria-label={`Play ${dj.stageName}`}
+                aria-label={`Play ${stripEmojis(dj.stageName) || 'DJ'}`}
               >
                 <Play className="w-3.5 h-3.5 fill-black ml-0.5" />
               </button>

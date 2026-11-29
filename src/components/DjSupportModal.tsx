@@ -7,7 +7,6 @@ import {
   UploadCloud,
   Loader2,
   PhoneCall,
-  Sparkles,
 } from 'lucide-react';
 import api from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
@@ -40,7 +39,7 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
 
   const handlePayPalTip = async (orderId: string) => {
     await api.post('/payments/paypal/capture-support', { orderId });
-    toast.success(`🙏 Thank you for supporting ${dj.stageName}!`, {
+    toast.success(`Thank you for supporting ${dj.stageName}!`, {
       description: 'Your tip was sent instantly via PayPal.',
     });
     if (onSuccess) onSuccess();
@@ -86,7 +85,7 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
       });
 
       if (res.data.success) {
-        toast.success(`🙏 Thank you for supporting ${dj.stageName}!`, {
+        toast.success(`Thank you for supporting ${dj.stageName}!`, {
           description: 'Your support request has been sent to the DJ.',
         });
         if (onSuccess) onSuccess();
@@ -106,12 +105,12 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+      <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="relative w-full max-w-lg rounded-3xl bg-[#111] border border-white/10 shadow-2xl overflow-hidden p-6 text-text-primary max-h-[90vh] overflow-y-auto"
+          className="relative w-full max-w-lg rounded-3xl bg-[#111] border border-white/10 shadow-2xl p-6 text-text-primary max-h-[90dvh] overflow-y-auto overscroll-contain"
         >
           {/* Ambient Glow */}
           <div className="absolute -top-24 -right-24 w-56 h-56 bg-[#f4e059]/15 rounded-full blur-3xl pointer-events-none" />
@@ -137,7 +136,7 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
               </div>
             </div>
             <div>
-              <span className="text-[10px] uppercase font-black tracking-widest text-[#f4e059] bg-[#f4e059]/10 px-2 py-0.5 rounded border border-[#f4e059]/30">
+              <span className="text-[0.625rem] uppercase font-black tracking-widest text-[#f4e059] bg-[#f4e059]/10 px-2 py-0.5 rounded border border-[#f4e059]/30">
                 SUPPORT
               </span>
               <h3 className="font-display text-xl font-bold uppercase tracking-tight text-white mt-1">
@@ -148,7 +147,7 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
 
           {/* Amount Input */}
           <div className="mb-5 p-4 rounded-2xl bg-[#f4e059]/10 border border-[#f4e059]/30">
-            <label className="text-[10px] uppercase font-bold text-text-muted block mb-2">
+            <label className="text-[0.625rem] uppercase font-bold text-text-muted block mb-2">
               Enter any amount (SLE)
             </label>
             <div className="flex items-center gap-2">
@@ -171,8 +170,7 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
               <CheckCircle2 className="w-4 h-4 text-[#f4e059] shrink-0" />
               <span>100% of your support goes directly to <strong>{dj.stageName}</strong></span>
             </div>
-            <div className="flex items-center gap-2 text-xs text-text-secondary">
-              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="text-xs text-text-secondary pl-6">
               <span>Leave an optional message of encouragement</span>
             </div>
           </div>
@@ -196,7 +194,7 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
               }}
               onCapture={handlePayPalTip}
             />
-            <p className="text-[10px] text-text-muted mt-2 text-center uppercase tracking-wider">
+            <p className="text-[0.625rem] text-text-muted mt-2 text-center uppercase tracking-wider">
               Instant · no screenshot needed · or use Orange Money below
             </p>
           </div>
@@ -207,7 +205,7 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
               <PhoneCall className="w-3.5 h-3.5 text-[#f4e059]" />
               <span>Payment Details (Orange Money / Afrimoney):</span>
             </div>
-            <p className="text-[11px] text-text-muted leading-relaxed">
+            <p className="text-[0.6875rem] text-text-muted leading-relaxed">
               Send <strong>SLE {amount || 'any amount'}</strong> via Orange Money or Afrimoney to <strong>+232 72 011156</strong> or the DJ's official number, then attach your screenshot or enter transaction ID below:
             </p>
 
@@ -232,7 +230,7 @@ export function DjSupportModal({ isOpen, onClose, dj, onSuccess }: DjSupportModa
                 {selectedFile ? (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />
-                    <span className="truncate max-w-[240px] text-green-400 font-medium">{selectedFile.name}</span>
+                    <span className="truncate max-w-full text-green-400 font-medium">{selectedFile.name}</span>
                   </>
                 ) : (
                   <>

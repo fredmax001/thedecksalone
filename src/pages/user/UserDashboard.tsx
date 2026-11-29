@@ -18,13 +18,13 @@ import {
   Music2,
   Headphones,
   Flame,
-  Sparkles,
   MapPin,
   Clock,
   Calendar,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import api, { getMediaUrl } from '@/lib/api';
+import { OnboardingChecklistCard } from '@/components/onboarding/OnboardingChecklistCard';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -192,15 +192,15 @@ export default function UserDashboard() {
                 Welcome back, {displayName}!
               </h1>
               {isLegend ? (
-                <span className="text-[10px] uppercase font-black px-2 py-0.5 rounded bg-gradient-to-r from-amber-400 to-[#f4e059] text-black shadow">
+                <span className="text-[0.625rem] uppercase font-black px-2 py-0.5 rounded bg-gradient-to-r from-amber-400 to-[#f4e059] text-black shadow">
                   PRO+ VIP
                 </span>
               ) : isPro ? (
-                <span className="text-[10px] uppercase font-black px-2 py-0.5 rounded bg-[#f4e059]/20 text-[#f4e059] border border-[#f4e059]/30">
+                <span className="text-[0.625rem] uppercase font-black px-2 py-0.5 rounded bg-[#f4e059]/20 text-[#f4e059] border border-[#f4e059]/30">
                   PRO USER
                 </span>
               ) : (
-                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-white/10 text-text-muted">
+                <span className="text-[0.625rem] uppercase font-semibold px-2 py-0.5 rounded bg-white/10 text-text-muted">
                   FREE FAN
                 </span>
               )}
@@ -300,13 +300,13 @@ export default function UserDashboard() {
         </motion.div>
       )}
 
-      {/* Profile Completion */}
+      {/* Role-Based Onboarding Checklist & Profile Completion */}
+      <OnboardingChecklistCard />
       <ProfileCompletionCard />
 
       {/* Discover Section */}
       <section className="space-y-8">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-5 h-5 text-gold" />
+        <div className="flex items-center">
           <h2 className="font-display font-black text-lg uppercase tracking-tight text-white">Discover</h2>
         </div>
 
@@ -505,7 +505,7 @@ export default function UserDashboard() {
                       <p className="text-sm font-semibold text-text-primary group-hover:text-gold transition-colors">
                         {link.label}
                       </p>
-                      <p className="text-[11px] text-text-muted truncate">{link.desc}</p>
+                      <p className="text-[0.6875rem] text-text-muted truncate">{link.desc}</p>
                     </div>
                     <ArrowRight className="w-4 h-4 text-text-muted group-hover:text-[#f4e059] transition-colors" />
                   </Link>
@@ -588,7 +588,7 @@ function StatCard({
           ) : (
             <p className="font-mono text-2xl sm:text-3xl font-bold text-text-primary">{value}</p>
           )}
-          <p className="text-[10px] uppercase tracking-wider text-text-muted font-semibold mt-1">{label}</p>
+          <p className="text-[0.625rem] uppercase tracking-wider text-text-muted font-semibold mt-1">{label}</p>
         </CardContent>
         <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#f4e059]/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
       </Card>
@@ -626,7 +626,7 @@ function ActivityRow({ item }: { item: ActivityItem }) {
           {typeLabels[item.type]} {item.subtitle ? `• ${item.subtitle}` : ''}
         </p>
       </div>
-      <span className="text-[10px] text-text-muted shrink-0">
+      <span className="text-[0.625rem] text-text-muted shrink-0">
         {item.createdAt ? formatDistanceToNow(new Date(item.createdAt), { addSuffix: true }) : ''}
       </span>
     </div>
@@ -653,11 +653,11 @@ function EventCard({ event }: { event: any }) {
             {event.title}
           </h3>
           <div className="mt-2 space-y-1">
-            <div className="flex items-center gap-1.5 text-[11px] text-text-secondary">
+            <div className="flex items-center gap-1.5 text-[0.6875rem] text-text-secondary">
               <MapPin className="w-3 h-3 text-gold" />
               <span className="truncate">{event.city || event.venue || 'Sierra Leone'}</span>
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-text-secondary">
+            <div className="flex items-center gap-1.5 text-[0.6875rem] text-text-secondary">
               <Clock className="w-3 h-3 text-gold" />
               <span>
                 {event.date

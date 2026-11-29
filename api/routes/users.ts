@@ -1,17 +1,29 @@
 const express = require('express');
 const { z } = require('zod');
 const { prisma, DJ_PUBLIC_SELECT } = require('../utils/prisma');
-const { authMiddleware } = require('../middleware/auth');
-const { searchLimiter } = require('../utils/rateLimiter');
+const { authMiddleware, invalidateUserAuthCache } = require('../middleware/auth');
+const { searchLimiter, purchaseLimiter, uploadLimiter } = require('../utils/rateLimiter');
 const bcrypt = require('bcryptjs');
-const { uploadAvatar, uploadDocument } = require('../utils/upload');
-const { processAvatar } = require('../utils/imageProcessor');
-const { uploadBuffer, deleteFile } = require('../utils/storage');
+const { uploadAvatar, uploadCover, uploadDocument } = require('../utils/upload');
+const { processAvatar, processCover } = require('../utils/imageProcessor');
+const { uploadBuffer, deleteFile, isSafeUploadUrl } = require('../utils/storage');
 const { sendAccountDeletionEmail } = require('../utils/email');
+const {
+  verifyUnsubscribeToken,
+  maskEmail,
+  applyUnsubscribePreferences,
+  applyResubscribePreferences,
+  ALL_EMAIL_PREF_KEYS,
+} = require('../utils/emailUnsubscribe');
 const { isValidUsername } = require('../utils/username');
 const { parsePagination } = require('../utils/pagination');
+const { toPublicAudioUrl } = require('../utils/mixAudio');
 const { ok, fail } = require('../utils/response');
 const { asyncHandler } = require('../middleware/asyncHandler');
+const { signToken } = require('../utils/jwt');
+const { getSubscriptionConfig, getExpectedPlanAmount } = require('../utils/subscriptionConfig');
+const { getSubscriptionState, addMonths } = require('../utils/subscription');
+const { activateSubscriptionFeatures, resetSubscriptionFeatures } = require('../middleware/permissions');
 
 function extFromMime(mimetype, fallbackName = '') {
   const fromMime = {
@@ -67,7 +79,7 @@ router.get('/liked-mixes', authMiddleware, asyncHandler(async (req, res) => {
     },
   });
 
-  const mixes = likes.map((l) => l.mix).filter(Boolean);
+  const mixes = likes.map((l) => toPublicAudioUrl(l.mix)).filter(Boolean);
   return ok(res, mixes);
 }));
 
@@ -205,8 +217,9 @@ router.get('/following-feed', authMiddleware, asyncHandler(async (req, res) => {
   }
 
   const sinceDate = since ? new Date(since) : new Date(Date.now() - 30 * 86400000); // default 30 days
+  const poolTake = Math.min(200, pageNum * limitNum);
 
-  // Fetch new mixes and events from followed DJs
+  // Fetch new mixes and published events from followed DJs
   const [newMixes, newEvents] = await Promise.all([
     prisma.mix.findMany({
       where: {
@@ -215,7 +228,7 @@ router.get('/following-feed', authMiddleware, asyncHandler(async (req, res) => {
         createdAt: { gte: sinceDate },
       },
       orderBy: { createdAt: 'desc' },
-      take: limitNum,
+      take: poolTake,
       include: {
         dj: { select: DJ_PUBLIC_SELECT },
       },
@@ -223,10 +236,11 @@ router.get('/following-feed', authMiddleware, asyncHandler(async (req, res) => {
     prisma.event.findMany({
       where: {
         djId: { in: followedDjIds },
+        publishStatus: 'published',
         createdAt: { gte: sinceDate },
       },
       orderBy: { createdAt: 'desc' },
-      take: limitNum,
+      take: poolTake,
       include: {
         dj: { select: DJ_PUBLIC_SELECT },
       },
@@ -239,7 +253,8 @@ router.get('/following-feed', authMiddleware, asyncHandler(async (req, res) => {
       id: `mix_${m.id}`,
       type: 'mix',
       createdAt: m.createdAt,
-      data: m,
+      // UPL-1: route local audio through the authorized endpoint
+      data: toPublicAudioUrl(m),
     })),
     ...newEvents.map((e) => ({
       id: `event_${e.id}`,
@@ -299,10 +314,10 @@ router.get('/notifications', authMiddleware, asyncHandler(async (req, res) => {
     take: 30,
     include: {
       sender: {
+        // SOC-5: never expose the sender's email in the notification feed
         select: {
           id: true,
           username: true,
-          email: true,
           djProfile: { select: { stageName: true, avatar: true } },
         },
       },
@@ -387,7 +402,7 @@ router.get('/notifications', authMiddleware, asyncHandler(async (req, res) => {
     type: 'new_message',
     createdAt: m.createdAt,
     read: false,
-    title: `New message from ${m.sender.djProfile?.stageName || m.sender.username || m.sender.email}`,
+    title: `New message from ${m.sender.djProfile?.stageName || m.sender.username}`,
     body: m.content.slice(0, 120),
     data: { messageId: m.id, senderId: m.sender.id },
   }));
@@ -421,12 +436,28 @@ const updateProfileSchema = z.object({
   location: z.string().max(100).optional().nullable().or(z.literal('')),
   gender: z.string().max(50).optional().nullable().or(z.literal('')),
   dateOfBirth: z.string().optional().nullable().or(z.literal('')),
-  avatar: z.string().optional().nullable().or(z.literal('')),
+  website: z.string().max(255).optional().nullable().or(z.literal('')),
+  coverImage: z.string().optional().nullable().or(z.literal('')).refine(
+    (v) => v === undefined || v === null || v === '' || (typeof isSafeUploadUrl === 'function' ? isSafeUploadUrl(v) : true),
+    { message: 'Invalid cover image URL' }
+  ),
+  // UPL-3: avatar must be an http(s) URL or a contained /uploads/... path.
+  avatar: z.string().optional().nullable().or(z.literal('')).refine(
+    (v) => v === undefined || v === null || v === '' || isSafeUploadUrl(v),
+    { message: 'Invalid avatar URL' }
+  ),
   favoriteGenres: z.array(z.string()).optional().nullable(),
   social: z.object({
-    instagram: z.string().optional().nullable().or(z.literal('')),
-    twitter: z.string().optional().nullable().or(z.literal('')),
-    facebook: z.string().optional().nullable().or(z.literal('')),
+    instagram: z.string().max(500).optional().nullable().or(z.literal('')),
+    twitter: z.string().max(500).optional().nullable().or(z.literal('')),
+    facebook: z.string().max(500).optional().nullable().or(z.literal('')),
+    tiktok: z.string().max(500).optional().nullable().or(z.literal('')),
+    youtube: z.string().max(500).optional().nullable().or(z.literal('')),
+    website: z.string().max(500).optional().nullable().or(z.literal('')),
+    coverImage: z.string().optional().nullable().or(z.literal('')).refine(
+      (v) => v === undefined || v === null || v === '' || (typeof isSafeUploadUrl === 'function' ? isSafeUploadUrl(v) : true),
+      { message: 'Invalid cover image URL' }
+    ),
   }).optional().nullable(),
 });
 
@@ -454,10 +485,13 @@ router.get('/profile', authMiddleware, asyncHandler(async (req, res) => {
     return fail(res, 404, 'User not found');
   }
 
+  const socialObj = (user.socialLinks && typeof user.socialLinks === 'object') ? (user.socialLinks as any) : {};
   return ok(res, {
-      ...user,
-      social: user.socialLinks || {},
-    });
+    ...user,
+    coverImage: socialObj.coverImage || null,
+    website: socialObj.website || null,
+    social: socialObj,
+  });
 }));
 
 // PUT /api/users/profile - Update current user's profile
@@ -505,7 +539,18 @@ router.put('/profile', authMiddleware, asyncHandler(async (req, res) => {
   if (bio !== undefined) updateData.bio = bio || null;
   if (location !== undefined) updateData.location = location || null;
   if (favoriteGenres !== undefined) updateData.favoriteGenres = favoriteGenres;
-  if (social !== undefined) updateData.socialLinks = social;
+  const currentUser = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    select: { socialLinks: true },
+  });
+  const currentSocial = (currentUser?.socialLinks && typeof currentUser.socialLinks === 'object') ? (currentUser.socialLinks as any) : {};
+  const mergedSocial = {
+    ...currentSocial,
+    ...(social || {}),
+  };
+  if (parsed.data.coverImage !== undefined) mergedSocial.coverImage = parsed.data.coverImage;
+  if (parsed.data.website !== undefined) mergedSocial.website = parsed.data.website;
+  updateData.socialLinks = mergedSocial;
 
   const user = await prisma.user.update({
     where: { id: req.user.id },
@@ -537,7 +582,7 @@ router.put('/profile', authMiddleware, asyncHandler(async (req, res) => {
 }));
 
 // PUT /api/users/avatar - Upload user avatar
-router.put('/avatar', authMiddleware, uploadAvatar.single('avatar'), asyncHandler(async (req, res) => {
+router.put('/avatar', authMiddleware, uploadLimiter, uploadAvatar.single('avatar'), asyncHandler(async (req, res) => {
   if (!req.file) {
     return fail(res, 400, 'No image file provided');
   }
@@ -581,12 +626,55 @@ router.put('/avatar', authMiddleware, uploadAvatar.single('avatar'), asyncHandle
   return ok(res, { avatar: avatarUrl });
 }));
 
+// PUT /api/users/cover - Upload user profile cover banner
+router.put('/cover', authMiddleware, uploadLimiter, uploadCover.single('cover'), asyncHandler(async (req, res) => {
+  if (!req.file) {
+    return fail(res, 400, 'No image file provided');
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    select: { id: true, socialLinks: true },
+  });
+
+  if (!user) {
+    return fail(res, 404, 'User not found');
+  }
+
+  const { buffer, contentType, ext } = await processCover(req.file.buffer);
+  const coverUrl = await uploadBuffer(buffer, 'covers', { ext, contentType });
+
+  const existingSocial = (user.socialLinks && typeof user.socialLinks === 'object') ? (user.socialLinks as any) : {};
+  const updatedSocial = { ...existingSocial, coverImage: coverUrl };
+
+  await prisma.user.update({
+    where: { id: req.user.id },
+    data: { socialLinks: updatedSocial },
+  });
+
+  // Also sync to DjProfile if user is a DJ
+  await prisma.djProfile.updateMany({
+    where: { userId: req.user.id },
+    data: { coverBanner: coverUrl },
+  }).catch(() => {});
+
+  return ok(res, { coverImage: coverUrl, coverBanner: coverUrl });
+}));
+
 // PUT /api/users/password - Change current user's password
 router.put('/password', authMiddleware, asyncHandler(async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
+  const { currentPassword, newPassword } = req.body || {};
 
-  if (!currentPassword || !newPassword || newPassword.length < 6) {
-    return fail(res, 400, 'Current password and new password (min 6 chars) are required');
+  if (
+    !currentPassword ||
+    typeof newPassword !== 'string' ||
+    newPassword.length < 8 ||
+    newPassword.length > 100 ||
+    !/[A-Z]/.test(newPassword) ||
+    !/[a-z]/.test(newPassword) ||
+    !/[0-9]/.test(newPassword)
+  ) {
+    return fail(res, 400, 'Password must be at least 8 characters and include uppercase, lowercase, and a number');
   }
 
   const user = await prisma.user.findUnique({
@@ -603,13 +691,24 @@ router.put('/password', authMiddleware, asyncHandler(async (req, res) => {
     return fail(res, 401, 'Current password is incorrect');
   }
 
-  const hashedPassword = await bcrypt.hash(newPassword, 10);
-  await prisma.user.update({
+  const hashedPassword = await bcrypt.hash(newPassword, 12);
+  const updated = await prisma.user.update({
     where: { id: req.user.id },
-    data: { password: hashedPassword },
+    data: { password: hashedPassword, tokenVersion: { increment: 1 } },
+    select: { id: true, email: true, role: true, tokenVersion: true },
   });
 
-  return ok(res, { message: 'Password updated successfully' });
+  // Revoke all existing sessions immediately (bypass the 30s auth cache) — AUTH-1
+  await invalidateUserAuthCache(req.user.id); // AUTH-1
+
+  const token = signToken({
+    id: updated.id,
+    email: updated.email,
+    role: updated.role,
+    tokenVersion: updated.tokenVersion ?? 0,
+  });
+
+  return ok(res, { token, message: 'Password updated successfully' });
 }));
 
 // GET /api/users/following - DJs the user follows (with latest mix / event)
@@ -735,22 +834,18 @@ router.delete('/account', authMiddleware, async (req, res) => {
       return fail(res, 404, 'User not found');
     }
 
-    // Manual mobile-money payments are for Sierra Leone only — other countries use PayPal
-    const payerCountry = user.djProfile?.country || (user.location?.split(',')?.pop()?.trim() ?? null) || 'Sierra Leone';
-    if (payerCountry !== 'Sierra Leone') {
-      return fail(res, 403, 'Manual payments are only available in Sierra Leone. Please use PayPal checkout.');
-    }
-
     if (user.deletedAt) {
       return ok(res, { scheduled: true, deletionDate: user.deletedAt });
     }
 
     const deletionDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     const anonymizedEmail = `deleted.${user.id}@decksalone.anon`;
-    const anonymizedUsername = `deleted_${user.id.slice(-8)}`;
+    const anonymizedUsername = `deleted_${user.id.slice(-16)}`;
 
     await prisma.$transaction(async (tx) => {
-      // Soft-delete: mark user as deleted, anonymize identifiers, clear profile data
+      // Soft-delete: mark user as deleted (SUSPENDED is the valid non-ACTIVE UserStatus enum value;
+      // deletedAt distinguishes self-deleted accounts for the 30-day purge scheduler),
+      // anonymize identifiers, revoke all tokens, and clear profile/auth data.
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -762,30 +857,55 @@ router.delete('/account', authMiddleware, async (req, res) => {
           avatar: null,
           bio: null,
           phone: null,
+          phoneVerified: false,
+          phoneOtp: null,
+          phoneOtpExpiry: null,
           googleId: null,
           password: null,
-          status: 'DELETED',
+          passwordResetToken: null,
+          passwordResetExpiry: null,
+          status: 'SUSPENDED',
+          tokenVersion: { increment: 1 },
           subscriptionTier: 'free',
           subscriptionActivatedAt: null,
+          subscriptionExpiresAt: null,
           socialLinks: {},
-          notificationPreferences: {},
+          notificationPreferences: { emailUnsubscribedAll: true, emailMarketing: false },
           privacyPreferences: {},
         },
       });
 
-      // Hide DJ profile if present
+      // Remove push tokens so deleted accounts never receive push notifications
+      if (tx.pushToken?.deleteMany) {
+        await tx.pushToken.deleteMany({ where: { userId } });
+      }
+
+      // Hide DJ profile and public mixes if present
       if (user.djProfile) {
         await tx.djProfile.update({
           where: { id: user.djProfile.id },
           data: {
             isPublic: false,
             stageName: 'Deleted DJ',
+            fullName: 'Deleted DJ',
             bio: null,
             avatar: null,
+            coverBanner: null,
+            whatsappNumber: null,
+            website: null,
           },
         });
+
+        if (tx.mix?.updateMany) {
+          await tx.mix.updateMany({
+            where: { djId: user.djProfile.id },
+            data: { isPublic: false },
+          });
+        }
       }
     });
+
+    await invalidateUserAuthCache(userId);
 
     // Send deletion confirmation email to the original email address
     sendAccountDeletionEmail({
@@ -796,7 +916,7 @@ router.delete('/account', authMiddleware, async (req, res) => {
       console.error('[Account Deletion] Failed to send email:', err);
     });
 
-    return ok(res, { scheduled: true, deletionDate }, 'Your account has been scheduled for deletion in 30 days. You can log in before then to reactivate.');
+    return ok(res, { scheduled: true, deletionDate }, 'Your account has been deleted and scheduled for permanent removal in 30 days.');
   } catch (error) {
     console.error('Delete account error:', error);
     return fail(res, 500, 'Internal server error');
@@ -806,6 +926,7 @@ router.delete('/account', authMiddleware, async (req, res) => {
 /* ─────────────────── Settings Endpoints ─────────────────── */
 
 const notificationPrefsSchema = z.object({
+  emailUnsubscribedAll: z.boolean().optional(),
   emailBookings: z.boolean().optional(),
   emailMessages: z.boolean().optional(),
   emailMarketing: z.boolean().optional(),
@@ -865,6 +986,7 @@ router.get('/settings', authMiddleware, asyncHandler(async (req, res) => {
 
   // Merge stored preferences with defaults
   const defaultNotifications = {
+    emailUnsubscribedAll: false,
     emailBookings: true,
     emailMessages: true,
     emailMarketing: false,
@@ -943,7 +1065,16 @@ router.put('/settings', authMiddleware, asyncHandler(async (req, res) => {
   // Merge notification preferences
   if (notifications !== undefined) {
     const existing = (currentUser.notificationPreferences as Record<string, boolean>) || {};
-    updateData.notificationPreferences = { ...existing, ...notifications };
+    const merged: Record<string, boolean> = { ...existing, ...notifications };
+    // If user re-enables any email notification toggle without explicitly setting emailUnsubscribedAll=true,
+    // lift the global email unsubscribe flag so those opted-in emails are actually delivered.
+    if (
+      notifications.emailUnsubscribedAll === undefined &&
+      ALL_EMAIL_PREF_KEYS.some((key: string) => (notifications as any)[key] === true)
+    ) {
+      merged.emailUnsubscribedAll = false;
+    }
+    updateData.notificationPreferences = merged;
   }
 
   // Merge privacy preferences (excluding profilePublic which is handled via DjProfile)
@@ -970,6 +1101,101 @@ router.put('/settings', authMiddleware, asyncHandler(async (req, res) => {
   }
 
   return ok(res, { message: 'Settings updated' });
+}));
+
+/* ─────────────────── Email Unsubscribe Endpoints (Public, Token-Signed) ─────────────────── */
+
+async function findUserByUnsubscribePayload(payload: { email: string; userId?: string }) {
+  if (payload.userId) {
+    const byId = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { id: true, email: true, notificationPreferences: true },
+    });
+    if (byId) return byId;
+  }
+  return prisma.user.findFirst({
+    where: { email: { equals: payload.email, mode: 'insensitive' } },
+    select: { id: true, email: true, notificationPreferences: true },
+  });
+}
+
+// GET /api/users/unsubscribe?token=... - Inspect unsubscribe status (safe GET, does not mutate)
+router.get('/unsubscribe', asyncHandler(async (req, res) => {
+  const token = String(req.query?.token || '').trim();
+  const payload = verifyUnsubscribeToken(token);
+  if (!payload) {
+    return fail(res, 400, 'Invalid or expired unsubscribe link');
+  }
+
+  const user = await findUserByUnsubscribePayload(payload);
+  const prefs: Record<string, any> = (user?.notificationPreferences as any) || {};
+
+  return ok(res, {
+    emailMasked: maskEmail(payload.email),
+    category: payload.category,
+    unsubscribedAll: prefs.emailUnsubscribedAll === true,
+    marketingUnsubscribed: prefs.emailUnsubscribedAll === true || prefs.emailMarketing === false,
+  });
+}));
+
+// POST /api/users/unsubscribe - One-click RFC 8058 & web unsubscribe via signed token
+router.post('/unsubscribe', asyncHandler(async (req, res) => {
+  const token = String(req.body?.token || req.query?.token || '').trim();
+  const payload = verifyUnsubscribeToken(token);
+  if (!payload) {
+    return fail(res, 400, 'Invalid or expired unsubscribe link');
+  }
+
+  const rawScope = String(req.body?.scope || req.query?.scope || '').trim().toLowerCase();
+  const scope: 'all' | 'marketing' = rawScope === 'marketing' ? 'marketing' : 'all';
+
+  const user = await findUserByUnsubscribePayload(payload);
+  if (user) {
+    const nextPrefs = applyUnsubscribePreferences(user.notificationPreferences as any, scope);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { notificationPreferences: nextPrefs },
+    });
+  }
+
+  return ok(
+    res,
+    {
+      unsubscribed: true,
+      scope,
+      emailMasked: maskEmail(payload.email),
+    },
+    scope === 'marketing'
+      ? 'You have been unsubscribed from Deck Salone marketing and promotional emails.'
+      : 'You have been unsubscribed from non-essential Deck Salone emails.'
+  );
+}));
+
+// POST /api/users/resubscribe - Undo unsubscribe using the same signed email token
+router.post('/resubscribe', asyncHandler(async (req, res) => {
+  const token = String(req.body?.token || req.query?.token || '').trim();
+  const payload = verifyUnsubscribeToken(token);
+  if (!payload) {
+    return fail(res, 400, 'Invalid or expired unsubscribe link');
+  }
+
+  const user = await findUserByUnsubscribePayload(payload);
+  if (user) {
+    const nextPrefs = applyResubscribePreferences(user.notificationPreferences as any);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { notificationPreferences: nextPrefs },
+    });
+  }
+
+  return ok(
+    res,
+    {
+      unsubscribed: false,
+      emailMasked: maskEmail(payload.email),
+    },
+    'You have been re-subscribed to Deck Salone emails.'
+  );
 }));
 
 // GET /api/users/public/:username - Public user profile lookup (no auth required)
@@ -1023,8 +1249,6 @@ router.get('/public/:username', async (req, res) => {
 
 // Valid platform subscription plan identifiers sent by the frontend
 const VALID_PLANS = ['pro', 'pro_annual', 'legend', 'legend_annual'];
-const EXPECTED_MONTHLY_PRICE = { pro: 100, legend: 150 };
-const EXPECTED_ANNUAL_PRICE = { pro: 1000, legend: 1500 };
 
 // GET /api/users/subscription/status - Current user's platform subscription status
 router.get('/subscription/status', authMiddleware, async (req, res) => {
@@ -1073,7 +1297,7 @@ router.get('/subscription/status', authMiddleware, async (req, res) => {
 });
 
 // POST /api/users/subscription/request - Upgrade listener/user/DJ to Pro or Pro+
-router.post('/subscription/request', authMiddleware, uploadDocument.single('proof'), async (req, res) => {
+router.post('/subscription/request', authMiddleware, purchaseLimiter, uploadDocument.single('proof'), async (req, res) => {
   try {
     const userId = req.user.id;
     const { plan, amount, currency = 'SLE', paymentReference } = req.body;
@@ -1082,9 +1306,10 @@ router.post('/subscription/request', authMiddleware, uploadDocument.single('proo
       return fail(res, 400, `Plan is required and must be one of: ${VALID_PLANS.join(', ')}`);
     }
 
-    const isAnnual = plan.includes('annual');
-    const basePlan = plan.includes('legend') ? 'legend' : 'pro';
-    const expectedAmount = isAnnual ? EXPECTED_ANNUAL_PRICE[basePlan] : EXPECTED_MONTHLY_PRICE[basePlan];
+    // PAY-4: expected amount comes from the single subscription config
+    // (previously hardcoded 100/150 monthly, 1000/1500 annual here).
+    const subscriptionConfig = await getSubscriptionConfig();
+    const expectedAmount = getExpectedPlanAmount(subscriptionConfig, plan);
 
     const parsedAmount = parseFloat(amount);
     if (Number.isNaN(parsedAmount) || parsedAmount <= 0) {
@@ -1097,14 +1322,6 @@ router.post('/subscription/request', authMiddleware, uploadDocument.single('proo
 
     if (!paymentReference && !req.file) {
       return fail(res, 400, 'Please provide a payment screenshot or transaction reference');
-    }
-
-    let proofUrl = req.body.paymentProofUrl || '';
-    if (req.file) {
-      proofUrl = await uploadBuffer(req.file.buffer, 'subscription-proofs', {
-        ext: extFromMime(req.file.mimetype, req.file.originalname),
-        contentType: req.file.mimetype,
-      });
     }
 
     const user = await prisma.user.findUnique({
@@ -1121,15 +1338,26 @@ router.post('/subscription/request', authMiddleware, uploadDocument.single('proo
       return fail(res, 403, 'Subscriptions are only available for DJ accounts. Fans can stream and download for free.');
     }
 
-    const djId = user.djProfile?.id || null;
-
-    // Prevent duplicate pending requests for the same user
+    // PAY-8: check for a duplicate pending request BEFORE uploading the proof
+    // file so a 409 does not orphan the uploaded storage object.
     const existingPending = await prisma.proSubscriptionRequest.findFirst({
       where: { userId: user.id, status: 'pending' },
     });
     if (existingPending) {
       return fail(res, 409, 'You already have a pending subscription request. Please wait for admin approval.', { data: existingPending });
     }
+
+    let proofUrl = req.body.paymentProofUrl || '';
+    if (req.file) {
+      proofUrl = await uploadBuffer(req.file.buffer, 'subscription-proofs', {
+        ext: extFromMime(req.file.mimetype, req.file.originalname),
+        contentType: req.file.mimetype,
+      });
+    } else if (proofUrl && typeof isSafeUploadUrl === 'function' && !isSafeUploadUrl(proofUrl)) {
+      return fail(res, 400, 'Invalid payment proof URL');
+    }
+
+    const djId = user.djProfile?.id || null;
 
     const subRequest = await prisma.proSubscriptionRequest.create({
       data: {
@@ -1147,6 +1375,440 @@ router.post('/subscription/request', authMiddleware, uploadDocument.single('proo
     return ok(res, subRequest, 'Upgrade request submitted successfully! Your subscription is pending admin confirmation.');
   } catch (error) {
     console.error('[User Subscription Request API] Error:', error);
+    return fail(res, 500, 'Internal server error');
+  }
+});
+
+// POST /api/users/subscription/cancel - Cancel active subscription or pending upgrade request
+router.post('/subscription/cancel', authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const cancelPendingOnly = Boolean(req.body?.cancelPendingOnly);
+
+    const [user, dj] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          subscriptionTier: true,
+          subscriptionActivatedAt: true,
+          subscriptionExpiresAt: true,
+        },
+      }),
+      prisma.djProfile.findUnique({
+        where: { userId },
+        select: {
+          id: true,
+          stageName: true,
+          isPro: true,
+          subscriptionTier: true,
+          subscriptionActivatedAt: true,
+          subscriptionExpiresAt: true,
+        },
+      }),
+    ]);
+
+    if (!user) {
+      return fail(res, 404, 'User not found');
+    }
+
+    const requestOwnerFilter = dj ? { OR: [{ userId }, { djId: dj.id }] } : { userId };
+
+    const pendingRequests = await prisma.proSubscriptionRequest.findMany({
+      where: {
+        ...requestOwnerFilter,
+        status: 'pending',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (cancelPendingOnly) {
+      if (pendingRequests.length === 0) {
+        return fail(res, 400, 'No pending subscription request to cancel');
+      }
+
+      await prisma.proSubscriptionRequest.updateMany({
+        where: {
+          id: { in: pendingRequests.map((r: any) => r.id) },
+          status: 'pending',
+        },
+        data: {
+          status: 'cancelled',
+          adminNote: 'Cancelled by user',
+          reviewedAt: new Date(),
+        },
+      });
+
+      const subState = getSubscriptionState(dj || user);
+      const paidActive = subState === 'active' || subState === 'grace';
+      const latestRequest = await prisma.proSubscriptionRequest.findFirst({
+        where: { ...requestOwnerFilter, NOT: { proofUrl: 'restorable_snapshot' } },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      return ok(
+        res,
+        {
+          cancelled: true,
+          cancelledPendingOnly: true,
+          isPro: paidActive ? Boolean(dj?.isPro || dj?.subscriptionTier === 'pro' || dj?.subscriptionTier === 'legend') : false,
+          tier: paidActive ? (dj?.subscriptionTier || user.subscriptionTier || 'free') : 'free',
+          subscriptionState: subState,
+          activatedAt: dj?.subscriptionActivatedAt || user.subscriptionActivatedAt || null,
+          expiresAt: dj?.subscriptionExpiresAt || user.subscriptionExpiresAt || null,
+          latestRequest: latestRequest || null,
+        },
+        'Pending subscription request cancelled.'
+      );
+    }
+
+    const djSubState = getSubscriptionState(dj);
+    const userSubState = getSubscriptionState(user);
+    const hasActivePaid =
+      djSubState === 'active' ||
+      djSubState === 'grace' ||
+      userSubState === 'active' ||
+      userSubState === 'grace';
+
+    if (!hasActivePaid && pendingRequests.length === 0) {
+      return fail(res, 400, 'You do not have an active subscription or pending request to cancel');
+    }
+
+    if (pendingRequests.length > 0) {
+      await prisma.proSubscriptionRequest.updateMany({
+        where: {
+          id: { in: pendingRequests.map((r: any) => r.id) },
+          status: 'pending',
+        },
+        data: {
+          status: 'cancelled',
+          adminNote: 'Cancelled by user',
+          reviewedAt: new Date(),
+        },
+      });
+    }
+
+    if (hasActivePaid) {
+      const activeTier =
+        dj?.subscriptionTier && dj.subscriptionTier !== 'free'
+          ? dj.subscriptionTier
+          : user.subscriptionTier && user.subscriptionTier !== 'free'
+          ? user.subscriptionTier
+          : 'pro';
+      const currentActivatedAt =
+        dj?.subscriptionActivatedAt || user.subscriptionActivatedAt || new Date();
+      const currentExpiresAt =
+        dj?.subscriptionExpiresAt !== undefined
+          ? dj.subscriptionExpiresAt
+          : user.subscriptionExpiresAt !== undefined
+          ? user.subscriptionExpiresAt
+          : addMonths(new Date(currentActivatedAt), 1);
+
+      const existingApproved = await prisma.proSubscriptionRequest.findFirst({
+        where: {
+          ...requestOwnerFilter,
+          status: 'approved',
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      const snapshotMeta = JSON.stringify({
+        originalExpiresAt: currentExpiresAt ? new Date(currentExpiresAt).toISOString() : null,
+        originalActivatedAt: new Date(currentActivatedAt).toISOString(),
+        cancelledAt: new Date().toISOString(),
+      });
+
+      if (existingApproved) {
+        try {
+          await prisma.proSubscriptionRequest.update({
+            where: { id: existingApproved.id },
+            data: { adminNote: snapshotMeta },
+          });
+        } catch {}
+      } else {
+        try {
+          await prisma.proSubscriptionRequest.create({
+            data: {
+              djId: dj?.id || null,
+              userId,
+              plan: activeTier,
+              amount: 0,
+              currency: 'SLE',
+              paymentMethod: 'Restorable Plan',
+              proofUrl: 'restorable_snapshot',
+              status: 'approved',
+              reviewedAt: new Date(currentActivatedAt),
+              adminNote: snapshotMeta,
+            },
+          });
+        } catch {}
+      }
+
+      await resetSubscriptionFeatures(userId);
+      await invalidateUserAuthCache(userId);
+
+      try {
+        await prisma.notification.create({
+          data: {
+            userId,
+            type: 'SUBSCRIPTION_STATUS',
+            title: 'Subscription Cancelled',
+            body: 'Your subscription has been cancelled and your account is now on the Free plan. You can restore an active purchase or upgrade again anytime.',
+            actionUrl: '/dashboard/subscription',
+          },
+        });
+      } catch {}
+    }
+
+    const latestRequest = await prisma.proSubscriptionRequest.findFirst({
+      where: { ...requestOwnerFilter, NOT: { proofUrl: 'restorable_snapshot' } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return ok(
+      res,
+      {
+        cancelled: true,
+        isPro: false,
+        tier: 'free',
+        subscriptionState: 'none',
+        activatedAt: null,
+        expiresAt: null,
+        latestRequest: latestRequest || null,
+      },
+      hasActivePaid
+        ? 'Your subscription has been cancelled.'
+        : 'Your pending subscription request has been cancelled.'
+    );
+  } catch (error) {
+    console.error('[users.ts] Cancel subscription error:', error);
+    return fail(res, 500, 'Internal server error');
+  }
+});
+
+// POST /api/users/subscription/restore - Restore an active subscription purchase
+router.post('/subscription/restore', authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const now = new Date();
+
+    const [user, dj] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          subscriptionTier: true,
+          subscriptionActivatedAt: true,
+          subscriptionExpiresAt: true,
+        },
+      }),
+      prisma.djProfile.findUnique({
+        where: { userId },
+        select: {
+          id: true,
+          stageName: true,
+          isPro: true,
+          subscriptionTier: true,
+          subscriptionActivatedAt: true,
+          subscriptionExpiresAt: true,
+        },
+      }),
+    ]);
+
+    if (!user) {
+      return fail(res, 404, 'User not found');
+    }
+
+    const requestOwnerFilter = dj ? { OR: [{ userId }, { djId: dj.id }] } : { userId };
+
+    const [latestPayPal, latestApprovedRequest, latestVisibleRequest] = await Promise.all([
+      prisma.payPalPayment.findFirst({
+        where: {
+          userId,
+          purpose: 'SUBSCRIPTION',
+          status: 'CAPTURED',
+        },
+        orderBy: [{ capturedAt: 'desc' }, { createdAt: 'desc' }],
+      }),
+      prisma.proSubscriptionRequest.findFirst({
+        where: {
+          ...requestOwnerFilter,
+          status: 'approved',
+        },
+        orderBy: [{ reviewedAt: 'desc' }, { createdAt: 'desc' }],
+      }),
+      prisma.proSubscriptionRequest.findFirst({
+        where: {
+          ...requestOwnerFilter,
+          NOT: { proofUrl: 'restorable_snapshot' },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    type CandidatePurchase = {
+      plan: string;
+      activatedAt: Date;
+      expiresAt: Date | null;
+      source: string;
+    };
+
+    const candidates: CandidatePurchase[] = [];
+
+    // 1. Check if User or DJ profile already has an active subscription
+    const djState = getSubscriptionState(dj, now);
+    if ((djState === 'active' || djState === 'grace') && dj) {
+      candidates.push({
+        plan: dj.subscriptionTier && dj.subscriptionTier !== 'free' ? dj.subscriptionTier : 'pro',
+        activatedAt: dj.subscriptionActivatedAt ? new Date(dj.subscriptionActivatedAt) : now,
+        expiresAt: dj.subscriptionExpiresAt ? new Date(dj.subscriptionExpiresAt) : null,
+        source: 'profile',
+      });
+    }
+
+    const userState = getSubscriptionState(user, now);
+    if (userState === 'active' || userState === 'grace') {
+      candidates.push({
+        plan: user.subscriptionTier && user.subscriptionTier !== 'free' ? user.subscriptionTier : 'pro',
+        activatedAt: user.subscriptionActivatedAt ? new Date(user.subscriptionActivatedAt) : now,
+        expiresAt: user.subscriptionExpiresAt ? new Date(user.subscriptionExpiresAt) : null,
+        source: 'user',
+      });
+    }
+
+    // 2. Check latest captured PayPal subscription payment
+    if (latestPayPal && latestPayPal.plan) {
+      const activatedAt = new Date(latestPayPal.capturedAt || latestPayPal.createdAt);
+      const months = String(latestPayPal.plan).includes('annual') ? 12 : 1;
+      const expiresAt = addMonths(activatedAt, months);
+      if (expiresAt.getTime() > now.getTime()) {
+        candidates.push({
+          plan: latestPayPal.plan,
+          activatedAt,
+          expiresAt,
+          source: 'paypal',
+        });
+      }
+    }
+
+    // 3. Check latest approved ProSubscriptionRequest
+    if (latestApprovedRequest && latestApprovedRequest.plan) {
+      let activatedAt = new Date(latestApprovedRequest.reviewedAt || latestApprovedRequest.createdAt);
+      const months = String(latestApprovedRequest.plan).includes('annual') ? 12 : 1;
+      let expiresAt: Date | null = addMonths(activatedAt, months);
+      let hasExplicitLifetime = false;
+
+      if (latestApprovedRequest.adminNote && latestApprovedRequest.adminNote.startsWith('{')) {
+        try {
+          const parsedNote = JSON.parse(latestApprovedRequest.adminNote);
+          if (parsedNote.originalActivatedAt) {
+            activatedAt = new Date(parsedNote.originalActivatedAt);
+          }
+          if (parsedNote.originalExpiresAt === null) {
+            expiresAt = null;
+            hasExplicitLifetime = true;
+          } else if (parsedNote.originalExpiresAt) {
+            expiresAt = new Date(parsedNote.originalExpiresAt);
+          }
+        } catch {
+          // Ignore parse errors
+        }
+      }
+
+      if (hasExplicitLifetime || (expiresAt && expiresAt.getTime() > now.getTime())) {
+        candidates.push({
+          plan: latestApprovedRequest.plan,
+          activatedAt,
+          expiresAt,
+          source: 'request',
+        });
+      }
+    }
+
+    if (candidates.length === 0) {
+      const hasPendingRequest = latestVisibleRequest?.status === 'pending';
+      return ok(
+        res,
+        {
+          restored: false,
+          hasPendingRequest,
+          isPro: false,
+          tier: 'free',
+          subscriptionState: 'none',
+          activatedAt: null,
+          expiresAt: null,
+          latestRequest: latestVisibleRequest || null,
+        },
+        hasPendingRequest
+          ? 'Your subscription request is currently pending admin verification.'
+          : 'No active subscription purchases found to restore.'
+      );
+    }
+
+    candidates.sort((a, b) => {
+      const aTime = a.expiresAt === null ? Number.MAX_SAFE_INTEGER : a.expiresAt.getTime();
+      const bTime = b.expiresAt === null ? Number.MAX_SAFE_INTEGER : b.expiresAt.getTime();
+      return bTime - aTime;
+    });
+
+    const best = candidates[0];
+    const normalizedPlan = String(best.plan).includes('legend') ? 'legend' : 'pro';
+    const wasAlreadyActive =
+      (djState === 'active' || djState === 'grace') &&
+      dj?.subscriptionTier === normalizedPlan &&
+      dj?.isPro === true;
+
+    await activateSubscriptionFeatures(userId, best.plan, {
+      activatedAt: best.activatedAt,
+      expiresAt: best.expiresAt,
+    });
+    await invalidateUserAuthCache(userId);
+
+    if (!wasAlreadyActive) {
+      await prisma.notification.create({
+        data: {
+          userId,
+          type: 'SUBSCRIPTION_STATUS',
+          title: 'Subscription Restored',
+          body: `Your ${normalizedPlan === 'legend' ? 'Pro+ VIP' : 'Pro'} subscription has been restored!`,
+          actionUrl: '/dashboard/subscription',
+        },
+      }).catch(() => {});
+    }
+
+    const updatedDj = dj
+      ? await prisma.djProfile.findUnique({
+          where: { userId },
+          select: {
+            id: true,
+            isPro: true,
+            subscriptionTier: true,
+            subscriptionActivatedAt: true,
+            subscriptionExpiresAt: true,
+          },
+        })
+      : null;
+
+    const updatedState = getSubscriptionState(updatedDj || { subscriptionTier: normalizedPlan, subscriptionExpiresAt: best.expiresAt, isPro: true });
+
+    return ok(
+      res,
+      {
+        restored: true,
+        alreadyActive: wasAlreadyActive,
+        isPro: true,
+        tier: normalizedPlan,
+        subscriptionState: updatedState,
+        activatedAt: best.activatedAt,
+        expiresAt: best.expiresAt,
+        latestRequest: latestVisibleRequest || null,
+      },
+      wasAlreadyActive
+        ? 'Your subscription is active and all features are synced.'
+        : `Your ${normalizedPlan === 'legend' ? 'Pro+ VIP' : 'Pro'} subscription has been restored!`
+    );
+  } catch (error) {
+    console.error('[users.ts] Restore subscription error:', error);
     return fail(res, 500, 'Internal server error');
   }
 });

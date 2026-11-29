@@ -5,11 +5,23 @@ const { z } = require('zod');
 const { prisma, DJ_PUBLIC_SELECT } = require('../utils/prisma');
 const { authMiddleware, softAuthMiddleware } = require('../middleware/auth');
 const { uploadEventImage } = require('../utils/upload');
+const { uploadLimiter } = require('../utils/rateLimiter');
 const { processEventImage } = require('../utils/imageProcessor');
 const { uploadBuffer } = require('../utils/storage');
 const { parsePagination } = require('../utils/pagination');
 const { ok, fail } = require('../utils/response');
 const { asyncHandler } = require('../middleware/asyncHandler');
+const { validateOrganiserProfileCompleteness } = require('../utils/onboarding');
+const { withCache, clearCachePrefix, clearCache } = require('../utils/redis');
+
+async function invalidateEventCaches() {
+  const clearFn = typeof clearCachePrefix === 'function' ? clearCachePrefix : clearCache;
+  if (typeof clearFn !== 'function') return;
+  await Promise.all([
+    Promise.resolve(clearFn('events:')),
+    Promise.resolve(clearFn('discover:feed:')),
+  ]).catch(() => {});
+}
 
 const router = express.Router();
 
@@ -180,6 +192,7 @@ router.get('/', softAuthMiddleware, asyncHandler(async (req, res) => {
 
   const where: any = {};
   // Public listings only show published events. Owner/admin filtered views may include drafts via djId.
+  let isPrivateOwnerView = false;
   if (!djId) {
     where.publishStatus = 'published';
   } else {
@@ -191,6 +204,8 @@ router.get('/', softAuthMiddleware, asyncHandler(async (req, res) => {
     }
     if (!isOwner && !isAdmin) {
       where.publishStatus = 'published';
+    } else {
+      isPrivateOwnerView = true;
     }
   }
   if (city) where.city = { contains: city, mode: 'insensitive' };
@@ -205,54 +220,64 @@ router.get('/', softAuthMiddleware, asyncHandler(async (req, res) => {
     ];
   }
 
-  const [events, total] = await Promise.all([
-    prisma.event.findMany({
-      where,
-      orderBy: { date: 'asc' },
-      skip,
-      take: limitNum,
-      include: {
-        dj: { select: DJ_PUBLIC_SELECT },
-      },
-    }),
-    prisma.event.count({ where }),
-  ]);
+  const fetchEventsPayload = async () => {
+    const [events, total] = await Promise.all([
+      prisma.event.findMany({
+        where,
+        orderBy: { date: 'asc' },
+        skip,
+        take: limitNum,
+        include: {
+          dj: { select: DJ_PUBLIC_SELECT },
+        },
+      }),
+      prisma.event.count({ where }),
+    ]);
 
-  // Never expose the event staff password in listings
-  const safeEvents = events.map((e: any) => {
-    const { onsitePassword: _, ...rest } = e;
-    return rest;
-  });
+    // Never expose the event staff password in listings
+    const safeEvents = events.map((e: any) => {
+      const { onsitePassword: _, ...rest } = e;
+      return rest;
+    });
 
-  return res.json({
-    success: true,
-    data: safeEvents,
-    meta: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
-  });
+    return {
+      success: true,
+      data: safeEvents,
+      meta: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
+    };
+  };
+
+  if (isPrivateOwnerView) {
+    return res.json(await fetchEventsPayload());
+  }
+
+  const cacheKey = `events:list:${city || 'all'}:${type || 'all'}:${status || 'all'}:${isOpenSlot || 'all'}:${djId || 'all'}:${search || 'all'}:${pageNum}:${limitNum}`;
+  const result = await withCache(cacheKey, 120, fetchEventsPayload);
+  return res.json(result);
 }));
 
-// GET /api/events/types - Get event types
+// GET /api/events/types - Get event types (cached 1h)
 router.get('/types', asyncHandler(async (req, res) => {
-  const types = [
+  const types = await withCache('events:types', 3600, async () => [
     { id: 'club-night', name: 'Club Night' },
     { id: 'festival', name: 'Festival' },
     { id: 'private-party', name: 'Private Party' },
     { id: 'wedding', name: 'Wedding' },
     { id: 'corporate', name: 'Corporate Event' },
     { id: 'open-slot', name: 'Open DJ Slot' },
-  ];
+  ]);
   return ok(res, types);
 }));
 
 // GET /api/events/:id - Get single event
-router.get('/:id', asyncHandler(async (req: any, res: any) => {
+router.get('/:id', softAuthMiddleware, asyncHandler(async (req: any, res: any) => {
   const userId = req.user?.id || null;
   const event = await prisma.event.findUnique({
     where: { id: req.params.id },
     include: {
       dj: { select: { id: true, stageName: true, avatar: true, subscriptionTier: true } },
-      gallery: { orderBy: { sortOrder: 'asc' } },
-      rsvps: { select: { userId: true } },
+      gallery: { orderBy: { sortOrder: 'asc' }, take: 40 },
+      rsvps: { select: { userId: true }, take: 50 },
       _count: { select: { rsvps: true, eventTickets: true } },
     },
   });
@@ -282,8 +307,12 @@ router.get('/:id', asyncHandler(async (req: any, res: any) => {
   const adminRoles = ['ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'SUPPORT_ADMIN', 'VERIFICATION_ADMIN', 'MODERATOR'];
   const isAdmin = req.user?.role && adminRoles.includes(req.user.role);
 
-  // Only hide onsitePassword from public visitors / other listeners
-  const safeEvent = (isOwner || isAdmin) ? event : (({ onsitePassword: _, ...rest }: any) => rest)(event);
+  // ETK-1 residual: the on-site staff password must NEVER leave the API — not
+  // even to the owner or admin roles (legacy rows store it in plaintext). The
+  // owner only gets a `set?` boolean; clients send a NEW password when rotating
+  // and never need the old value back.
+  const { onsitePassword: _onsitePassword, ...restEvent }: any = event;
+  const safeEvent = isOwner ? { ...restEvent, onsitePasswordSet: !!event.onsitePassword } : restEvent;
   return ok(res, { ...safeEvent, userRsvp: !!userRsvp, userTicket, isOwner: !!isOwner });
 }));
 
@@ -296,10 +325,47 @@ router.post('/', authMiddleware, uploadEventImage.single('image'), asyncHandler(
 
   const adminRoles = ['ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'SUPPORT_ADMIN', 'VERIFICATION_ADMIN', 'MODERATOR'];
   const isAdmin = req.user.role ? adminRoles.includes(req.user.role) : false;
-  const isDjRole = req.user.role === 'DJ';
-  const dj = await prisma.djProfile.findUnique({ where: { userId: req.user.id } });
-  if (!dj && !isAdmin && !isDjRole) {
+  const isOrganizerOrDjRole = req.user.role === 'DJ' || req.user.role === 'EVENT_ORGANIZER';
+  let dj = await prisma.djProfile.findUnique({ where: { userId: req.user.id } });
+  if (!dj && req.user.role === 'EVENT_ORGANIZER' && prisma.djProfile?.create) {
+    try {
+      dj = await prisma.djProfile.create({
+        data: {
+          userId: req.user.id,
+          stageName: (parsed.data.organizerName || req.user.name || req.user.username || 'Event Organizer').trim(),
+          fullName: (req.user.name || parsed.data.organizerName || req.user.username || 'Event Organizer').trim(),
+          country: 'Sierra Leone',
+          city: parsed.data.city || parsed.data.location || 'Freetown',
+          isPublic: false,
+          canReceivePayments: true,
+          canViewAnalytics: true,
+        },
+      });
+    } catch {
+      // Ignore if created concurrently
+    }
+  }
+  if (!dj && !isAdmin && !isOrganizerOrDjRole) {
     return fail(res, 403, 'Only DJs, Event Organizers, or admins can create events');
+  }
+
+  // Enforce Event Organiser profile completion before allowing event creation
+  if (req.user.role === 'EVENT_ORGANIZER' && !isAdmin) {
+    const fullUser = prisma.user?.findUnique
+      ? await prisma.user.findUnique({ where: { id: req.user.id } }).catch(() => null)
+      : req.user;
+    const orgValidation = validateOrganiserProfileCompleteness(fullUser || req.user, dj);
+    const isCompleted = Boolean(fullUser?.organiserProfileCompletedAt) || orgValidation.isComplete;
+    if (!isCompleted) {
+      return res.status(403).json({
+        success: false,
+        code: 'ORGANISER_ONBOARDING_INCOMPLETE',
+        error: `Please complete your mandatory Event Organiser profile before creating events. Missing: ${orgValidation.missingFieldLabels.join(', ')}`,
+        missingFields: orgValidation.missingFields,
+        missingFieldLabels: orgValidation.missingFieldLabels,
+        redirectTo: '/onboarding/setup?role=EVENT_ORGANIZER',
+      });
+    }
   }
   const djId = isAdmin ? (parsed.data.djId || dj?.id || null) : (dj?.id || null);
 
@@ -336,7 +402,25 @@ router.post('/', authMiddleware, uploadEventImage.single('image'), asyncHandler(
     });
   }
 
-  return res.status(201).json({ success: true, data: event });
+  try {
+    const { createNotification } = require('../utils/notifications');
+    createNotification({
+      userId: req.user.id,
+      type: 'EVENT_CREATED',
+      title: 'Event Created Successfully',
+      body: `"${event.title}" has been created in your Event Studio.`,
+      actionUrl: `/dashboard/events/${event.id}`,
+      entityId: event.id,
+      entityType: 'EVENT',
+      idempotencyKey: `evt_created:${event.id}`,
+    }).catch(() => {});
+  } catch {
+    // non-blocking
+  }
+
+  const { onsitePassword: _createdOp, ...safeCreatedEvent } = event;
+  await invalidateEventCaches();
+  return res.status(201).json({ success: true, data: safeCreatedEvent });
 }));
 
 // PUT /api/events/:id - Update event
@@ -381,7 +465,43 @@ router.put('/:id', authMiddleware, uploadEventImage.single('image'), asyncHandle
     data: updateData,
   });
 
-  return ok(res, updated);
+  try {
+    const { createNotification } = require('../utils/notifications');
+    const isCancelled = updated.publishStatus === 'cancelled' || updated.status === 'cancelled';
+    const notifType = isCancelled ? 'EVENT_CANCELLED' : 'EVENT_UPDATED';
+    const notifTitle = isCancelled ? `Event Cancelled: ${updated.title}` : `Event Updated: ${updated.title}`;
+    const notifBody = isCancelled
+      ? `"${updated.title}" has been cancelled.`
+      : `Details for "${updated.title}" have been updated.`;
+
+    if (prisma.eventRSVP?.findMany) {
+      prisma.eventRSVP
+        .findMany({ where: { eventId: updated.id }, select: { userId: true } })
+        .then((rsvps: Array<{ userId: string }>) => {
+          for (const r of rsvps || []) {
+            if (r.userId && r.userId !== req.user.id) {
+              createNotification({
+                userId: r.userId,
+                type: notifType,
+                title: notifTitle,
+                body: notifBody,
+                actionUrl: `/events/${updated.id}`,
+                entityId: updated.id,
+                entityType: 'EVENT',
+                idempotencyKey: `evt_upd:${updated.id}:${r.userId}:${notifType}:${Math.floor(Date.now() / 60000)}`,
+              }).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  } catch {
+    // non-blocking
+  }
+
+  const { onsitePassword: _updatedOp, ...safeUpdatedEvent } = updated;
+  await invalidateEventCaches();
+  return ok(res, safeUpdatedEvent);
 }));
 
 // DELETE /api/events/:id - Delete event
@@ -391,7 +511,7 @@ router.delete('/:id', authMiddleware, asyncHandler(async (req, res) => {
     return fail(res, 404, 'Event not found');
   }
 
-  const isAdmin = req.user.role === 'ADMIN';
+  const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
   const dj = await prisma.djProfile.findUnique({ where: { userId: req.user.id } });
   const isOwner = dj && event.djId && event.djId === dj.id;
   if (!isOwner && !isAdmin) {
@@ -407,6 +527,7 @@ router.delete('/:id', authMiddleware, asyncHandler(async (req, res) => {
     });
   }
 
+  await invalidateEventCaches();
   return ok(res, { message: 'Event deleted' });
 }));
 
@@ -422,7 +543,7 @@ router.post('/:id/sync-to-salone', authMiddleware, asyncHandler(async (req, res)
     return fail(res, 404, 'Event not found');
   }
 
-  const isAdmin = req.user.role === 'ADMIN';
+  const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
   const dj = await prisma.djProfile.findUnique({ where: { userId: req.user.id } });
   const isOwner = dj && event.djId && event.djId === dj.id;
   if (!isOwner && !isAdmin) {
@@ -440,7 +561,8 @@ router.post('/:id/sync-to-salone', authMiddleware, asyncHandler(async (req, res)
     },
   });
 
-  return ok(res, updated);
+  const { onsitePassword: _syncedOp, ...safeSyncedEvent } = updated;
+  return ok(res, safeSyncedEvent);
 }));
 
 // POST /api/events/:id/apply - DJ applies to an event
@@ -574,13 +696,24 @@ router.post('/:id/rsvp', authMiddleware, asyncHandler(async (req: any, res: any)
 // ─── POST /api/events/:id/gallery ────────────────────────────────────────────
 // DJ uploads gallery photos for a past event
 const multerGallery = require('multer');
-const uploadGallery = multerGallery({ storage: multerGallery.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+const ALLOWED_GALLERY_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const uploadGallery = multerGallery({
+  storage: multerGallery.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024 },
+  fileFilter: (_req: any, file: any, cb: any) => {
+    const mime = (file.mimetype || '').toLowerCase();
+    if (ALLOWED_GALLERY_MIMES.includes(mime)) return cb(null, true);
+    const err: any = new Error('Invalid image format. Allowed: jpeg, png, webp, gif');
+    err.statusCode = 400;
+    return cb(err, false);
+  },
+});
 
-router.post('/:id/gallery', authMiddleware, uploadGallery.array('photos', 20), asyncHandler(async (req: any, res: any) => {
+router.post('/:id/gallery', authMiddleware, uploadLimiter, uploadGallery.array('photos', 20), asyncHandler(async (req: any, res: any) => {
   const event = await prisma.event.findUnique({ where: { id: req.params.id } });
   if (!event) return fail(res, 404, 'Event not found');
 
-  const isAdmin = req.user.role === 'ADMIN';
+  const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
   const dj = await prisma.djProfile.findUnique({ where: { userId: req.user.id } });
   const isOwner = dj && event.djId && event.djId === dj.id;
   if (!isOwner && !isAdmin) return fail(res, 403, 'Forbidden');
@@ -592,7 +725,7 @@ router.post('/:id/gallery', authMiddleware, uploadGallery.array('photos', 20), a
 
   const photos = await Promise.all(
     req.files.map(async (file: any, i: number) => {
-      const ext = file.mimetype === 'image/png' ? 'png' : 'jpg';
+      const ext = file.mimetype === 'image/png' ? 'png' : file.mimetype === 'image/webp' ? 'webp' : file.mimetype === 'image/gif' ? 'gif' : 'jpg';
       const url = await uploadBuffer(file.buffer, 'events/gallery', { contentType: file.mimetype, ext });
       return prisma.eventPhoto.create({
         data: { eventId: req.params.id, url, caption: req.body.captions?.[i] || null, sortOrder: existing + i },
@@ -607,10 +740,13 @@ router.post('/:id/gallery', authMiddleware, uploadGallery.array('photos', 20), a
 router.delete('/:id/gallery/:photoId', authMiddleware, asyncHandler(async (req: any, res: any) => {
   const event = await prisma.event.findUnique({ where: { id: req.params.id } });
   if (!event) return fail(res, 404, 'Event not found');
-  const isAdmin = req.user.role === 'ADMIN';
+  const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
   const dj = await prisma.djProfile.findUnique({ where: { userId: req.user.id } });
   if (!isAdmin && (!dj || event.djId !== dj.id)) return fail(res, 403, 'Forbidden');
-  await prisma.eventPhoto.delete({ where: { id: req.params.photoId } });
+  const deleted = await prisma.eventPhoto.deleteMany({
+    where: { id: req.params.photoId, eventId: req.params.id },
+  });
+  if (deleted.count === 0) return fail(res, 404, 'Photo not found');
   return res.json({ success: true });
 }));
 

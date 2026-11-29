@@ -18,7 +18,7 @@ export default function DigitalTicket({ ticket, event }: Props) {
         <img src={event?.image || '/placeholder.jpg'} alt={event?.title} className="w-full h-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-black-surface via-black/50 to-transparent" />
         <div className="absolute bottom-3 left-4 right-4">
-          <p className="text-[10px] text-gold uppercase tracking-wider font-bold flex items-center gap-1">
+          <p className="text-[0.625rem] text-gold uppercase tracking-wider font-bold flex items-center gap-1">
             <Ticket className="w-3 h-3" /> {ticket?.ticketType?.name || 'Ticket'}
           </p>
           <h3 className="font-display font-bold text-text-primary uppercase text-sm truncate">{event?.title}</h3>
@@ -29,11 +29,11 @@ export default function DigitalTicket({ ticket, event }: Props) {
       <div className="p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-[10px] text-text-muted uppercase tracking-wider">Ticket Number</p>
+            <p className="text-[0.625rem] text-text-muted uppercase tracking-wider">Ticket Number</p>
             <p className="font-mono text-gold font-bold">{ticket?.ticketNumber || 'DS-XXXX-XXXX'}</p>
           </div>
           <div className="text-right">
-            <p className="text-[10px] text-text-muted uppercase tracking-wider">Status</p>
+            <p className="text-[0.625rem] text-text-muted uppercase tracking-wider">Status</p>
             <p className={`text-xs font-bold uppercase ${isCheckedIn ? 'text-green' : ticket?.status === 'approved' ? 'text-gold' : 'text-orange'}`}>
               {isCheckedIn ? 'Checked In' : ticket?.status}
             </p>
@@ -70,8 +70,8 @@ export default function DigitalTicket({ ticket, event }: Props) {
         {/* QR Code */}
         {ticket?.status === 'pending' ? (
           <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-xl text-center space-y-1.5 mt-2">
-            <p className="text-xs font-bold text-yellow-400">⏳ Pending DJ Approval</p>
-            <p className="text-[11px] text-text-muted">
+            <p className="text-xs font-bold text-yellow-400">Pending DJ Approval</p>
+            <p className="text-[0.6875rem] text-text-muted">
               Your ticket request has been received. Your digital QR code will activate automatically once the DJ approves your order.
             </p>
           </div>
@@ -85,8 +85,8 @@ export default function DigitalTicket({ ticket, event }: Props) {
                 includeMargin={false}
               />
             </div>
-            <p className="text-[10px] text-text-muted mt-2 text-center">
-              {isCheckedIn ? '✅ Ticket already checked in' : 'Show this QR code at the entrance'}
+            <p className="text-[0.625rem] text-text-muted mt-2 text-center">
+              {isCheckedIn ? 'Ticket already checked in' : 'Show this QR code at the entrance'}
             </p>
           </div>
         )}
@@ -100,7 +100,7 @@ export default function DigitalTicket({ ticket, event }: Props) {
       </div>
 
       <div className="px-5 pb-5 pt-1 text-center">
-        <p className="text-[10px] text-text-muted">Deck Salone · {event?.dj?.stageName || 'Organizer'}</p>
+        <p className="text-[0.625rem] text-text-muted">Deck Salone · {event?.dj?.stageName || 'Organizer'}</p>
       </div>
     </div>
   );

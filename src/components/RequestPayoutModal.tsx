@@ -70,7 +70,7 @@ export function RequestPayoutModal({
       });
 
       if (res.data.success) {
-        toast.success(res.data.message || 'Payout request submitted successfully! 💸');
+        toast.success(res.data.message || 'Payout request submitted successfully!');
         onSuccess();
         onClose();
       }
@@ -83,7 +83,7 @@ export function RequestPayoutModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
         <motion.div
           className="absolute inset-0 bg-black/80 backdrop-blur-sm"
           initial={{ opacity: 0 }}
@@ -93,7 +93,7 @@ export function RequestPayoutModal({
         />
 
         <motion.div
-          className="relative z-10 w-full max-w-md bg-[#121212] border border-white/10 rounded-2xl p-6 sm:p-7 shadow-2xl overflow-hidden"
+          className="relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-[#121212] border border-white/10 rounded-2xl p-6 sm:p-7 shadow-2xl"
           initial={{ scale: 0.95, opacity: 0, y: 20 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 20 }}
@@ -124,7 +124,7 @@ export function RequestPayoutModal({
           <div className="p-4 rounded-xl bg-black-surface border border-dark-gray mb-5">
             <div className="flex items-center justify-between text-xs text-text-secondary mb-1">
               <span>Available for Withdrawal</span>
-              <span className="text-[11px] text-gold font-semibold">SLE Currency</span>
+              <span className="text-[0.6875rem] text-gold font-semibold">SLE Currency</span>
             </div>
             <p className="text-2xl font-bold text-white font-display">
               {formatCurrency(availableBalance)}
@@ -155,7 +155,7 @@ export function RequestPayoutModal({
                 )}
                 <div>
                   <p className="font-semibold">{payoutMethod.accountName}</p>
-                  <p className="text-text-muted font-mono text-[11px]">
+                  <p className="text-text-muted font-mono text-[0.6875rem]">
                     {payoutMethod.bankName ? `${payoutMethod.bankName} • ` : `${payoutMethod.type} • `}
                     {payoutMethod.accountNumber}
                   </p>
@@ -193,7 +193,7 @@ export function RequestPayoutModal({
                 onChange={(e) => setAmount(e.target.value)}
                 className="bg-black-elevated border-dark-gray text-white text-base font-semibold"
               />
-              <p className="text-[11px] text-text-muted mt-1">Minimum payout is SLE 50.</p>
+              <p className="text-[0.6875rem] text-text-muted mt-1">Minimum payout is SLE 50.</p>
             </div>
 
             <div>

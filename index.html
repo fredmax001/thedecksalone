@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="referrer" content="no-referrer" />
     <title>Deck Salone</title>
 
     
@@ -113,6 +114,8 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=5" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=5" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
+    <link rel="preload" as="image" href="/deck.webp" type="image/webp" fetchpriority="high" />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin.woff2" crossorigin />
   </head>
   <body class="bg-black text-text-primary" style="background-color: #000000; margin: 0;">
     <!-- Official Deck Salone Splash Screen -->
@@ -129,7 +132,7 @@
         width: 100vw;
         height: 100dvh;
         opacity: 1;
-        transition: opacity 400ms cubic-bezier(0.4, 0, 0.2, 1), visibility 400ms ease;
+        transition: opacity 220ms cubic-bezier(0.4, 0, 0.2, 1), visibility 220ms ease;
         pointer-events: all;
         overflow: hidden;
       "
@@ -146,23 +149,64 @@
           box-sizing: border-box;
         "
       >
-        <img
-          src="/logo-mobile.png"
-          alt="Deck Salone"
-          width="210"
-          height="232"
-          style="
-            width: clamp(140px, 36vw, 210px);
-            max-width: 80%;
-            height: auto;
-            aspect-ratio: 561 / 620;
-            object-fit: contain;
-            user-select: none;
-            -webkit-user-drag: none;
-          "
-        />
+        <picture>
+          <source srcset="/deck.webp" type="image/webp" />
+          <img
+            src="/deck.svg"
+            alt="Deck Salone"
+            width="220"
+            height="220"
+            fetchpriority="high"
+            decoding="async"
+            style="
+              width: clamp(160px, 45vw, 220px);
+              max-width: 80%;
+              height: auto;
+              aspect-ratio: 1 / 1;
+              object-fit: contain;
+              user-select: none;
+              -webkit-user-drag: none;
+            "
+          />
+        </picture>
       </div>
     </div>
+
+    <!-- Rapid splash dismisser: dismisses immediately once React mounts into #root or on ready -->
+    <script>
+      (function() {
+        var dismissed = false;
+        function dismissSplash() {
+          if (dismissed) return;
+          dismissed = true;
+          var el = document.getElementById('deck-salone-splash');
+          if (el) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            setTimeout(function() { try { el.remove(); } catch(e){} }, 240);
+          }
+        }
+        window.addEventListener('error', dismissSplash);
+        window.addEventListener('unhandledrejection', dismissSplash);
+        // Immediate dismissal as soon as React populates #root
+        var root = document.getElementById('root');
+        if (root) {
+          if (root.children.length > 0) {
+            dismissSplash();
+          } else {
+            var obs = new MutationObserver(function(muts, observer) {
+              if (root.children.length > 0) {
+                observer.disconnect();
+                dismissSplash();
+              }
+            });
+            obs.observe(root, { childList: true });
+          }
+        }
+        // Failsafe timeout
+        setTimeout(dismissSplash, 1800);
+      })();
+    </script>
 
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

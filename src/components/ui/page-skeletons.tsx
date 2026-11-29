@@ -2,13 +2,46 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 /**
  * Reusable page-level skeleton components for the Deck Salone dark theme.
- * All components use the shadcn-style Skeleton primitive (bg-accent animate-pulse).
+ * All components use the Skeleton primitive (.skeleton-shimmer).
  */
+
+/** Full-screen Home page skeleton matching HeroBanner + CategoryPills + Carousels */
+export function HomeSkeleton() {
+  return (
+    <div className="min-h-dvh bg-black pb-28 md:pb-16">
+      {/* Hero Banner Skeleton */}
+      <div className="relative w-full h-[360px] sm:h-[420px] md:h-[480px] overflow-hidden border-b border-white/[0.06]">
+        <Skeleton className="w-full h-full rounded-none" />
+        <div className="absolute inset-x-0 bottom-0 p-4 sm:p-8 max-w-[1360px] mx-auto space-y-3">
+          <Skeleton className="h-5 w-28 rounded-full" />
+          <Skeleton className="h-9 sm:h-12 w-3/4 max-w-lg rounded-xl" />
+          <Skeleton className="h-4 w-2/3 max-w-md" />
+          <div className="flex items-center gap-3 pt-2">
+            <Skeleton className="h-11 w-36 rounded-full" />
+            <Skeleton className="h-11 w-28 rounded-full" />
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-10 py-6 sm:py-8 space-y-8 sm:space-y-10">
+        {/* Category Pills Skeleton */}
+        <div className="flex items-center gap-2.5 overflow-hidden">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <Skeleton key={i} className="h-9 w-24 shrink-0 rounded-full" />
+          ))}
+        </div>
+
+        {/* Featured Sets & Trending DJs Carousels */}
+        <FeedSectionSkeleton sections={2} />
+      </div>
+    </div>
+  );
+}
 
 /** Full-screen public page skeleton (DJ profile, events, etc.) */
 export function PageSkeleton() {
   return (
-    <div className="min-h-screen bg-black">
+    <div className="min-h-dvh bg-black">
       {/* Banner */}
       <Skeleton className="h-40 md:h-64 w-full rounded-none" />
 

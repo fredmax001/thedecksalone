@@ -5,8 +5,10 @@ const { authMiddleware, requireRole } = require('../middleware/auth');
 const { uploadCover } = require('../utils/upload');
 const { uploadBuffer } = require('../utils/storage');
 const { generateSmartPlaylistItems } = require('../services/smartPlaylist.service');
-const logger = require('../utils/logger');
+const _loggerMod = require('../utils/logger');
+const logger = _loggerMod.logger || _loggerMod.default || _loggerMod;
 const { ok, fail } = require('../utils/response');
+const { toPublicAudioUrl } = require('../utils/mixAudio');
 
 const router = express.Router();
 
@@ -168,7 +170,7 @@ router.get('/mixes', async (req: any, res: any) => {
 
     return res.json({
       success: true,
-      data: mixes,
+      data: mixes.map(toPublicAudioUrl),
       meta: {
         total,
         page,
@@ -737,8 +739,8 @@ router.put('/playlists/:id/reorder', async (req: any, res: any) => {
     }
 
     const updates = itemIds.map((itemId: string, index: number) =>
-      prisma.officialPlaylistItem.update({
-        where: { id: itemId },
+      prisma.officialPlaylistItem.updateMany({
+        where: { id: itemId, playlistId: id },
         data: { position: index + 1 },
       })
     );
@@ -766,7 +768,12 @@ router.put('/playlists/:id/reorder', async (req: any, res: any) => {
 router.delete('/playlists/:id/items/:itemId', async (req: any, res: any) => {
   try {
     const { id, itemId } = req.params;
-    await prisma.officialPlaylistItem.delete({ where: { id: itemId } });
+    const deleted = await prisma.officialPlaylistItem.deleteMany({
+      where: { id: itemId, playlistId: id },
+    });
+    if (deleted.count === 0) {
+      return fail(res, 404, 'Playlist item not found');
+    }
 
     // Resequence remaining items
     const remainingItems = await prisma.officialPlaylistItem.findMany({
@@ -927,7 +934,8 @@ router.post('/rankings/adjust', async (req: any, res: any) => {
       data: updateData,
     });
 
-    // Record entry in RankingHistory for historical audit
+    // Record entry in RankingHistory for historical audit. `week` is required
+    // (DateTime) and mirrors the weekly ranking job's `week: now` semantics.
     await prisma.rankingHistory.create({
       data: {
         djId,
@@ -935,8 +943,11 @@ router.post('/rankings/adjust', async (req: any, res: any) => {
         score: updated.rankingScore,
         communityScore: dj.rankingScore,
         industryScore: 0,
+        week: new Date(),
       },
-    }).catch(() => {});
+    }).catch((historyErr: any) => {
+      logger.error('Failed to record ranking history:', historyErr?.message || historyErr);
+    });
 
     // Mandatory Moderator Audit Log
     await createModeratorLog({

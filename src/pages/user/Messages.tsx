@@ -300,7 +300,7 @@ export default function Messages() {
         </div>
       )}
 
-      <div className="flex h-[calc(100vh-220px)] min-h-[500px] gap-4">
+      <div className="flex h-[calc(100dvh-13.5rem-env(safe-area-inset-bottom,0px))] md:h-[calc(100dvh-220px)] min-h-[18rem] sm:min-h-[26rem] gap-4">
         {/* Conversations Sidebar (Full width on mobile when no chat selected) */}
         <Card className={`w-full md:w-80 md:max-w-xs bg-black-elevated border-dark-gray flex flex-col shrink-0 ${activeConversation ? 'hidden md:flex' : 'flex'}`}>
           <div className="p-3 border-b border-dark-gray">
@@ -351,7 +351,7 @@ export default function Messages() {
                       </AvatarFallback>
                     </Avatar>
                     {conv.unreadCount > 0 && (
-                      <Badge className="absolute -top-1 -right-1 w-5 h-5 p-0 flex items-center justify-center bg-gold text-black text-[10px]">
+                      <Badge className="absolute -top-1 -right-1 w-5 h-5 p-0 flex items-center justify-center bg-gold text-black text-[0.625rem]">
                         {conv.unreadCount}
                       </Badge>
                     )}
@@ -361,7 +361,7 @@ export default function Messages() {
                       <p className="text-sm font-medium text-text-primary truncate">
                         {conv.name}
                       </p>
-                      <span className="text-[10px] text-text-muted ml-2 flex-shrink-0">
+                      <span className="text-[0.625rem] text-text-muted ml-2 flex-shrink-0">
                         {formatTime(conv.lastMessageAt)}
                       </span>
                     </div>
@@ -397,7 +397,7 @@ export default function Messages() {
                 </Avatar>
                 <div>
                   <p className="text-sm font-medium text-text-primary">{partner.name}</p>
-                  <p className="text-[10px] text-text-muted">DJ / Contact</p>
+                  <p className="text-[0.625rem] text-text-muted">DJ / Contact</p>
                 </div>
               </div>
 
@@ -428,7 +428,7 @@ export default function Messages() {
                           {showAvatar && !isMe && (
                             <Avatar className="w-6 h-6 mt-1 border border-gold/20">
                               <AvatarImage src={getMediaUrl(partner.avatar) || undefined} />
-                              <AvatarFallback className="bg-gold/10 text-gold text-[8px]">
+                              <AvatarFallback className="bg-gold/10 text-gold text-[0.5rem]">
                                 <Music className="w-2 h-2" />
                               </AvatarFallback>
                             </Avatar>
@@ -442,7 +442,7 @@ export default function Messages() {
                           >
                             <p>{msg.content}</p>
                             <div className={`flex items-center gap-1 mt-1 ${isMe ? 'justify-end' : ''}`}>
-                              <span className="text-[10px] text-text-muted">
+                              <span className="text-[0.625rem] text-text-muted">
                                 {formatTime(msg.createdAt)}
                               </span>
                               {isMe && (

@@ -1,5 +1,6 @@
 import { useState, useMemo, forwardRef } from 'react';
 import { cn } from '@/lib/utils';
+import { getMediaUrl } from '@/lib/api';
 import { Skeleton } from './skeleton';
 
 export interface OptimizedImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
@@ -69,16 +70,21 @@ const OptimizedImage = forwardRef<HTMLImageElement, OptimizedImageProps>(
     const [isLoaded, setIsLoaded] = useState(false);
     const [error, setError] = useState(false);
 
+    const safeFallback = fallbackSrc ? getMediaUrl(fallbackSrc) : getMediaUrl('/mix-placeholder.jpg');
+    const safeSrc = src ? getMediaUrl(src) : safeFallback;
+
     const { srcset, src: responsiveSrc } = useMemo(
-      () => (responsive && width ? getResponsiveSet(src, width) : {}),
-      [responsive, src, width]
+      () => (responsive && width ? getResponsiveSet(safeSrc, width) : {}),
+      [responsive, safeSrc, width]
     );
 
-    const finalSrc = error && fallbackSrc ? fallbackSrc : responsiveSrc || src;
+    const finalSrc = error ? safeFallback : responsiveSrc || safeSrc;
 
     const handleError = (e: React.SyntheticEvent<HTMLImageElement>) => {
-      if (!error && fallbackSrc) {
+      e.currentTarget.onerror = null;
+      if (!error) {
         setError(true);
+        setIsLoaded(true);
       }
       onError?.(e);
     };
@@ -102,7 +108,7 @@ const OptimizedImage = forwardRef<HTMLImageElement, OptimizedImageProps>(
           <Skeleton className="absolute inset-0 z-[1] rounded-none bg-white/5" />
         )}
         <picture className="contents">
-          {responsive && srcset && (
+          {responsive && srcset && !error && (
             <source
               type="image/webp"
               srcSet={srcset}
@@ -124,8 +130,8 @@ const OptimizedImage = forwardRef<HTMLImageElement, OptimizedImageProps>(
               objectFit === 'contain' && 'object-contain',
               objectFit === 'fill' && 'object-fill',
               objectFit === 'none' && 'object-none',
-              !isLoaded && placeholder !== 'none' && 'opacity-0',
-              isLoaded && 'opacity-100',
+              !error && !isLoaded && placeholder !== 'none' && 'opacity-0',
+              (isLoaded || error) && 'opacity-100',
               'w-full h-full',
               className
             )}

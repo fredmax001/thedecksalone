@@ -18,6 +18,8 @@ export function redirectAfterAuth(
     navigate('/support', navOptions);
   } else if (role === 'VERIFICATION_ADMIN') {
     navigate('/verification', navOptions);
+  } else if (role === 'EVENT_ORGANIZER') {
+    navigate('/dashboard', navOptions);
   } else if (role === 'DJ') {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
     navigate(isMobile ? '/discover' : '/dashboard', navOptions);

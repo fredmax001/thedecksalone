@@ -166,6 +166,27 @@ router.put('/:id/counter', authMiddleware, asyncHandler(async (req, res) => {
     },
   });
 
+  if (booking.djId) {
+    const actionText =
+      action === 'accept'
+        ? 'accepted your counter offer'
+        : action === 'reject'
+        ? 'declined your counter offer'
+        : `sent a counter proposal (${proposedPrice})`;
+    createNotificationForDj({
+      djId: booking.djId,
+      type: 'COUNTER_OFFER',
+      title: `Counter Offer ${action === 'accept' ? 'Accepted' : action === 'reject' ? 'Declined' : 'Updated'}`,
+      body: `The client ${actionText} for your booking on ${new Date(booking.eventDate).toLocaleDateString()}.`,
+      actionUrl: '/dashboard/bookings',
+      entityId: updated.id,
+      entityType: 'booking',
+      metadata: { action, proposedPrice, status: newStatus },
+      sendEmail: true,
+      emailSubject: `Counter Offer Update - Deck Salone`,
+    }).catch(() => {});
+  }
+
   return ok(res, updated);
 }));
 
@@ -606,6 +627,17 @@ router.post('/:id/review', authMiddleware, asyncHandler(async (req, res) => {
     where: { id: booking.djId },
     data: { averageRating: avg },
   });
+
+  createNotificationForDj({
+    djId: booking.djId,
+    type: 'REVIEW_RECEIVED',
+    title: `New ${rating}-Star Booking Review`,
+    body: review ? `"${String(review).slice(0, 120)}"` : `A client rated your performance ${rating}/5 stars.`,
+    actionUrl: '/dashboard/bookings',
+    entityId: booking.id,
+    entityType: 'booking',
+    metadata: { rating, bookingId: booking.id },
+  }).catch(() => {});
 
   return ok(res, updated);
 }));

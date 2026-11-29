@@ -22,9 +22,9 @@ import {
 } from '@/components/ui/dialog';
 import { useMixes, useMixGenres } from '@/hooks/useMixes';
 import { useDJs, useDJGenres } from '@/hooks/useDJs';
-import { cn } from '@/lib/utils';
+import { cn, getAvatarImageUrl, mixImageFallback } from '@/lib/utils';
 import type { MixTrack } from '@/stores/playerStore';
-import { getAvatarImageUrl } from '@/lib/utils';
+import { getMediaUrl } from '@/lib/api';
 import { getMixUrl } from '@/lib/slug';
 
 type SearchTab = 'mixes' | 'djs';
@@ -158,7 +158,7 @@ export default function SearchModal({ open, onOpenChange }: SearchModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl bg-[#0a0a0a] border-gold/20 p-0 overflow-hidden max-h-[85vh] flex flex-col">
+      <DialogContent className="sm:max-w-2xl bg-[#0a0a0a] border-gold/20 p-0 overflow-hidden max-h-[85dvh] flex flex-col">
         <DialogHeader className="sr-only">
           <DialogTitle>Search Deck Salone</DialogTitle>
         </DialogHeader>
@@ -315,7 +315,12 @@ export default function SearchModal({ open, onOpenChange }: SearchModalProps) {
                     className="group text-left rounded-2xl bg-[#121110] border border-white/[0.08] hover:border-gold/40 overflow-hidden transition-all"
                   >
                     <div className="relative aspect-square">
-                      <img src={mix.cover} alt={mix.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                      <img
+                        src={getMediaUrl(mix.cover) || getMediaUrl('/mix-placeholder.jpg')}
+                        alt={mix.title}
+                        onError={mixImageFallback}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      />
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                         <Play className="w-8 h-8 text-gold fill-gold" />
                       </div>
@@ -324,7 +329,7 @@ export default function SearchModal({ open, onOpenChange }: SearchModalProps) {
                       <h4 className="font-display text-xs font-bold uppercase text-white truncate group-hover:text-gold">
                         {mix.title}
                       </h4>
-                      <p className="text-[10px] text-text-secondary truncate">{mix.dj}</p>
+                      <p className="text-[0.625rem] text-text-secondary truncate">{mix.dj}</p>
                     </div>
                   </button>
                 ) : (
@@ -334,7 +339,12 @@ export default function SearchModal({ open, onOpenChange }: SearchModalProps) {
                     className="group flex items-center gap-3 w-full text-left rounded-xl bg-white/[0.03] border border-white/[0.06] hover:border-gold/40 p-2.5 transition-all"
                   >
                     <div className="relative w-14 h-14 rounded-lg overflow-hidden shrink-0">
-                      <img src={mix.cover} alt={mix.title} className="w-full h-full object-cover" />
+                      <img
+                        src={getMediaUrl(mix.cover) || getMediaUrl('/mix-placeholder.jpg')}
+                        alt={mix.title}
+                        onError={mixImageFallback}
+                        className="w-full h-full object-cover"
+                      />
                       <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                         <Play className="w-5 h-5 text-gold fill-gold" />
                       </div>
@@ -343,13 +353,13 @@ export default function SearchModal({ open, onOpenChange }: SearchModalProps) {
                       <h4 className="font-display text-xs font-bold uppercase text-white truncate group-hover:text-gold">
                         {mix.title}
                       </h4>
-                      <p className="text-[10px] text-text-secondary truncate">{mix.dj}</p>
+                      <p className="text-[0.625rem] text-text-secondary truncate">{mix.dj}</p>
                     </div>
                     <div className="text-right shrink-0 hidden sm:block">
-                      <span className="text-[10px] font-bold text-gold px-2 py-0.5 rounded-full bg-gold/10 border border-gold/20">
+                      <span className="text-[0.625rem] font-bold text-gold px-2 py-0.5 rounded-full bg-gold/10 border border-gold/20">
                         {mix.genre}
                       </span>
-                      <p className="text-[10px] text-text-muted mt-1 flex items-center justify-end gap-1">
+                      <p className="text-[0.625rem] text-text-muted mt-1 flex items-center justify-end gap-1">
                         <Clock className="w-3 h-3" /> {formatDuration(mix.duration)}
                       </p>
                     </div>
@@ -379,7 +389,7 @@ export default function SearchModal({ open, onOpenChange }: SearchModalProps) {
                     <h4 className="font-display text-xs font-bold uppercase text-white text-center truncate group-hover:text-gold">
                       {dj.stageName}
                     </h4>
-                    <p className="text-[10px] text-text-secondary text-center truncate">{dj.city}</p>
+                    <p className="text-[0.625rem] text-text-secondary text-center truncate">{dj.city}</p>
                   </button>
                 ) : (
                   <button
@@ -396,7 +406,7 @@ export default function SearchModal({ open, onOpenChange }: SearchModalProps) {
                       <h4 className="font-display text-xs font-bold uppercase text-white truncate group-hover:text-gold">
                         {dj.stageName}
                       </h4>
-                      <p className="text-[10px] text-text-secondary truncate">
+                      <p className="text-[0.625rem] text-text-secondary truncate">
                         {dj.city || 'Sierra Leone'} {dj.genres?.length ? `• ${dj.genres.slice(0, 2).join(', ')}` : ''}
                       </p>
                     </div>
@@ -410,7 +420,7 @@ export default function SearchModal({ open, onOpenChange }: SearchModalProps) {
 
         {/* Footer */}
         <div className="p-3 border-t border-gold/10 bg-black-surface flex items-center justify-between">
-          <p className="text-[10px] text-text-muted">
+          <p className="text-[0.625rem] text-text-muted">
             {tab === 'mixes' ? `${mixes.length} mix${mixes.length !== 1 ? 'es' : ''}` : `${djs.length} DJ${djs.length !== 1 ? 's' : ''}`}
           </p>
           <button

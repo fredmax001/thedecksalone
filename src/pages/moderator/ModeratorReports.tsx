@@ -85,7 +85,7 @@ export function ModeratorReports() {
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-amber-400" />
             <h2 className="text-base font-bold text-white">Community Moderation & Reports</h2>
-            <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-[10px]">Review & Action</Badge>
+            <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-[0.625rem]">Review & Action</Badge>
           </div>
           <p className="text-xs text-text-secondary mt-1">
             Review user-submitted reports for copyright complaints, duplicate mixes, spam, and policy violations.
@@ -122,7 +122,7 @@ export function ModeratorReports() {
                 <div className="flex items-center gap-2">
                   <Badge
                     variant="outline"
-                    className={`text-[10px] ${
+                    className={`text-[0.625rem] ${
                       rep.status === 'PENDING'
                         ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                         : rep.status === 'RESOLVED'
@@ -133,7 +133,7 @@ export function ModeratorReports() {
                     {rep.status}
                   </Badge>
                   <span className="text-xs font-bold text-white uppercase tracking-wider">{rep.reason}</span>
-                  <span className="text-[10px] text-text-muted">• {formatDateTime(rep.createdAt)}</span>
+                  <span className="text-[0.625rem] text-text-muted">• {formatDateTime(rep.createdAt)}</span>
                 </div>
 
                 {rep.status === 'PENDING' && (
@@ -154,7 +154,7 @@ export function ModeratorReports() {
                     <Music className="w-4 h-4 text-gold shrink-0" />
                     <div>
                       <p className="font-semibold text-white">Target Mix: {rep.mix.title}</p>
-                      <p className="text-[10px] text-text-muted">
+                      <p className="text-[0.625rem] text-text-muted">
                         Status: {rep.mix.isPublic ? 'Published' : 'Hidden'}
                       </p>
                     </div>
@@ -166,7 +166,7 @@ export function ModeratorReports() {
                     <User className="w-4 h-4 text-purple-400 shrink-0" />
                     <div>
                       <p className="font-semibold text-white">Target User: {rep.targetUser.username}</p>
-                      <p className="text-[10px] text-text-muted">Account Status: {rep.targetUser.status}</p>
+                      <p className="text-[0.625rem] text-text-muted">Account Status: {rep.targetUser.status}</p>
                     </div>
                   </div>
                 )}
@@ -179,13 +179,13 @@ export function ModeratorReports() {
                 )}
 
                 <div className="pt-2 border-t border-dark-gray/40">
-                  <p className="text-[11px] font-semibold text-text-secondary">Report Description:</p>
+                  <p className="text-[0.6875rem] font-semibold text-text-secondary">Report Description:</p>
                   <p className="text-xs text-white mt-0.5">{rep.details}</p>
                 </div>
               </div>
 
               {/* Reporter Info */}
-              <div className="flex items-center justify-between text-[11px] text-text-muted">
+              <div className="flex items-center justify-between text-[0.6875rem] text-text-muted">
                 <span>Reported by: {rep.reporter?.username || 'Anonymous User'}</span>
                 {rep.actionTaken && <span className="text-emerald-400 font-medium">Action: {rep.actionTaken}</span>}
               </div>
@@ -215,12 +215,12 @@ export function ModeratorReports() {
                 onChange={(e) => setSelectedAction(e.target.value)}
                 className="w-full bg-black-surface border border-dark-gray text-xs text-white rounded-md px-3 h-9 focus:outline-none focus:border-gold"
               >
-                <option value="NO_VIOLATION">✅ No Violation (Dismiss Report)</option>
-                <option value="WARNING">⚠️ Issue Warning Notification</option>
-                <option value="UNPUBLISH">👁️ Hide / Unpublish Content</option>
-                <option value="REMOVE_CONTENT">🗑️ Remove Content</option>
-                <option value="TEMPORARY_RESTRICTION">🔒 Temporary Restriction</option>
-                <option value="ESCALATE_ADMIN">🚨 Escalate to Super Admin</option>
+                <option value="NO_VIOLATION">No Violation (Dismiss Report)</option>
+                <option value="WARNING">Issue Warning Notification</option>
+                <option value="UNPUBLISH">Hide / Unpublish Content</option>
+                <option value="REMOVE_CONTENT">Remove Content</option>
+                <option value="TEMPORARY_RESTRICTION">Temporary Restriction</option>
+                <option value="ESCALATE_ADMIN">Escalate to Super Admin</option>
               </select>
             </div>
 

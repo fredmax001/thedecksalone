@@ -1,19 +1,33 @@
 const express = require('express');
 const { z } = require('zod');
-const { prisma } = require('../utils/prisma');
-const { authMiddleware, softAuthMiddleware, requireRole } = require('../middleware/auth');
+const { prisma, DJ_PROFILE_PUBLIC_SELECT } = require('../utils/prisma');
+const { authMiddleware, softAuthMiddleware, requireRole, invalidateUserAuthCache } = require('../middleware/auth');
+const { validateDjProfileCompleteness } = require('../utils/onboarding');
+const { trackEvent } = require('../services/trackingService');
 const { requirePro } = require('../middleware/permissions');
 const { uploadAvatar, uploadCover, uploadDjProfileImages, uploadDocument } = require('../utils/upload');
 const { processAvatar, processCover } = require('../utils/imageProcessor');
-const { uploadBuffer, deleteFile } = require('../utils/storage');
+const { uploadBuffer, deleteFile, isSafeUploadUrl } = require('../utils/storage');
 const { computeDjScore, recalculateAllRankings } = require('../utils/ranking');
 const { conditionalSearchLimiter } = require('../utils/rateLimiter');
 const { createNotification } = require('../utils/notifications');
-const { CITY_TO_COMMUNITIES } = require('../utils/sierraLeoneLocations');
+const { SIERRA_LEONE_LOCATIONS, SIERRA_LEONE_CITIES, CITY_TO_COMMUNITIES } = require('../utils/sierraLeoneLocations');
 const { isAfricanCountry } = require('../utils/africanCountries');
 const { parsePagination } = require('../utils/pagination');
 const { ok, fail } = require('../utils/response');
+const { toPublicAudioUrl } = require('../utils/mixAudio');
 const { asyncHandler } = require('../middleware/asyncHandler');
+const { withCache, clearCachePrefix, clearCache } = require('../utils/redis');
+
+async function invalidateDjCaches() {
+  const clearFn = typeof clearCachePrefix === 'function' ? clearCachePrefix : clearCache;
+  if (typeof clearFn !== 'function') return;
+  await Promise.all([
+    Promise.resolve(clearFn('djs:')),
+    Promise.resolve(clearFn('discover:djs:')),
+    Promise.resolve(clearFn('rankings:')),
+  ]).catch(() => {});
+}
 
 const router = express.Router();
 
@@ -58,7 +72,6 @@ const createDjSchema = z.object({
     price: z.number().min(0).optional(),
     description: z.string().optional(),
   })).optional(),
-  isPro: z.boolean().optional(),
   website: z.string().max(500).optional().nullable().or(z.literal('')),
   whatsappNumber: z.string().max(30).optional().nullable(),
   isPublic: z.boolean().optional(),
@@ -145,9 +158,8 @@ function parseFormFields(body) {
   if (parsed.willTravel !== undefined) {
     parsed.willTravel = parsed.willTravel === true || parsed.willTravel === 'true';
   }
-  if (parsed.isPro !== undefined) {
-    parsed.isPro = parsed.isPro === true || parsed.isPro === 'true';
-  }
+  // RT-02: Never allow clients to self-assign isPro via form/JSON body
+  delete parsed.isPro;
 
   // Ensure array fields are arrays (multer may send single string for one item)
   ['genres', 'eventTypes', 'awards', 'equipment', 'languages'].forEach((key) => {
@@ -164,7 +176,7 @@ async function updateDjProfile(req, res, id) {
   if (!dj) {
     return fail(res, 404, 'DJ not found');
   }
-  if (dj.userId !== req.user.id && req.user.role !== 'ADMIN') {
+  if (dj.userId !== req.user.id && !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)) {
     return fail(res, 403, 'Forbidden');
   }
 
@@ -173,7 +185,8 @@ async function updateDjProfile(req, res, id) {
     return fail(res, 400, 'Invalid input', { details: parsed.error.flatten() });
   }
 
-  const updateData = { ...parsed.data };
+  const updateData: any = { ...parsed.data };
+  delete updateData.isPro;
 
   if (updateData.city === undefined && updateData.community !== undefined) {
     return fail(res, 400, 'City is required when setting a community');
@@ -231,6 +244,17 @@ async function updateDjProfile(req, res, id) {
     data: updateData,
   });
 
+  if (validateDjProfileCompleteness(req.user, updated).isComplete) {
+    trackEvent({
+      userId: dj.userId,
+      eventType: 'dj_profile_completed',
+      entityId: updated.id,
+      entityType: 'DJ',
+      metadata: { stageName: updated.stageName, city: updated.city },
+    }).catch(() => {});
+  }
+
+  await invalidateDjCaches();
   return ok(res, updated);
 }
 
@@ -281,145 +305,247 @@ router.get('/', conditionalSearchLimiter, asyncHandler(async (req, res) => {
 
   const { page: pageNum, limit: limitNum, skip } = parsePagination({ page, limit });
 
-  const where: any = { isPublic: true };
+  const cacheKey = `djs:list:${city || 'all'}:${community || 'all'}:${genre || 'all'}:${verified || 'all'}:${minFee || '0'}:${maxFee || 'inf'}:${search || 'all'}:${sortBy || 'ranking'}:${order || 'desc'}:${pageNum}:${limitNum}`;
 
-  if (city) where.city = { contains: city, mode: 'insensitive' };
-  if (community) where.community = { contains: community, mode: 'insensitive' };
-  if (genre) where.genres = { has: genre };
-  if (verified === 'true') where.verified = true;
-  if (minFee) where.bookingFeeMin = { gte: parseFloat(minFee) };
-  if (maxFee) where.bookingFeeMax = { lte: parseFloat(maxFee) };
-  if (search) {
-    where.OR = [
-      { stageName: { contains: search, mode: 'insensitive' } },
-      { fullName: { contains: search, mode: 'insensitive' } },
-      { city: { contains: search, mode: 'insensitive' } },
-      { community: { contains: search, mode: 'insensitive' } },
-    ];
-  }
+  const result = await withCache(cacheKey, 180, async () => {
+    const where: any = {
+      isPublic: true,
+      user: { role: { not: 'EVENT_ORGANIZER' } },
+    };
 
-  const orderBy: any = {};
-  if (sortBy === 'ranking') orderBy.rankingScore = order === 'asc' ? 'asc' : 'desc';
-  else if (sortBy === 'streams') orderBy.totalStreams = order === 'asc' ? 'asc' : 'desc';
-  else if (sortBy === 'followers') orderBy.totalFollowers = order === 'asc' ? 'asc' : 'desc';
-  else if (sortBy === 'name') orderBy.stageName = order === 'desc' ? 'desc' : 'asc';
-  else if (sortBy === 'mixes') orderBy.totalMixes = order === 'asc' ? 'asc' : 'desc';
-  else if (sortBy === 'rating') orderBy.averageRating = order === 'asc' ? 'asc' : 'desc';
-  else orderBy.rankingScore = 'desc';
+    if (city) where.city = { contains: city, mode: 'insensitive' };
+    if (community) where.community = { contains: community, mode: 'insensitive' };
+    if (genre) where.genres = { has: genre };
+    if (verified === 'true') where.verified = true;
+    if (minFee) where.bookingFeeMin = { gte: parseFloat(minFee) };
+    if (maxFee) where.bookingFeeMax = { lte: parseFloat(maxFee) };
+    if (search) {
+      where.OR = [
+        { stageName: { contains: search, mode: 'insensitive' } },
+        { fullName: { contains: search, mode: 'insensitive' } },
+        { city: { contains: search, mode: 'insensitive' } },
+        { community: { contains: search, mode: 'insensitive' } },
+      ];
+    }
 
-  const [djs, total] = await Promise.all([
-    prisma.djProfile.findMany({
-      where,
-      orderBy,
-      skip,
-      take: limitNum,
-      include: {
-        user: { select: { username: true } },
-        mixes: { select: { plays: true } },
-        streamingPlatforms: { select: { platform: true, followers: true, streams: true } },
-        _count: { select: { mixes: true, reviews: true, events: true, followers: true } },
-      },
-    }),
-    prisma.djProfile.count({ where }),
-  ]);
+    const orderBy: any = {};
+    if (sortBy === 'ranking') orderBy.rankingScore = order === 'asc' ? 'asc' : 'desc';
+    else if (sortBy === 'streams') orderBy.totalStreams = order === 'asc' ? 'asc' : 'desc';
+    else if (sortBy === 'followers') orderBy.totalFollowers = order === 'asc' ? 'asc' : 'desc';
+    else if (sortBy === 'name') orderBy.stageName = order === 'desc' ? 'desc' : 'asc';
+    else if (sortBy === 'mixes') orderBy.totalMixes = order === 'asc' ? 'asc' : 'desc';
+    else if (sortBy === 'rating') orderBy.averageRating = order === 'asc' ? 'asc' : 'desc';
+    else orderBy.rankingScore = 'desc';
 
-  const computeTotalStreams = (dj: any) => {
-    const externalStreams = (dj.streamingPlatforms || []).reduce((sum: number, p: any) => sum + (p.streams || 0), 0);
-    const mixPlays = (dj.mixes || []).reduce((sum: number, m: any) => sum + (m.plays || 0), 0);
-    return Math.max(dj.totalStreams || 0, mixPlays + externalStreams);
-  };
+    const [djs, total] = await Promise.all([
+      prisma.djProfile.findMany({
+        where,
+        orderBy,
+        skip,
+        take: limitNum,
+        select: {
+          ...DJ_PROFILE_PUBLIC_SELECT,
+          user: { select: { username: true } },
+          streamingPlatforms: { select: { platform: true, followers: true, streams: true } },
+          _count: { select: { mixes: true, reviews: true, events: true, followers: true } },
+        },
+      }),
+      prisma.djProfile.count({ where }),
+    ]);
 
-  return res.json({
-    success: true,
-    data: djs.map((dj) => ({
-      ...dj,
-      username: dj.user.username,
-      totalFollowers: dj._count.followers,
-      totalMixes: dj._count.mixes,
-      totalEvents: dj._count.events,
-      totalStreams: computeTotalStreams(dj),
-    })),
-    meta: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
+    // Batch-aggregate mix play totals in a single groupBy query instead of loading all Mix rows
+    const djIds = (djs || []).map((d: any) => d.id);
+    const playSumsByDj = new Map<string, number>();
+    if (djIds.length > 0 && prisma.mix?.groupBy) {
+      const playSums = await prisma.mix
+        .groupBy({
+          by: ['djId'],
+          where: { djId: { in: djIds }, isPublic: true },
+          _sum: { plays: true },
+        })
+        .catch(() => []);
+      for (const row of playSums || []) {
+        playSumsByDj.set(row.djId, row._sum?.plays || 0);
+      }
+    }
+
+    const computeTotalStreams = (dj: any) => {
+      const externalStreams = (dj.streamingPlatforms || []).reduce((sum: number, p: any) => sum + (p.streams || 0), 0);
+      const mixPlays = playSumsByDj.has(dj.id)
+        ? (playSumsByDj.get(dj.id) || 0)
+        : (dj.mixes || []).reduce((sum: number, m: any) => sum + (m.plays || 0), 0);
+      return Math.max(dj.totalStreams || 0, mixPlays + externalStreams);
+    };
+
+    return {
+      success: true,
+      data: djs.map((dj: any) => ({
+        ...dj,
+        username: dj.user?.username,
+        totalFollowers: dj._count?.followers ?? dj.totalFollowers ?? 0,
+        totalMixes: dj._count?.mixes ?? dj.totalMixes ?? 0,
+        totalEvents: dj._count?.events ?? dj.totalEvents ?? 0,
+        totalStreams: computeTotalStreams(dj),
+      })),
+      meta: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
+    };
   });
+
+  return res.json(result);
 }));
 
 // GET /api/djs/hall-of-fame - DJs in the Hall of Fame
 router.get('/hall-of-fame', asyncHandler(async (req, res) => {
   const { limit: limitNum } = parsePagination({ limit: req.query.limit }, { defaultLimit: 6, maxLimit: 20 });
 
-  let djs = await prisma.djProfile.findMany({
-    where: { hallOfFame: true, isPublic: true },
-    orderBy: { rankingScore: 'desc' },
-    take: limitNum,
-    include: {
-      user: { select: { username: true } },
-      mixes: { select: { plays: true } },
-      streamingPlatforms: { select: { platform: true, followers: true, streams: true } },
-      _count: { select: { mixes: true, reviews: true, events: true, followers: true } },
-    },
-  });
-
-  // Fallback: if no Hall of Fame DJs, return top verified DJs
-  if (djs.length === 0) {
-    djs = await prisma.djProfile.findMany({
-      where: { verified: true, isPublic: true },
+  const data = await withCache(`djs:hall-of-fame:${limitNum}`, 300, async () => {
+    let djs = await prisma.djProfile.findMany({
+      where: { hallOfFame: true, isPublic: true },
       orderBy: { rankingScore: 'desc' },
       take: limitNum,
-      include: {
+      select: {
+        ...DJ_PROFILE_PUBLIC_SELECT,
         user: { select: { username: true } },
-        mixes: { select: { plays: true } },
         streamingPlatforms: { select: { platform: true, followers: true, streams: true } },
         _count: { select: { mixes: true, reviews: true, events: true, followers: true } },
       },
     });
-  }
 
-  const computeTotalStreams = (dj: any) => {
-    const externalStreams = (dj.streamingPlatforms || []).reduce((sum: number, p: any) => sum + (p.streams || 0), 0);
-    const mixPlays = (dj.mixes || []).reduce((sum: number, m: any) => sum + (m.plays || 0), 0);
-    return Math.max(dj.totalStreams || 0, mixPlays + externalStreams);
-  };
+    // Fallback: if no Hall of Fame DJs, return top verified DJs
+    if (djs.length === 0) {
+      djs = await prisma.djProfile.findMany({
+        where: { verified: true, isPublic: true },
+        orderBy: { rankingScore: 'desc' },
+        take: limitNum,
+        select: {
+          ...DJ_PROFILE_PUBLIC_SELECT,
+          user: { select: { username: true } },
+          streamingPlatforms: { select: { platform: true, followers: true, streams: true } },
+          _count: { select: { mixes: true, reviews: true, events: true, followers: true } },
+        },
+      });
+    }
 
-  return ok(res, djs.map((dj) => ({
+    const djIds = (djs || []).map((d: any) => d.id);
+    const playSumsByDj = new Map<string, number>();
+    if (djIds.length > 0 && prisma.mix?.groupBy) {
+      const playSums = await prisma.mix
+        .groupBy({
+          by: ['djId'],
+          where: { djId: { in: djIds }, isPublic: true },
+          _sum: { plays: true },
+        })
+        .catch(() => []);
+      for (const row of playSums || []) {
+        playSumsByDj.set(row.djId, row._sum?.plays || 0);
+      }
+    }
+
+    const computeTotalStreams = (dj: any) => {
+      const externalStreams = (dj.streamingPlatforms || []).reduce((sum: number, p: any) => sum + (p.streams || 0), 0);
+      const mixPlays = playSumsByDj.has(dj.id)
+        ? (playSumsByDj.get(dj.id) || 0)
+        : (dj.mixes || []).reduce((sum: number, m: any) => sum + (m.plays || 0), 0);
+      return Math.max(dj.totalStreams || 0, mixPlays + externalStreams);
+    };
+
+    return djs.map((dj: any) => ({
       ...dj,
-      username: dj.user.username,
-      totalFollowers: dj._count.followers,
-      totalMixes: dj._count.mixes,
-      totalEvents: dj._count.events,
+      username: dj.user?.username,
+      totalFollowers: dj._count?.followers ?? dj.totalFollowers ?? 0,
+      totalMixes: dj._count?.mixes ?? dj.totalMixes ?? 0,
+      totalEvents: dj._count?.events ?? dj.totalEvents ?? 0,
       totalStreams: computeTotalStreams(dj),
-    })));
-}));
-
-// GET /api/djs/cities - Get all cities
-router.get('/cities', asyncHandler(async (req, res) => {
-  const cities = await prisma.djProfile.findMany({
-    where: { isPublic: true },
-    select: { city: true },
-    distinct: ['city'],
+    }));
   });
-  return ok(res, cities.map((c) => c.city).filter(Boolean));
+
+  return ok(res, data);
 }));
 
-// GET /api/djs/genres - Get all genres (uses UNNEST for efficiency)
+// GET /api/djs/cities - Get all cities (cached 10 minutes)
+router.get('/cities', asyncHandler(async (req, res) => {
+  const cities = await withCache('djs:cities', 600, async () => {
+    const rows = await prisma.djProfile.findMany({
+      where: { isPublic: true },
+      select: { city: true },
+      distinct: ['city'],
+    });
+    const dbCities = (rows || []).map((c: any) => c.city).filter(Boolean);
+    const combined = Array.from(new Set([...(SIERRA_LEONE_CITIES || []), ...dbCities]));
+    return dbCities.length > 0 ? dbCities : combined;
+  });
+  return ok(res, cities);
+}));
+
+// GET /api/djs/locations - Get full Sierra Leone city + community hierarchy (cached 1 hour)
+router.get('/locations', asyncHandler(async (_req, res) => {
+  const locations = await withCache('djs:locations', 3600, async () => {
+    return {
+      cities: SIERRA_LEONE_CITIES || [],
+      locations: SIERRA_LEONE_LOCATIONS || [],
+      cityToCommunities: CITY_TO_COMMUNITIES || {},
+    };
+  });
+  return ok(res, locations);
+}));
+
+// GET /api/djs/genres - Get all genres (uses UNNEST for efficiency, cached 10 minutes)
 router.get('/genres', asyncHandler(async (req, res) => {
-  // Using raw SQL UNNEST to flatten the genres array column efficiently
-  // without loading all DJ profile rows into Node.js memory.
-  const rows: Array<{ genre: string }> = await prisma.$queryRaw`
-    SELECT DISTINCT UNNEST(genres) AS genre
-    FROM dj_profiles
-    WHERE "isPublic" = true
-    ORDER BY genre
-  `;
-  return ok(res, rows.map((r) => r.genre));
+  const genres = await withCache('djs:genres', 600, async () => {
+    const rows: Array<{ genre: string }> = await prisma.$queryRaw`
+      SELECT DISTINCT UNNEST(genres) AS genre
+      FROM dj_profiles
+      WHERE "isPublic" = true
+      ORDER BY genre
+    `;
+    return (rows || []).map((r) => r.genre);
+  });
+  return ok(res, genres);
 }));
 
-// GET /api/djs/me - Get current user's DJ profile
+// GET /api/djs/me - Get current user's DJ profile with live counts, streams & highlighted mixes
 router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
   const dj = await prisma.djProfile.findUnique({
     where: { userId: req.user.id },
     include: {
-      user: { select: { id: true, username: true } },
+      user: {
+        select: {
+          id: true,
+          username: true,
+          _count: { select: { follows: true } },
+        },
+      },
       streamingPlatforms: true,
+      _count: {
+        select: {
+          mixes: true,
+          sets: true,
+          followers: true,
+        },
+      },
+      highlights: {
+        orderBy: { sortOrder: 'asc' },
+        take: 10,
+        include: {
+          mix: {
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              coverImage: true,
+              genre: true,
+              audioUrl: true,
+              audioSource: true,
+              originalUrl: true,
+              duration: true,
+              plays: true,
+              likes: true,
+              downloads: true,
+              createdAt: true,
+            },
+          },
+        },
+      },
     },
   });
 
@@ -427,7 +553,80 @@ router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
     return fail(res, 404, 'DJ profile not found');
   }
 
-  return ok(res, { ...dj, username: dj.user.username, userId: dj.user.id });
+  const now = Date.now();
+  const thirtyDaysAgo = new Date(now - 30 * 24 * 60 * 60 * 1000);
+  const sixtyDaysAgo = new Date(now - 60 * 24 * 60 * 60 * 1000);
+
+  const [current30dPlays, prev30dPlays, topMixes, mixPlaySum] = await Promise.all([
+    prisma.mixPlay.count({ where: { djId: dj.id, createdAt: { gte: thirtyDaysAgo } } }),
+    prisma.mixPlay.count({ where: { djId: dj.id, createdAt: { gte: sixtyDaysAgo, lt: thirtyDaysAgo } } }),
+    prisma.mix.findMany({
+      where: { djId: dj.id },
+      orderBy: [{ plays: 'desc' }, { createdAt: 'desc' }],
+      take: 10,
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        coverImage: true,
+        genre: true,
+        audioUrl: true,
+        audioSource: true,
+        originalUrl: true,
+        duration: true,
+        plays: true,
+        likes: true,
+        downloads: true,
+        createdAt: true,
+      },
+    }),
+    prisma.mix.aggregate({
+      where: { djId: dj.id },
+      _sum: { plays: true },
+    }),
+  ]);
+
+  const mixesCount = Math.max(dj._count.mixes, dj.totalMixes || 0);
+  const setsCount = dj._count.sets > 0 ? dj._count.sets : mixesCount;
+  const followerCount = Math.max(dj._count.followers, dj.totalFollowers || 0);
+  const followingCount = dj.user._count.follows || 0;
+  const aggregatedStreams = Math.max(dj.totalStreams || 0, mixPlaySum._sum.plays || 0, current30dPlays);
+  const monthlyStreams =
+    current30dPlays > 0
+      ? current30dPlays
+      : dj.monthlyListeners > 0
+      ? dj.monthlyListeners
+      : aggregatedStreams;
+
+  let streamGrowthPercent = 0;
+  if (prev30dPlays > 0) {
+    streamGrowthPercent = Math.round(((current30dPlays - prev30dPlays) / prev30dPlays) * 100);
+  } else if (current30dPlays > 0) {
+    streamGrowthPercent = 100;
+  }
+
+  const explicitHighlights = (dj.highlights || [])
+    .map((h) => h.mix)
+    .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  const highlightedMixes = explicitHighlights.length > 0 ? explicitHighlights : topMixes;
+
+  return ok(res, {
+    ...dj,
+    username: dj.user.username,
+    userId: dj.user.id,
+    mixesCount,
+    setsCount,
+    followerCount,
+    followingCount,
+    totalStreams: aggregatedStreams,
+    monthlyStreams,
+    streamGrowthPercent,
+    highlightedMixes,
+    _count: {
+      ...dj._count,
+      following: followingCount,
+    },
+  });
 }));
 
 // POST /api/djs/verification-request - Submit passport/ID verification
@@ -485,13 +684,17 @@ router.post('/verification-request', authMiddleware, uploadDocument.single('docu
 router.get('/:identifier', asyncHandler(async (req, res) => {
   const identifier = req.params.identifier;
 
-  const commonInclude = {
+  // SOC-1: shared public-field select — never leaks KYC/payout/private fields.
+  // SOC-2: every lookup is restricted to public profiles.
+  const commonSelect = {
+    ...DJ_PROFILE_PUBLIC_SELECT,
     user: { select: { id: true, username: true } },
     mixes: {
       where: { isPublic: true },
       // Newest by original release date when known (Hearthis imports carry
       // their upload date); fall back to import date for older mixes.
       orderBy: [{ releaseDate: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+      take: 60,
     },
     streamingPlatforms: true,
     reviews: {
@@ -499,8 +702,52 @@ router.get('/:identifier', asyncHandler(async (req, res) => {
       orderBy: { createdAt: 'desc' },
       take: 20,
     },
-    photos: { where: { isPublic: true }, orderBy: { sortOrder: 'asc' } },
-    events: { where: { status: 'upcoming' }, orderBy: { date: 'asc' } },
+    photos: { where: { isPublic: true }, orderBy: { sortOrder: 'asc' }, take: 30 },
+    // SEC-1: explicit public-field whitelist — never leak onsitePassword,
+    // onsiteUsername, organizerContact, mobileMoneyNumber, or revenue/ops metrics.
+    events: {
+      where: { status: { in: ['upcoming', 'UPCOMING'] } },
+      orderBy: { date: 'asc' },
+      take: 20,
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        type: true,
+        date: true,
+        endDate: true,
+        location: true,
+        city: true,
+        venue: true,
+        image: true,
+        banner: true,
+        poster: true,
+        googleMapsUrl: true,
+        organizerName: true,
+        category: true,
+        musicGenre: true,
+        ageRestriction: true,
+        capacity: true,
+        refundPolicy: true,
+        termsConditions: true,
+        ticketSaleStartsAt: true,
+        ticketSaleEndsAt: true,
+        isOpenSlot: true,
+        slots: true,
+        filledSlots: true,
+        compensation: true,
+        requirements: true,
+        status: true,
+        publishStatus: true,
+        publishedAt: true,
+        ticketUrl: true,
+        isTicketed: true,
+        ticketPrice: true,
+        ticketCurrency: true,
+        showRemainingTickets: true,
+        eventCode: true,
+      },
+    },
     highlights: {
       orderBy: { sortOrder: 'asc' },
       take: 4,
@@ -521,6 +768,7 @@ router.get('/:identifier', asyncHandler(async (req, res) => {
     },
     reups: {
       orderBy: { createdAt: 'desc' },
+      take: 20,
       include: {
         mix: {
           select: {
@@ -541,21 +789,14 @@ router.get('/:identifier', asyncHandler(async (req, res) => {
   };
 
   let dj = await prisma.djProfile.findUnique({
-    where: { id: identifier },
-    include: commonInclude,
+    where: { id: identifier, isPublic: true },
+    select: commonSelect,
   });
 
   if (!dj) {
     dj = await prisma.djProfile.findFirst({
-      where: { user: { username: { equals: identifier, mode: 'insensitive' } } },
-      include: commonInclude,
-    });
-  }
-
-  if (!dj) {
-    dj = await prisma.djProfile.findFirst({
-      where: { userId: identifier },
-      include: commonInclude,
+      where: { user: { username: { equals: identifier, mode: 'insensitive' } }, isPublic: true },
+      select: commonSelect,
     });
   }
 
@@ -563,6 +804,7 @@ router.get('/:identifier', asyncHandler(async (req, res) => {
     const decoded = decodeURIComponent(identifier);
     dj = await prisma.djProfile.findFirst({
       where: {
+        isPublic: true,
         OR: [
           { stageName: { equals: identifier, mode: 'insensitive' } },
           { stageName: { equals: identifier.replace(/-/g, ' '), mode: 'insensitive' } },
@@ -570,7 +812,7 @@ router.get('/:identifier', asyncHandler(async (req, res) => {
           { stageName: { equals: decoded.replace(/-/g, ' '), mode: 'insensitive' } },
         ],
       },
-      include: commonInclude,
+      select: commonSelect,
     });
   }
 
@@ -594,7 +836,11 @@ router.get('/:identifier', asyncHandler(async (req, res) => {
       totalStreams: computeTotalStreams(dj),
       monthlyListeners: dj.monthlyListeners,
       sets: [],
-      highlights: dj.highlights || [],
+      highlights: (dj.highlights || []).map((h: any) =>
+        h?.mix ? { ...h, mix: toPublicAudioUrl(h.mix) } : h
+      ),
+      // UPL-1: route local mix audio through the authorized /:id/audio endpoint
+      mixes: (dj.mixes || []).map(toPublicAudioUrl),
       reups: (dj.reups || []).map((r: any) => ({
         id: r.id,
         mixId: r.mix.id,
@@ -607,7 +853,7 @@ router.get('/:identifier', asyncHandler(async (req, res) => {
           genre: r.mix.genre,
           plays: r.mix.plays,
           likes: r.mix.likes,
-          audioUrl: r.mix.audioUrl,
+          audioUrl: toPublicAudioUrl(r.mix).audioUrl,
           dj: r.mix.dj,
         },
       })),
@@ -677,7 +923,26 @@ router.post('/', authMiddleware, uploadDjProfileImages, asyncHandler(async (req,
     where: { id: req.user.id },
     data: { role: 'DJ' },
   });
+  await invalidateUserAuthCache(req.user.id);
 
+  trackEvent({
+    userId: req.user.id,
+    eventType: 'user_role_selected',
+    entityType: 'ONBOARDING',
+    metadata: { role: 'DJ', roles: ['USER', 'DJ'] },
+  }).catch(() => {});
+
+  if (validateDjProfileCompleteness(req.user, dj).isComplete) {
+    trackEvent({
+      userId: req.user.id,
+      eventType: 'dj_profile_completed',
+      entityId: dj.id,
+      entityType: 'DJ',
+      metadata: { stageName: dj.stageName, city: dj.city },
+    }).catch(() => {});
+  }
+
+  await invalidateDjCaches();
   return res.status(201).json({ success: true, data: dj });
 }));
 
@@ -715,6 +980,14 @@ router.post('/switch-to-dj', authMiddleware, async (req, res) => {
       data: { role: 'DJ' },
       include: { djProfile: true },
     });
+    await invalidateUserAuthCache(req.user.id);
+
+    trackEvent({
+      userId: req.user.id,
+      eventType: 'user_role_selected',
+      entityType: 'ONBOARDING',
+      metadata: { role: 'DJ', roles: ['USER', 'DJ'] },
+    }).catch(() => {});
 
     return ok(res, { user: updatedUser, dj });
   } catch (error) {
@@ -747,6 +1020,7 @@ router.delete('/:id', authMiddleware, requireRole('ADMIN', 'DJ'), asyncHandler(a
   }
 
   await prisma.djProfile.delete({ where: { id: req.params.id } });
+  await invalidateDjCaches();
   return ok(res, { message: 'DJ profile deleted' });
 }));
 
@@ -772,6 +1046,16 @@ router.post('/:id/follow', authMiddleware, asyncHandler(async (req, res) => {
     update: {},
   });
 
+  if (!existing && prisma.djProfile?.update) {
+    await prisma.djProfile
+      .update({
+        where: { id: req.params.id },
+        data: { totalFollowers: { increment: 1 } },
+      })
+      .catch(() => {});
+    await invalidateDjCaches();
+  }
+
   // Only notify on a new follow, not a duplicate upsert
   if (!existing && dj.userId !== req.user.id) {
     const follower = await prisma.user.findUnique({
@@ -784,13 +1068,13 @@ router.post('/:id/follow', authMiddleware, asyncHandler(async (req, res) => {
       type: 'NEW_FOLLOWER',
       title: 'New follower',
       body: `${followerName} started following you`,
-      actionUrl: `/dj/${dj.username || dj.id}`,
+      actionUrl: '/dashboard/followers',
       entityId: dj.id,
       entityType: 'DJ',
-      metadata: { followerId: req.user.id },
+      metadata: { followerId: req.user.id, followerName },
       sendEmail: true,
       emailSubject: 'New follower on Deck Salone',
-      emailBody: `${followerName} started following you. View your profile: https://decksalone.com/dj/${dj.username || dj.id}`,
+      emailBody: `${followerName} started following you. View your followers: https://decksalone.com/dashboard/followers`,
     }).catch(() => {});
   }
 
@@ -809,6 +1093,16 @@ router.delete('/:id/follow', authMiddleware, asyncHandler(async (req, res) => {
   await prisma.follow.delete({
     where: { userId_djId: { userId: req.user.id, djId: req.params.id } },
   });
+
+  if (prisma.djProfile?.update) {
+    await prisma.djProfile
+      .update({
+        where: { id: req.params.id },
+        data: { totalFollowers: { decrement: 1 } },
+      })
+      .catch(() => {});
+    await invalidateDjCaches();
+  }
 
   return ok(res, { following: false });
 }));
@@ -848,13 +1142,12 @@ router.get('/me/followers', authMiddleware, asyncHandler(async (req, res) => {
       take: limitNum,
       include: {
         user: {
+          // SOC-3: never expose followers' email or location to DJs
           select: {
             id: true,
             name: true,
             username: true,
-            email: true,
             avatar: true,
-            location: true,
             createdAt: true,
           },
         },
@@ -865,11 +1158,9 @@ router.get('/me/followers', authMiddleware, asyncHandler(async (req, res) => {
 
   const data = followers.map((f) => ({
     id: f.user.id,
-    name: f.user.name || f.user.username || f.user.email.split('@')[0],
+    name: f.user.name || f.user.username,
     username: f.user.username,
-    email: f.user.email,
     avatar: f.user.avatar,
-    location: f.user.location,
     followedAt: f.createdAt,
   }));
 
@@ -906,6 +1197,7 @@ router.post('/:id/recalculate', authMiddleware, asyncHandler(async (req, res) =>
     },
   });
 
+  await invalidateDjCaches();
   return ok(res, { scores, dj: updated });
 }));
 
@@ -937,7 +1229,7 @@ router.get('/me/highlights', authMiddleware, asyncHandler(async (req, res) => {
       },
     },
   });
-  return ok(res, highlights);
+  return ok(res, highlights.map((h: any) => (h?.mix ? { ...h, mix: toPublicAudioUrl(h.mix) } : h)));
 }));
 
 // GET /api/djs/:id/highlights - Public highlights for a DJ
@@ -953,7 +1245,7 @@ router.get('/:id/highlights', asyncHandler(async (req, res) => {
       },
     },
   });
-  return ok(res, highlights);
+  return ok(res, highlights.map((h: any) => (h?.mix ? { ...h, mix: toPublicAudioUrl(h.mix) } : h)));
 }));
 
 // POST /api/djs/me/highlights - Add a mix to highlights
@@ -1004,7 +1296,10 @@ router.post('/me/highlights', authMiddleware, asyncHandler(async (req, res) => {
     },
   });
 
-  return res.status(201).json({ success: true, data: highlight });
+  return res.status(201).json({
+    success: true,
+    data: { ...highlight, mix: highlight.mix ? toPublicAudioUrl(highlight.mix) : highlight.mix },
+  });
 }));
 
 // PUT /api/djs/me/highlights/reorder - Reorder highlights
@@ -1041,7 +1336,7 @@ router.put('/me/highlights/reorder', authMiddleware, asyncHandler(async (req, re
     },
   });
 
-  return ok(res, highlights);
+  return ok(res, highlights.map((h: any) => ({ ...h, mix: h.mix ? toPublicAudioUrl(h.mix) : h.mix })));
 }));
 
 // DELETE /api/djs/me/highlights/:mixId - Remove a highlight
@@ -1100,7 +1395,7 @@ router.get('/:id/sets', asyncHandler(async (req, res) => {
 // GET /api/djs/:id/reups - Public re-ups for a DJ
 router.get('/:id/reups', asyncHandler(async (req, res) => {
   const reups = await prisma.mixReup.findMany({
-    where: { djId: req.params.id },
+    where: { djId: req.params.id, mix: { isPublic: true } },
     orderBy: { createdAt: 'desc' },
     include: {
       mix: {
@@ -1110,7 +1405,7 @@ router.get('/:id/reups', asyncHandler(async (req, res) => {
       },
     },
   });
-  return ok(res, reups);
+  return ok(res, reups.map((r: any) => ({ ...r, mix: r.mix ? toPublicAudioUrl(r.mix) : r.mix })));
 }));
 
 // POST /api/djs/:id/support - Fan sends a one-time support payment of any amount to a DJ
@@ -1121,7 +1416,7 @@ router.post('/:id/support', authMiddleware, uploadDocument.single('proof'), asyn
     const { amount, paymentReference, message } = req.body || {};
     const parsedAmount = parseFloat(amount);
 
-    if (!amount || isNaN(parsedAmount) || parsedAmount <= 0) {
+    if (!amount || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 1000000) {
       return fail(res, 400, 'Please enter a valid support amount');
     }
 
@@ -1145,6 +1440,8 @@ router.post('/:id/support', authMiddleware, uploadDocument.single('proof'), asyn
         ext,
         contentType: req.file.mimetype,
       });
+    } else if (proofUrl && (typeof isSafeUploadUrl === 'function' ? !isSafeUploadUrl(proofUrl) : false)) {
+      return fail(res, 400, 'Invalid payment proof URL');
     }
 
     const support = await prisma.djSupport.create({
@@ -1388,8 +1685,17 @@ router.post('/me/payout-requests', authMiddleware, async (req, res) => {
     const { amount, notes } = req.body;
     const numAmount = parseFloat(amount);
 
-    if (Number.isNaN(numAmount) || numAmount < 50) {
-      return fail(res, 400, 'Minimum withdrawal amount is SLE 50');
+    if (!Number.isFinite(numAmount) || numAmount < 50 || numAmount > 1000000) {
+      return fail(res, 400, 'Withdrawal amount must be a valid number between SLE 50 and SLE 1,000,000');
+    }
+
+    if (prisma.payoutRequest?.findFirst) {
+      const existingPending = await prisma.payoutRequest.findFirst({
+        where: { djId: dj.id, status: 'PENDING' },
+      });
+      if (existingPending) {
+        return fail(res, 409, 'You already have a pending withdrawal request under review');
+      }
     }
 
     const payoutRequest = await prisma.payoutRequest.create({

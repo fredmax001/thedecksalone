@@ -48,7 +48,7 @@ export default function MixCard({ mix, index = 0 }: MixCardProps) {
       <div className="relative aspect-square rounded-xl sm:rounded-2xl overflow-hidden bg-black-surface border border-dark-gray group-hover:border-gold/50 transition-all duration-300 shadow-card">
         <Link to={mixHref} className="block w-full h-full">
           <OptimizedImage
-            src={mix.coverImage ? getMediaUrl(mix.coverImage) : '/mix-placeholder.jpg'}
+            src={mix.coverImage ? getMediaUrl(mix.coverImage, 400) : '/mix-placeholder.jpg'}
             alt={mix.title}
             width={400}
             height={400}
@@ -64,7 +64,7 @@ export default function MixCard({ mix, index = 0 }: MixCardProps) {
         <button
           type="button"
           onClick={handlePlay}
-          className="absolute bottom-2 right-2 sm:bottom-3 sm:right-3 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gold text-black flex items-center justify-center shadow-2xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 hover:scale-110 active:scale-95 z-10"
+          className="absolute bottom-2 right-2 sm:bottom-3 sm:right-3 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gold text-black flex items-center justify-center shadow-2xl opacity-100 sm:opacity-0 sm:translate-y-2 sm:group-hover:opacity-100 sm:group-hover:translate-y-0 transition-all duration-300 hover:scale-110 active:scale-95 z-10"
           aria-label={`Play ${mix.title}`}
         >
           <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-black ml-0.5" />
@@ -77,7 +77,7 @@ export default function MixCard({ mix, index = 0 }: MixCardProps) {
             {mix.title}
           </h3>
         </Link>
-        <p className="text-[10px] sm:text-xs text-text-secondary truncate mt-0.5">
+        <p className="text-[0.625rem] sm:text-xs text-text-secondary truncate mt-0.5">
           {djIdentifier ? (
             <Link
               to={`/dj/${djIdentifier}`}

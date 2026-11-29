@@ -58,7 +58,7 @@ export default function FeedHero({ mix, event, dj }: FeedHeroProps) {
           </div>
 
           <div className="flex-1 min-w-0 pb-1">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-gold mb-2">
+            <span className="inline-flex items-center gap-1.5 text-[0.625rem] font-black uppercase tracking-widest text-gold mb-2">
               <Music className="w-3 h-3" /> Spotlight Mix
             </span>
             <h2 className="font-display text-2xl sm:text-4xl font-black uppercase tracking-tight text-white mb-1 truncate">
@@ -114,7 +114,7 @@ export default function FeedHero({ mix, event, dj }: FeedHeroProps) {
         </div>
 
         <div className="relative z-10 flex flex-col justify-end p-6 sm:p-10 min-h-[280px] sm:min-h-[340px]">
-          <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-gold mb-2">
+          <span className="inline-flex items-center gap-1.5 text-[0.625rem] font-black uppercase tracking-widest text-gold mb-2">
             <Ticket className="w-3 h-3" /> Featured Event
           </span>
           <h2 className="font-display text-2xl sm:text-4xl font-black uppercase tracking-tight text-white mb-1 max-w-2xl">
@@ -149,7 +149,7 @@ export default function FeedHero({ mix, event, dj }: FeedHeroProps) {
           </div>
 
           <div className="flex-1 min-w-0">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-gold mb-2">
+            <span className="inline-flex items-center gap-1.5 text-[0.625rem] font-black uppercase tracking-widest text-gold mb-2">
               <Headphones className="w-3 h-3" /> Featured DJ
             </span>
             <h2 className="font-display text-2xl sm:text-4xl font-black uppercase tracking-tight text-white mb-1">
@@ -175,7 +175,7 @@ export default function FeedHero({ mix, event, dj }: FeedHeroProps) {
     <section className="relative overflow-hidden rounded-3xl border border-dark-gray bg-gradient-to-br from-[#15140f] via-black to-black">
       <div className="absolute top-0 right-0 w-64 h-64 bg-gold/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3" />
       <div className="relative z-10 flex flex-col justify-center p-6 sm:p-10 min-h-[260px] sm:min-h-[300px]">
-        <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-gold mb-2">
+        <span className="inline-flex items-center gap-1.5 text-[0.625rem] font-black uppercase tracking-widest text-gold mb-2">
           <Music className="w-3 h-3" /> Welcome to the Feed
         </span>
         <h2 className="font-display text-2xl sm:text-4xl font-black uppercase tracking-tight text-white mb-2">

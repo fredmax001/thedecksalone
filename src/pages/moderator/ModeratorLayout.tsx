@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useSyncAppHeaderHeight } from '@/lib/scrollManager';
 import {
   LayoutDashboard,
   Music,
@@ -19,12 +20,14 @@ export function ModeratorLayout() {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 768);
+  const headerRef = useRef<HTMLElement | null>(null);
+  useSyncAppHeaderHeight(headerRef);
 
   const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
 
   if (!isModerator) {
     return (
-      <div className="min-h-screen bg-[#080808] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#080808] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#101010] border border-white/5 p-6 text-center rounded-2xl">
           <ShieldAlert className="w-12 h-12 text-red-500 mx-auto mb-4" />
           <h2 className="text-xl font-bold text-white mb-2">Access Restricted</h2>
@@ -61,10 +64,10 @@ export function ModeratorLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080808] text-text-primary flex">
+    <div className="min-h-dvh bg-[#080808] text-text-primary flex">
       {/* ─── Sidebar ─── */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0A0A0A] border-r border-white/[0.06] transform transition-transform duration-300 ${
+        className={`fixed inset-y-0 left-0 z-[140] md:z-40 w-64 bg-[#0A0A0A] border-r border-white/[0.06] transform transition-transform duration-300 pt-[env(safe-area-inset-top,0px)] md:pt-0 ${
           sidebarOpen ? 'translate-x-0 md:relative md:translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -76,7 +79,7 @@ export function ModeratorLayout() {
               </div>
               <div>
                 <h1 className="text-base font-bold text-white tracking-wide">Moderator</h1>
-                <p className="text-[10px] text-text-muted uppercase tracking-wider">Content & Community</p>
+                <p className="text-[0.625rem] text-text-muted uppercase tracking-wider">Content & Community</p>
               </div>
             </div>
           </div>
@@ -112,7 +115,7 @@ export function ModeratorLayout() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-medium text-white truncate">{user?.name || user?.username || user?.email || 'Moderator'}</p>
-                <p className="text-[10px] text-[#f4e059] uppercase tracking-wider">Moderator</p>
+                <p className="text-[0.625rem] text-[#f4e059] uppercase tracking-wider">Moderator</p>
               </div>
             </div>
             <button
@@ -128,12 +131,12 @@ export function ModeratorLayout() {
 
       {/* ─── Mobile Overlay ─── */}
       {sidebarOpen && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-30 md:hidden" onClick={() => setSidebarOpen(false)} />
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[135] md:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
       {/* ─── Main Content ─── */}
       <main className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 bg-[#080808]/95 backdrop-blur-xl border-b border-white/[0.08] px-4 sm:px-6 py-3 flex items-center gap-4">
+        <header ref={headerRef} data-app-header className="sticky top-0 z-20 bg-[#080808]/95 backdrop-blur-xl border-b border-white/[0.08] px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 flex items-center gap-4">
           <button
             onClick={() => setSidebarOpen((o) => !o)}
             className="p-2 rounded-xl text-text-muted hover:bg-white/[0.06] hover:text-white transition-all"
@@ -147,7 +150,7 @@ export function ModeratorLayout() {
           </div>
         </header>
 
-        <div className="flex-1 p-4 sm:p-6 pb-24 max-w-7xl mx-auto w-full">
+        <div data-app-main className="flex-1 p-4 sm:p-6 pb-[max(6rem,calc(var(--mini-player-height,0px)+env(safe-area-inset-bottom,0px)+3rem))] max-w-7xl mx-auto w-full">
           <Outlet />
         </div>
       </main>

@@ -408,6 +408,49 @@ export interface AdminAnalyticsData {
     countries: { name: string; visits: number }[];
     cities: { name: string; visits: number }[];
   };
+  engagement?: {
+    funnel: {
+      totalVisits: number;
+      uniqueVisitors: number;
+      pagesPerVisitor: number;
+      totalStreams: number;
+      streamConversionRate: number;
+      totalUsers: number;
+      totalBookings: number;
+    };
+    topPages: {
+      path: string;
+      label: string;
+      category: string;
+      visits: number;
+      percentage: number;
+    }[];
+    trafficSources: {
+      source: string;
+      visits: number;
+      percentage: number;
+      color: string;
+    }[];
+    topStreamedMixes: {
+      id: string;
+      title: string;
+      coverImage?: string;
+      genre: string;
+      djName: string;
+      djAvatar?: string;
+      periodPlays: number;
+      totalPlays: number;
+    }[];
+    recentActivity: {
+      id: string;
+      type: 'stream' | 'visit';
+      title: string;
+      subtitle?: string;
+      coverImage?: string;
+      timestamp: string;
+      isRegistered: boolean;
+    }[];
+  };
   availableMonths: { key: string; label: string; shortLabel: string }[];
   filteredRange: string;
   filteredMonth: string | null;
@@ -1304,8 +1347,9 @@ export function useUpdateRanking() {
 export function useToggleDjHallOfFame() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.put(`/admin/djs/${id}/hall-of-fame`);
+    mutationFn: async ({ id, value }: { id: string; value: boolean }) => {
+      // Absolute value (not server-side toggle) so retries are idempotent.
+      const res = await api.put(`/admin/djs/${id}/hall-of-fame`, { value });
       return res.data.data;
     },
     onSuccess: () => {
@@ -1319,8 +1363,9 @@ export function useToggleDjHallOfFame() {
 export function useToggleMixHallOfFame() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.put(`/admin/mixes/${id}/hall-of-fame`);
+    mutationFn: async ({ id, value }: { id: string; value: boolean }) => {
+      // Absolute value (not server-side toggle) so retries are idempotent.
+      const res = await api.put(`/admin/mixes/${id}/hall-of-fame`, { value });
       return res.data.data;
     },
     onSuccess: () => {
@@ -1504,6 +1549,36 @@ export function useDeleteHallOfFameLegend() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['hallOfFameLegends'] });
       queryClient.invalidateQueries({ queryKey: ['hallOfFameLegendsAdmin'] });
+    },
+  });
+}
+
+// ─── Platform Role & Feature Config ────────────────────────────────
+export interface AdminPlatformConfig {
+  eventOrganizerEnabled: boolean;
+  phoneOtpSignupEnabled: boolean;
+  totalOrganizers?: number;
+}
+
+export function useAdminPlatformConfig() {
+  return useQuery({
+    queryKey: ['adminPlatformConfig'],
+    queryFn: async (): Promise<AdminPlatformConfig> => {
+      const res = await api.get('/admin/platform-config');
+      return res.data.data || { eventOrganizerEnabled: false, phoneOtpSignupEnabled: true, totalOrganizers: 0 };
+    },
+  });
+}
+
+export function useUpdatePlatformConfig() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: { eventOrganizerEnabled?: boolean; phoneOtpSignupEnabled?: boolean }) => {
+      const res = await api.put('/admin/platform-config', payload);
+      return res.data.data as AdminPlatformConfig;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['adminPlatformConfig'] });
     },
   });
 }

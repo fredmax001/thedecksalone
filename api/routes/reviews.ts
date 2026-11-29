@@ -120,6 +120,24 @@ router.post('/', authMiddleware, async (req, res) => {
       },
     });
 
+    try {
+      const { createNotificationForDj } = require('../utils/notifications');
+      createNotificationForDj({
+        djId,
+        type: 'REVIEW_RECEIVED',
+        title: `New ${rating}-Star Review`,
+        body: comment
+          ? `${review.user?.username || 'A listener'} left a review: "${String(comment).slice(0, 100)}"`
+          : `${review.user?.username || 'A listener'} rated you ${rating}/5 stars.`,
+        actionUrl: `/dj/${djId}`,
+        entityId: review.id,
+        entityType: 'review',
+        metadata: { rating, reviewerId: req.user.id },
+      }).catch(() => {});
+    } catch {
+      // non-blocking
+    }
+
     return res.status(201).json({ success: true, data: review });
   } catch (error) {
     console.error('[reviews.ts] Unhandled error:', error);
@@ -134,7 +152,7 @@ router.delete('/:id', authMiddleware, async (req, res) => {
     if (!review) {
       return fail(res, 404, 'Review not found');
     }
-    if (review.userId !== req.user.id && req.user.role !== 'ADMIN') {
+    if (review.userId !== req.user.id && !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)) {
       return fail(res, 403, 'Forbidden');
     }
 

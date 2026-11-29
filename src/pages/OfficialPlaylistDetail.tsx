@@ -17,6 +17,7 @@ import { ListSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import PlaylistCoverArt from '@/components/playlists/PlaylistCoverArt';
 import SEOHead from '@/components/SEOHead';
+import { getCurrentPublicPageUrl } from '@/lib/publicUrl';
 
 function formatDuration(seconds: number): string {
   if (!seconds) return '0:00';
@@ -72,7 +73,11 @@ export function OfficialPlaylistDetail() {
     enabled: !!slug,
     retry: false,
   });
-  const { play, pause, setQueue, currentTrack, isPlaying } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const pause = usePlayerStore((s) => s.pause);
+  const setQueue = usePlayerStore((s) => s.setQueue);
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
 
   const tracks: MixTrack[] = useMemo(() => {
     if (!playlist?.items || playlist.items.length === 0) return [];
@@ -134,7 +139,7 @@ export function OfficialPlaylistDetail() {
 
   if (isPending) {
     return showSkeleton ? (
-      <div className="min-h-screen bg-[#080808] py-8 px-4 sm:px-6 max-w-7xl mx-auto">
+      <div className="min-h-dvh bg-[#080808] py-8 px-4 sm:px-6 max-w-7xl mx-auto">
         <ListSkeleton rows={10} />
       </div>
     ) : null;
@@ -142,7 +147,7 @@ export function OfficialPlaylistDetail() {
 
   if (!playlist) {
     return (
-      <div className="min-h-screen bg-[#080808] max-w-4xl mx-auto py-20 px-4 text-center">
+      <div className="min-h-dvh bg-[#080808] max-w-4xl mx-auto py-20 px-4 text-center">
         <h2 className="text-xl font-bold text-white mb-2">Playlist Not Found</h2>
         <Link to="/playlists">
           <button className="px-6 py-2.5 rounded-full bg-[#f4e059] text-black font-bold text-xs uppercase mt-4">
@@ -154,7 +159,7 @@ export function OfficialPlaylistDetail() {
   }
 
   return (
-    <div className="min-h-screen bg-[#080808] text-text-primary py-8 px-4 sm:px-6 max-w-7xl mx-auto space-y-8 pb-32">
+    <div className="min-h-dvh bg-[#080808] text-text-primary py-8 px-4 sm:px-6 max-w-7xl mx-auto space-y-8 pb-32">
       <SEOHead
         title={playlist.title}
         description={playlist.description || `Listen to ${playlist.title} on Deck Salone.`}
@@ -167,7 +172,7 @@ export function OfficialPlaylistDetail() {
         <ArrowLeft className="w-4 h-4" /> Back to Playlists
       </Link>
 
-      {/* ─── 🎧 APPLE MUSIC / SPOTIFY ALBUM HERO ─── */}
+      {/* ───  APPLE MUSIC / SPOTIFY ALBUM HERO ─── */}
       <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#1c1c1c] via-[#121212] to-[#0A0A0A] border border-white/[0.08] p-6 sm:p-10 shadow-2xl">
         <div className="absolute top-0 right-0 w-96 h-96 bg-[#f4e059]/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -186,8 +191,8 @@ export function OfficialPlaylistDetail() {
           <div className="space-y-4 flex-1">
             {playlist.isFeatured && (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold">
-                  ★ Highlight
+                <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold uppercase tracking-wider">
+                  Highlight
                 </span>
               </div>
             )}
@@ -237,7 +242,7 @@ export function OfficialPlaylistDetail() {
               )}
 
               <ShareButton
-                url={window.location.href}
+                url={getCurrentPublicPageUrl()}
                 title={playlist.title}
                 size="md"
               />
@@ -246,7 +251,7 @@ export function OfficialPlaylistDetail() {
         </div>
       </div>
 
-      {/* ─── 🎼 SPOTIFY / APPLE MUSIC TRACKLIST TABLE ─── */}
+      {/* ───  SPOTIFY / APPLE MUSIC TRACKLIST TABLE ─── */}
       <div className="space-y-4">
         <div className="flex items-center justify-between px-2">
           <h2 className="font-display text-xl font-bold uppercase tracking-tight text-white">
@@ -261,7 +266,7 @@ export function OfficialPlaylistDetail() {
         ) : (
           <div className="rounded-3xl bg-[#101010] border border-white/[0.06] p-3 sm:p-5 overflow-hidden">
             {/* Table Column Headers */}
-            <div className="hidden sm:grid grid-cols-12 gap-4 px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-text-muted border-b border-white/[0.06]">
+            <div className="hidden sm:grid grid-cols-12 gap-4 px-4 py-2.5 text-[0.625rem] font-bold uppercase tracking-wider text-text-muted border-b border-white/[0.06]">
               <span className="col-span-1 text-center">#</span>
               <span className="col-span-6">Track & DJ</span>
               <span className="col-span-2">Genre</span>
@@ -320,10 +325,10 @@ export function OfficialPlaylistDetail() {
                         >
                           {track.title}
                         </Link>
-                        <p className="text-[11px] text-text-muted truncate mt-0.5 flex items-center gap-1">
+                        <p className="text-[0.6875rem] text-text-muted truncate mt-0.5 flex items-center gap-1">
                           <span>{track.dj}</span>
                           {track.djTier === 'legend' && (
-                            <span className="text-[8px] px-1 rounded bg-[#f4e059]/20 text-[#f4e059] font-bold">PRO+</span>
+                            <span className="text-[0.5rem] px-1 rounded bg-[#f4e059]/20 text-[#f4e059] font-bold">PRO+</span>
                           )}
                         </p>
                       </div>
@@ -331,7 +336,7 @@ export function OfficialPlaylistDetail() {
 
                     {/* Genre */}
                     <div className="hidden sm:block col-span-2">
-                      <span className="text-[10px] font-semibold text-text-secondary px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.06]">
+                      <span className="text-[0.625rem] font-semibold text-text-secondary px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.06]">
                         {track.genre}
                       </span>
                     </div>

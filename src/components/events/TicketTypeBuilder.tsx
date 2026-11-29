@@ -102,7 +102,7 @@ export default function TicketTypeBuilder({ types, onChange, currency = 'SLE' }:
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${type.isActive ? 'bg-green/15 text-green' : 'bg-text-muted/15 text-text-muted'}`}>
+                <span className={`text-[0.625rem] px-2 py-0.5 rounded-full font-bold ${type.isActive ? 'bg-green/15 text-green' : 'bg-text-muted/15 text-text-muted'}`}>
                   {type.isActive ? 'Active' : 'Inactive'}
                 </span>
                 <button

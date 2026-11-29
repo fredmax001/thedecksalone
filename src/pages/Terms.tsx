@@ -496,7 +496,7 @@ export default function Terms() {
   });
 
   return (
-    <div className="bg-bg-page min-h-screen">
+    <div className="bg-bg-page min-h-dvh">
       <SEOHead
         title="Terms of Service"
         description="Terms of Service, user agreements, and legal guidelines for Deck Salone."
@@ -529,13 +529,13 @@ export default function Terms() {
             transition={{ duration: 0.6, delay: 0.2 }}
           >
             <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10">
-              📅 Effective: 15th July 2026
+              Effective: 15th July 2026
             </span>
             <span className="px-3 py-1 rounded-full bg-gold/10 border border-gold/30 text-gold">
-              ⚡ Last Updated: 20th August 2026
+              Last Updated: 20th August 2026
             </span>
             <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10">
-              📍 High Court of Sierra Leone
+              High Court of Sierra Leone
             </span>
           </motion.div>
 
@@ -641,10 +641,10 @@ export default function Terms() {
                       To report a Terms of Use violation, copyright infringement, or fraudulent activity, please contact our Legal & Compliance Desk:
                     </p>
                     <div className="mt-4 p-4 rounded-xl bg-black/60 border border-white/10 text-xs font-mono text-gold flex flex-col sm:flex-row gap-2 sm:gap-6 flex-wrap">
-                      <span>📧 Legal Email: legal@decksalone.com</span>
-                      <span>🛡️ Compliance: support@decksalone.com</span>
-                      <span>🏢 Entity: Deck Salone Ltd.</span>
-                      <span>📍 Freetown, Sierra Leone</span>
+                      <span>Legal Email: legal@decksalone.com</span>
+                      <span>Compliance: support@decksalone.com</span>
+                      <span>Entity: Deck Salone Ltd.</span>
+                      <span>Freetown, Sierra Leone</span>
                     </div>
                   </div>
                 </div>

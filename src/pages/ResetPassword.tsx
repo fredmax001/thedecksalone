@@ -85,7 +85,7 @@ export default function ResetPassword() {
     return (
       <AuthLayout quote="Your stage is waiting. Create your profile and let the world hear your sound.">
         <div className="bg-black-surface border border-dark-gray rounded-2xl p-8 sm:p-12 shadow-[0_8px_32px_rgba(0,0,0,0.3)] text-center">
-          <h2 className="text-[24px] font-semibold uppercase tracking-tight text-text-primary font-display">
+          <h2 className="text-[1.5rem] font-semibold uppercase tracking-tight text-text-primary font-display">
             Invalid Link
           </h2>
           <p className="mt-3 text-text-secondary">
@@ -122,7 +122,7 @@ export default function ResetPassword() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.4, duration: 0.4, ease }}
-            className="mt-6 text-[24px] font-semibold uppercase tracking-tight text-text-primary font-display"
+            className="mt-6 text-[1.5rem] font-semibold uppercase tracking-tight text-text-primary font-display"
           >
             Password Updated
           </motion.h2>
@@ -152,7 +152,7 @@ export default function ResetPassword() {
         className="bg-black-surface border border-dark-gray rounded-2xl p-6 sm:p-10 shadow-[0_8px_32px_rgba(0,0,0,0.3)]"
       >
         <div className="text-center mb-8">
-          <h1 className="text-[28px] sm:text-[36px] font-semibold uppercase tracking-tight text-text-primary font-display">
+          <h1 className="text-[1.75rem] sm:text-[2.25rem] font-semibold uppercase tracking-tight text-text-primary font-display">
             New Password
           </h1>
           <p className="mt-2 text-sm text-text-muted">

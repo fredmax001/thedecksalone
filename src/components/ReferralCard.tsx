@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Gift, Copy, Check, Share2, Sparkles, Trophy } from 'lucide-react';
+import { Gift, Copy, Check, Share2, Trophy } from 'lucide-react';
 import { useDJReferral } from '@/hooks/useAdmin';
 import { toast } from 'sonner';
 
@@ -68,15 +68,15 @@ export default function ReferralCard() {
 
           {/* Eligibility Badge */}
           {referral.isEligible && (
-            <div className="inline-flex items-center gap-1.5 text-xs text-green-400 font-bold bg-green-500/10 border border-green-500/30 px-3 py-1.5 rounded-xl mt-2 animate-bounce">
-              <Sparkles className="w-4 h-4 text-green-400" /> 🎉 You reached 5 referrals! Your Pro+ upgrade is ready for activation!
+            <div className="inline-flex items-center text-xs text-green-400 font-bold bg-green-500/10 border border-green-500/30 px-3 py-1.5 rounded-xl mt-2 animate-bounce">
+              You reached 5 referrals! Your Pro+ upgrade is ready for activation!
             </div>
           )}
         </div>
 
         {/* Share Action Box */}
-        <div className="w-full md:w-auto bg-black/40 border border-white/10 rounded-xl p-4 flex flex-col gap-3 min-w-[260px]">
-          <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Your Referral Link</span>
+        <div className="w-full md:w-auto bg-black/40 border border-white/10 rounded-xl p-4 flex flex-col gap-3 min-w-0 sm:min-w-[260px]">
+          <span className="text-[0.6875rem] font-semibold text-text-muted uppercase tracking-wider">Your Referral Link</span>
 
           <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-lg p-2">
             <input

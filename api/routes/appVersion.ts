@@ -8,6 +8,8 @@ const { fail } = require('../utils/response');
 
 const PLAY_STORE_BASE_URL = 'https://play.google.com/store/apps/details?id=decksalone.com';
 
+const GOOGLE_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScLkjm3VSqeitp4-aC9QeH-1ao0q-xPj5LxulNz5tVX9-PFeg/viewform?usp=publish-editor';
+
 // Latest release info. Override via env vars when shipping a new release —
 // keep APP_LATEST_VERSION_CODE in sync with versionCode in android/app/build.gradle.
 const DEFAULTS = {
@@ -15,7 +17,8 @@ const DEFAULTS = {
   latestVersionCode: 13,
   releaseNotes: 'Liquid Glass UI system, specular highlight docks, enhanced mobile navigation, and visual performance improvements.',
   playStoreUrl: PLAY_STORE_BASE_URL,
-  apkUrl: '/api/app/download',
+  apkUrl: GOOGLE_FORM_URL,
+  downloadUrl: GOOGLE_FORM_URL,
 };
 
 function latestVersion() {
@@ -55,32 +58,17 @@ router.get('/version', (req, res) => {
   });
 });
 
-// GET /api/app/download — streams the Android APK and records the download.
-// Deliberately public (no auth) so anyone can grab the app; the counter
-// powers the "APK Downloads" stat in the admin dashboard.
+// GET /api/app/download — redirects users to the official app access / download form.
 router.get('/download', async (req, res) => {
-  const filePath = apkFilePath();
-  if (!fs.existsSync(filePath)) {
-    return fail(res, 404, 'APK not available yet — please try again soon');
-  }
-
-  const filename = path.basename(filePath);
   const version = latestVersion();
 
-  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.setHeader('Content-Length', String(fs.statSync(filePath).size));
+  // Record access/download intent
+  prisma.appDownload
+    .create({ data: { platform: 'android', appVersion: version } })
+    .catch(() => {});
 
-  // Count only completed (200) downloads, not aborted/failed attempts
-  res.on('finish', () => {
-    if (res.statusCode === 200) {
-      prisma.appDownload
-        .create({ data: { platform: 'android', appVersion: version } })
-        .catch(() => {});
-    }
-  });
-
-  return fs.createReadStream(filePath).pipe(res);
+  const redirectUrl = process.env.APP_DOWNLOAD_FORM_URL || GOOGLE_FORM_URL;
+  return res.redirect(302, redirectUrl);
 });
 
 module.exports = router;

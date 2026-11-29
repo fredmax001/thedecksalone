@@ -58,7 +58,8 @@ interface DJSet {
 
 export default function Sets() {
   const { user } = useAuthStore();
-  const { play, setQueue } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
   const [sets, setSets] = useState<DJSet[]>([]);
   const [myMixes, setMyMixes] = useState<MixItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -344,10 +345,10 @@ export default function Sets() {
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-3 justify-between">
-                    <Badge className="bg-black/70 backdrop-blur border border-gold/40 text-gold text-[10px] uppercase font-bold">
+                    <Badge className="bg-black/70 backdrop-blur border border-gold/40 text-gold text-[0.625rem] uppercase font-bold">
                       {set.genre || 'Playlist'}
                     </Badge>
-                    <Badge className="bg-black/70 backdrop-blur border border-white/20 text-white text-[10px]">
+                    <Badge className="bg-black/70 backdrop-blur border border-white/20 text-white text-[0.625rem]">
                       {set.mixCount} {set.mixCount === 1 ? 'Mix' : 'Mixes'}
                     </Badge>
                   </div>
@@ -356,11 +357,11 @@ export default function Sets() {
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base text-text-primary uppercase truncate">{set.title}</h3>
                   {set.isPublic ? (
-                    <span className="flex items-center gap-1 text-[10px] text-green font-semibold">
+                    <span className="flex items-center gap-1 text-[0.625rem] text-green font-semibold">
                       <Globe className="w-3 h-3" /> Public
                     </span>
                   ) : (
-                    <span className="flex items-center gap-1 text-[10px] text-text-muted">
+                    <span className="flex items-center gap-1 text-[0.625rem] text-text-muted">
                       <Lock className="w-3 h-3" /> Private
                     </span>
                   )}
@@ -372,7 +373,7 @@ export default function Sets() {
 
                 {/* Tracklist preview */}
                 <div className="mt-3 space-y-1.5 bg-black/40 rounded-xl p-2.5 border border-white/5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-gold">Mixes in Set:</span>
+                  <span className="text-[0.625rem] font-bold uppercase tracking-wider text-gold">Mixes in Set:</span>
                   {set.items && set.items.length > 0 ? (
                     set.items.slice(0, 3).map((item, i) => (
                       <div key={item.id} className="flex items-center justify-between text-xs text-text-secondary truncate">
@@ -380,10 +381,10 @@ export default function Sets() {
                       </div>
                     ))
                   ) : (
-                    <p className="text-[11px] text-text-muted italic">No mixes added yet</p>
+                    <p className="text-[0.6875rem] text-text-muted italic">No mixes added yet</p>
                   )}
                   {set.items && set.items.length > 3 && (
-                    <p className="text-[10px] text-gold font-semibold">+ {set.items.length - 3} more mixes</p>
+                    <p className="text-[0.625rem] text-gold font-semibold">+ {set.items.length - 3} more mixes</p>
                   )}
                 </div>
               </div>
@@ -489,7 +490,7 @@ export default function Sets() {
                     </div>
                   )}
                 </div>
-                <p className="text-[10px] text-text-muted text-center">OR enter direct image URL below:</p>
+                <p className="text-[0.625rem] text-text-muted text-center">OR enter direct image URL below:</p>
                 <Input
                   placeholder="https://..."
                   value={setForm.coverImage}
@@ -529,7 +530,7 @@ export default function Sets() {
 
       {/* Modal: Manage Mixes in Set */}
       <Dialog open={isManageOpen} onOpenChange={setIsManageOpen}>
-        <DialogContent className="bg-black-surface border-dark-gray max-w-xl text-text-primary max-h-[85vh] overflow-y-auto">
+        <DialogContent className="bg-black-surface border-dark-gray max-w-xl text-text-primary max-h-[85dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-display font-bold uppercase text-lg text-gold flex items-center gap-2">
               <ListMusic className="w-5 h-5" /> Manage Mixes: {selectedSet?.title}
@@ -553,7 +554,7 @@ export default function Sets() {
                       <div className="flex items-center gap-3 truncate">
                         <Music className="w-4 h-4 text-gold flex-shrink-0" />
                         <span className="font-semibold text-text-primary truncate">{item.mix?.title}</span>
-                        <Badge variant="outline" className="text-[9px] border-gold/30 text-gold uppercase">
+                        <Badge variant="outline" className="text-[0.5625rem] border-gold/30 text-gold uppercase">
                           {item.mix?.genre}
                         </Badge>
                       </div>
@@ -599,12 +600,12 @@ export default function Sets() {
                           />
                           <div className="truncate">
                             <p className="font-semibold text-text-primary truncate">{mix.title}</p>
-                            <p className="text-[10px] text-text-muted">{mix.genre}</p>
+                            <p className="text-[0.625rem] text-text-muted">{mix.genre}</p>
                           </div>
                         </div>
 
                         {isInSet ? (
-                          <span className="flex items-center gap-1 text-[11px] text-green font-semibold px-2.5 py-1 bg-green/10 border border-green/30 rounded-md">
+                          <span className="flex items-center gap-1 text-[0.6875rem] text-green font-semibold px-2.5 py-1 bg-green/10 border border-green/30 rounded-md">
                             <CheckCircle2 className="w-3.5 h-3.5" /> ADDED
                           </span>
                         ) : (

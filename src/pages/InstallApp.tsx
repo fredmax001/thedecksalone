@@ -8,9 +8,9 @@ import {
   Bell,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
   ShieldCheck,
   Zap,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -20,26 +20,11 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-interface AppVersionInfo {
-  latestVersion: string;
-  latestVersionCode: number;
-  releaseNotes: string;
-  apkUrl: string;
-}
-
 export default function InstallApp() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [platform, setPlatform] = useState<'ios' | 'android' | 'desktop'>('desktop');
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>('default');
-  const [appInfo, setAppInfo] = useState<AppVersionInfo | null>(null);
-
-  useEffect(() => {
-    fetch('/api/app/version')
-      .then((res) => res.json())
-      .then((res) => setAppInfo(res?.data || null))
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     // Detect platform
@@ -122,7 +107,7 @@ export default function InstallApp() {
     }
 
     new Notification('Deck Salone Test', {
-      body: '🎧 Push notifications are working perfectly in PWA mode!',
+      body: 'Push notifications are working perfectly in PWA mode!',
       icon: '/logo-icon.png',
       badge: '/logo-icon.png',
     });
@@ -133,9 +118,8 @@ export default function InstallApp() {
     <div className="max-w-4xl mx-auto px-4 py-8 space-y-8 select-none">
       {/* Hero Header */}
       <div className="text-center space-y-3">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gold/10 border border-gold/30 text-gold text-xs font-bold uppercase tracking-wider">
-          <Sparkles className="w-4 h-4 text-gold animate-pulse" />
-          <span>Deck Salone PWA Experience</span>
+        <div className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-gold/10 border border-gold/30 text-gold text-xs font-bold uppercase tracking-wider">
+          <span>Progressive Web App</span>
         </div>
         <h1 className="text-3xl sm:text-4xl font-display font-black uppercase text-text-primary tracking-tight">
           Install Deck Salone App
@@ -155,7 +139,7 @@ export default function InstallApp() {
               <div className="flex items-center gap-2">
                 <h3 className="text-lg font-bold text-text-primary uppercase tracking-wide">Deck Salone Mobile</h3>
                 {isInstalled && (
-                  <span className="px-2 py-0.5 rounded-full bg-green/20 text-green border border-green/30 text-[10px] font-bold uppercase">
+                  <span className="px-2 py-0.5 rounded-full bg-green/20 text-green border border-green/30 text-[0.625rem] font-bold uppercase">
                     Installed
                   </span>
                 )}
@@ -184,7 +168,7 @@ export default function InstallApp() {
         </div>
       </div>
 
-      {/* Native Android APK Download */}
+      {/* Native Mobile App Access Form */}
       <div className="bg-black-surface border border-gold/30 rounded-2xl p-6 sm:p-8 shadow-[0_8px_32px_rgba(0,0,0,0.4)] relative overflow-hidden">
         <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-gold/10 rounded-full blur-3xl pointer-events-none" />
         <div className="flex flex-col md:flex-row items-center justify-between gap-6 relative z-10">
@@ -194,30 +178,31 @@ export default function InstallApp() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-lg font-bold text-text-primary uppercase tracking-wide">Deck Salone Android App</h3>
-                <span className="px-2 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/30 text-[10px] font-bold uppercase">
-                  v{appInfo?.latestVersion || '1.1.0'}
+                <h3 className="text-lg font-bold text-text-primary uppercase tracking-wide">Deck Salone Native App</h3>
+                <span className="px-2 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/30 text-[0.625rem] font-bold uppercase">
+                  Official Access
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-green/15 text-green border border-green/30 text-[10px] font-bold uppercase">
-                  APK
+                <span className="px-2 py-0.5 rounded-full bg-green/15 text-green border border-green/30 text-[0.625rem] font-bold uppercase">
+                  Android & iOS
                 </span>
               </div>
               <p className="text-xs text-text-muted mt-0.5">
-                Full native app — faster uploads, background play & ticket scanner
+                Faster performance, background listening, offline caching & door ticket scanner
               </p>
             </div>
           </div>
 
           <a
-            href={appInfo?.apkUrl || '/api/app/download'}
-            download
+            href="https://docs.google.com/forms/d/e/1FAIpQLScLkjm3VSqeitp4-aC9QeH-1ao0q-xPj5LxulNz5tVX9-PFeg/viewform?usp=publish-editor"
+            target="_blank"
+            rel="noopener noreferrer"
             className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-gold-gradient text-black font-extrabold text-sm uppercase tracking-wide rounded-full shadow-[0_0_20px_rgba(244,224,89,0.3)] hover:scale-105 active:scale-95 transition-all"
           >
-            <Download className="w-4 h-4" /> Download APK
+            <Download className="w-4 h-4" /> Download / Request App <ExternalLink className="w-3.5 h-3.5" />
           </a>
         </div>
-        <p className="text-[11px] text-text-muted mt-4 relative z-10">
-          After downloading, open the file and allow “Install from unknown sources” when prompted. The download is counted automatically — no sign-in required.
+        <p className="text-[0.6875rem] text-text-muted mt-4 relative z-10">
+          Fill out the official access form to receive the download link and direct mobile app installation instructions.
         </p>
       </div>
 

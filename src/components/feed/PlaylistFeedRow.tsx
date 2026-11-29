@@ -25,7 +25,8 @@ interface PlaylistFeedRowProps {
 }
 
 export default function PlaylistFeedRow({ playlist, index = 0 }: PlaylistFeedRowProps) {
-  const { play, setQueue } = usePlayerStore();
+  const play = usePlayerStore((s) => s.play);
+  const setQueue = usePlayerStore((s) => s.setQueue);
   const trackCount = playlist._count?.items || playlist.items?.length || playlist.trackCount || 0;
   const isSmart = Boolean(playlist.isSmart);
 
@@ -78,7 +79,7 @@ export default function PlaylistFeedRow({ playlist, index = 0 }: PlaylistFeedRow
             <h3 className="font-display text-xs sm:text-sm font-bold text-white uppercase tracking-tight truncate group-hover:text-gold transition-colors">
               {playlist.title}
             </h3>
-            <span className="text-[11px] font-mono text-text-muted shrink-0 flex items-center gap-1">
+            <span className="text-[0.6875rem] font-mono text-text-muted shrink-0 flex items-center gap-1">
               <Music className="w-3 h-3 text-gold/80" />
               <span>{trackCount}</span>
             </span>

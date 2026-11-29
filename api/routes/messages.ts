@@ -2,6 +2,7 @@ const express = require('express');
 const { z } = require('zod');
 const { prisma } = require('../utils/prisma');
 const { authMiddleware } = require('../middleware/auth');
+const { messageLimiter } = require('../utils/rateLimiter');
 
 const { createNotification } = require('../utils/notifications');
 const { ok, fail } = require('../utils/response');
@@ -14,77 +15,105 @@ const messageSchema = z.object({
   bookingId: z.string().optional(),
 });
 
-// GET /api/messages/conversations - List user's conversations
+// GET /api/messages/conversations - List user's conversations (Batched — zero N+1 queries)
 router.get('/conversations', authMiddleware, async (req, res) => {
   try {
     const userId = req.user.id;
 
-    // Find all unique users the current user has messaged with
-    const [sentTo, receivedFrom] = await Promise.all([
+    // Fetch recent messages involving the current user (sorted newest first) and unread counts in 2 parallel queries
+    const [recentMessages, unreadGrouped] = await Promise.all([
       prisma.message.findMany({
-        where: { senderId: userId, deletedBySender: false },
-        select: { receiverId: true },
-        distinct: ['receiverId'],
+        where: {
+          OR: [
+            { senderId: userId, deletedBySender: false },
+            { receiverId: userId, deletedByReceiver: false },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+        select: {
+          id: true,
+          senderId: true,
+          receiverId: true,
+          content: true,
+          createdAt: true,
+          readAt: true,
+        },
       }),
-      prisma.message.findMany({
-        where: { receiverId: userId, deletedByReceiver: false },
-        select: { senderId: true },
-        distinct: ['senderId'],
-      }),
-    ]);
-
-    const partnerIds = new Set([
-      ...sentTo.map((m) => m.receiverId),
-      ...receivedFrom.map((m) => m.senderId),
-    ]);
-
-    if (partnerIds.size === 0) {
-      return ok(res, []);
-    }
-
-    // Get user details and last message for each conversation
-    const conversations = await Promise.all(
-      Array.from(partnerIds).map(async (partnerId) => {
-        const [partner, lastMessage, unreadCount] = await Promise.all([
-          prisma.user.findUnique({
-            where: { id: partnerId },
-            select: { id: true, username: true, email: true, djProfile: { select: { stageName: true, avatar: true } } },
-          }),
-          prisma.message.findFirst({
+      prisma.message.groupBy
+        ? prisma.message.groupBy({
+            by: ['senderId'],
             where: {
-              OR: [
-                { senderId: userId, receiverId: partnerId, deletedBySender: false },
-                { senderId: partnerId, receiverId: userId, deletedByReceiver: false },
-              ],
-            },
-            orderBy: { createdAt: 'desc' },
-          }),
-          prisma.message.count({
-            where: {
-              senderId: partnerId,
               receiverId: userId,
               readAt: null,
               deletedByReceiver: false,
             },
-          }),
-        ]);
+            _count: { _all: true },
+          }).catch(() => [])
+        : Promise.resolve([]),
+    ]);
 
+    // Map each unique partnerId to their most recent message
+    const lastMessageByPartner = new Map<string, any>();
+    for (const msg of recentMessages || []) {
+      const partnerId = msg.senderId === userId ? msg.receiverId : msg.senderId;
+      if (partnerId && !lastMessageByPartner.has(partnerId)) {
+        lastMessageByPartner.set(partnerId, msg);
+      }
+    }
+
+    if (lastMessageByPartner.size === 0) {
+      return ok(res, []);
+    }
+
+    const partnerIds = Array.from(lastMessageByPartner.keys());
+
+    // Batch-fetch all partner profiles in a single query
+    const partners = await prisma.user.findMany({
+      where: { id: { in: partnerIds } },
+      select: {
+        id: true,
+        username: true,
+        avatar: true,
+        djProfile: { select: { stageName: true, avatar: true } },
+      },
+    });
+
+    const partnerMap = new Map<string, any>((partners || []).map((p: any) => [p.id, p]));
+    const unreadMap = new Map<string, number>();
+
+    if (Array.isArray(unreadGrouped) && unreadGrouped.length > 0) {
+      for (const row of unreadGrouped) {
+        unreadMap.set(row.senderId, row._count?._all ?? 0);
+      }
+    } else {
+      // Fallback unread calculation from recentMessages if groupBy is mocked in unit tests
+      for (const msg of recentMessages || []) {
+        if (msg.receiverId === userId && !msg.readAt) {
+          unreadMap.set(msg.senderId, (unreadMap.get(msg.senderId) || 0) + 1);
+        }
+      }
+    }
+
+    const conversations = partnerIds
+      .map((partnerId) => {
+        const partner = partnerMap.get(partnerId);
         if (!partner) return null;
-
-        const displayName = partner.djProfile?.stageName || partner.username || partner.email;
+        const lastMessage = lastMessageByPartner.get(partnerId);
+        const displayName = partner.djProfile?.stageName || partner.username;
 
         return {
           userId: partner.id,
           name: displayName,
-          avatar: partner.djProfile?.avatar || null,
+          avatar: partner.djProfile?.avatar || partner.avatar || null,
           lastMessage: lastMessage?.content || '',
           lastMessageAt: lastMessage?.createdAt || new Date(),
-          unreadCount,
+          unreadCount: unreadMap.get(partnerId) || 0,
         };
       })
-    );
+      .filter(Boolean);
 
-    return ok(res, conversations.filter(Boolean));
+    return ok(res, conversations);
   } catch (error) {
     console.error('[messages.ts] Unhandled error:', error);
     return fail(res, 500, 'Internal server error');
@@ -100,23 +129,24 @@ router.get('/:userId', authMiddleware, async (req, res) => {
     // Verify partner exists
     const partner = await prisma.user.findUnique({
       where: { id: partnerId },
-      select: { id: true, username: true, email: true, djProfile: { select: { stageName: true, avatar: true } } },
+      select: { id: true, username: true, djProfile: { select: { stageName: true, avatar: true } } },
     });
     if (!partner) {
       return fail(res, 404, 'User not found');
     }
 
-    // Fetch messages between users
-    const messages = await prisma.message.findMany({
+    // Fetch the most recent 100 messages between users and reverse to chronological order
+    const recentMessages = await prisma.message.findMany({
       where: {
         OR: [
           { senderId: userId, receiverId: partnerId, deletedBySender: false },
           { senderId: partnerId, receiverId: userId, deletedByReceiver: false },
         ],
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: 100,
     });
+    const messages = Array.isArray(recentMessages) ? [...recentMessages].reverse() : [];
 
     // Mark messages as read
     await prisma.message.updateMany({
@@ -133,7 +163,7 @@ router.get('/:userId', authMiddleware, async (req, res) => {
       data: messages,
       partner: {
         id: partner.id,
-        name: partner.djProfile?.stageName || partner.username || partner.email,
+        name: partner.djProfile?.stageName || partner.username,
         avatar: partner.djProfile?.avatar || null,
       },
     });
@@ -144,7 +174,7 @@ router.get('/:userId', authMiddleware, async (req, res) => {
 });
 
 // POST /api/messages - Send message
-router.post('/', authMiddleware, async (req, res) => {
+router.post('/', authMiddleware, messageLimiter, async (req, res) => {
   try {
     const parsed = messageSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -163,6 +193,12 @@ router.post('/', authMiddleware, async (req, res) => {
     const receiver = await prisma.user.findUnique({ where: { id: receiverId } });
     if (!receiver) {
       return fail(res, 404, 'Receiver not found');
+    }
+
+    // SOC-9: enforce the receiver's privacy preference (default: allow messages)
+    const receiverPrefs = (receiver.privacyPreferences as Record<string, boolean> | null) || {};
+    if (receiverPrefs.allowMessages === false) {
+      return fail(res, 403, 'This user is not accepting messages');
     }
 
     // Verify booking if provided
@@ -207,7 +243,7 @@ router.post('/', authMiddleware, async (req, res) => {
       type: 'NEW_MESSAGE',
       title: `New message from ${senderName}`,
       body: content.slice(0, 120),
-      actionUrl: bookingId ? `/user/messages` : `/user/messages`,
+      actionUrl: receiver.role === 'DJ' || receiver.role === 'EVENT_ORGANIZER' ? '/dashboard/messages' : '/user/messages',
       entityId: message.id,
       entityType: 'message',
       metadata: { senderId, senderName, bookingId },

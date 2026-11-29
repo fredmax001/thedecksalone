@@ -7,21 +7,21 @@ let splashHidden = false;
  * Gracefully transitions out the Deck Salone splash screen
  * across APK (Capacitor native) and Mobile Web / PWA.
  *
- * @param delayMs Brief delay before initiating the smooth fade (default 250ms)
+ * @param delayMs Brief delay before initiating the smooth fade (default 0ms)
  */
-export async function hideSplashScreen(delayMs: number = 250): Promise<void> {
+export async function hideSplashScreen(delayMs: number = 0): Promise<void> {
   if (splashDismissed) return;
   splashDismissed = true;
 
   // Safety net: force dismiss after a maximum wait so the app never hangs on splash
-  const FORCE_HIDE_TIMEOUT = 5000;
+  const FORCE_HIDE_TIMEOUT = 2500;
   const isNative = typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
 
   const doHide = async () => {
     if (splashHidden) return;
     splashHidden = true;
 
-    // 1. Dismiss HTML/PWA splash screen with smooth 400ms CSS fade
+    // 1. Dismiss HTML/PWA splash screen with smooth 220ms CSS fade
     const splashEl = document.getElementById('deck-salone-splash');
     if (splashEl) {
       splashEl.style.opacity = '0';
@@ -32,13 +32,13 @@ export async function hideSplashScreen(delayMs: number = 250): Promise<void> {
         } catch {
           // ignore
         }
-      }, 450);
+      }, 250);
     }
 
-    // 2. Dismiss native Capacitor splash screen with 400ms fade
+    // 2. Dismiss native Capacitor splash screen with 250ms fade
     if (isNative) {
       try {
-        await SplashScreen.hide({ fadeOutDuration: 400 });
+        await SplashScreen.hide({ fadeOutDuration: 250 });
       } catch (err) {
         console.debug('Native splash dismiss exception:', err);
       }

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatDate } from '@/lib/dateTime';
-import api from '@/lib/api';
+import api, { getMediaUrl } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { FeatureLock } from '@/components/FeatureLock';
@@ -505,7 +505,7 @@ export default function Analytics() {
                           <span className="text-sm font-bold text-gold">{index + 1}</span>
                         </div>
                         <img
-                          src={mix.coverImage || '/mix-placeholder.jpg'}
+                          src={getMediaUrl(mix.coverImage) || '/mix-placeholder.jpg'}
                           alt={mix.title}
                           className="w-12 h-12 rounded-lg object-cover flex-shrink-0"
                         />
@@ -578,7 +578,7 @@ export default function Analytics() {
                       {topMixes.map((mix: any) => (
                         <div key={mix.id} className="flex items-center gap-3">
                           <img
-                            src={mix.coverImage || '/mix-placeholder.jpg'}
+                            src={getMediaUrl(mix.coverImage) || '/mix-placeholder.jpg'}
                             alt={mix.title}
                             className="w-10 h-10 rounded-lg object-cover"
                           />

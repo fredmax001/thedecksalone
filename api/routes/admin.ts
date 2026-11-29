@@ -8,17 +8,28 @@ const { sendEmail } = require('../utils/email');
 const { getFrontendUrl } = require('../utils/url');
 const { withCache, clearCache } = require('../utils/cache');
 const { getSubscriptionConfig, setSubscriptionConfig } = require('../utils/subscriptionConfig');
+const { getPlatformConfig, updatePlatformConfig } = require('../utils/platformConfig');
 const { uploadBuffer, deleteFile } = require('../utils/storage');
 const { uploadAdminMedia } = require('../utils/upload');
 const { processEventImage } = require('../utils/imageProcessor');
 const { calculateProfileCompletion, sendProfileNudgeEmail, nudgeIncompleteProfiles } = require('../utils/profileCompletion');
 const { parsePagination } = require('../utils/pagination');
 const { ok, fail } = require('../utils/response');
+const { toPublicAudioUrl } = require('../utils/mixAudio');
 const { asyncHandler } = require('../middleware/asyncHandler');
 
 const router = express.Router();
 
 const BATTLE_METRIC_TYPES = ['COMPOSITE', 'PLAYS', 'STREAMS', 'FOLLOWERS', 'LIKES'];
+
+// ─── Streaming & DJ total streams helper ──────────────────────────
+
+function computeDjTotalStreams(dj: any): number {
+  if (!dj) return 0;
+  const externalStreams = (dj.streamingPlatforms || []).reduce((sum: number, p: any) => sum + (p.streams || 0), 0);
+  const mixPlays = (dj.mixes || []).reduce((sum: number, m: any) => sum + (m.plays || 0), 0);
+  return Math.max(dj.totalStreams || 0, mixPlays + externalStreams);
+}
 
 // ─── AuditLog helper ──────────────────────────────────────────────
 
@@ -66,7 +77,7 @@ const userFilterSchema = z.object({
 });
 
 const updateRoleSchema = z.object({
-  role: z.enum(['USER', 'DJ', 'ADMIN', 'MODERATOR', 'FINANCE_ADMIN', 'VERIFICATION_ADMIN']),
+  role: z.enum(['USER', 'DJ', 'EVENT_ORGANIZER', 'ADMIN', 'MODERATOR', 'FINANCE_ADMIN', 'VERIFICATION_ADMIN', 'SUPER_ADMIN']),
 });
 
 const updateUserStatusSchema = z.object({
@@ -204,7 +215,9 @@ async function getPeriodRevenue(windowStart: Date, windowEnd: Date): Promise<num
     prisma.payPalPayment.aggregate({
       where: {
         createdAt: { gte: windowStart, lt: windowEnd },
-        status: 'COMPLETED',
+        // PAY-10: paypal.ts only ever writes CREATED/CAPTURED/FAILED —
+        // filtering on 'COMPLETED' permanently zeroed this revenue stream.
+        status: 'CAPTURED',
       },
       _sum: { amountSle: true },
     }),
@@ -230,7 +243,8 @@ router.get('/stats', asyncHandler(async (req, res) => {
       totalUsers,
       totalDjs,
       totalMixes,
-      totalStreams,
+      mixStreams,
+      externalStreams,
       totalBookings,
       totalEvents,
       totalReviews,
@@ -245,6 +259,7 @@ router.get('/stats', asyncHandler(async (req, res) => {
       prisma.djProfile.count(),
       prisma.mix.count(),
       prisma.mix.aggregate({ _sum: { plays: true } }),
+      prisma.streamingPlatform.aggregate({ _sum: { streams: true } }),
       prisma.booking.count(),
       prisma.event.count(),
       prisma.review.count(),
@@ -278,7 +293,7 @@ router.get('/stats', asyncHandler(async (req, res) => {
       totalUsers,
       totalDjs,
       totalMixes,
-      totalStreams: totalStreams._sum.plays || 0,
+      totalStreams: (mixStreams._sum.plays || 0) + (externalStreams._sum.streams || 0),
       totalBookings,
       totalEvents,
       totalReviews,
@@ -301,8 +316,8 @@ router.get('/stats', asyncHandler(async (req, res) => {
   return ok(res, data);
 }));
 
-// GET /api/admin/users - List all users
-router.get('/users', asyncHandler(async (req, res) => {
+// GET /api/admin/users - List all users (full PII incl. verification docs → ADMIN/SUPER_ADMIN only; ADM-3)
+router.get('/users', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const parsed = userFilterSchema.safeParse(req.query);
   if (!parsed.success) {
     return fail(res, 400, 'Invalid filter parameters');
@@ -380,8 +395,8 @@ router.get('/users', asyncHandler(async (req, res) => {
   });
 }));
 
-// PUT /api/admin/users/:id/role - Update user role
-router.put('/users/:id/role', requireRole('ADMIN'), asyncHandler(async (req, res) => {
+// PUT /api/admin/users/:id/role - Update user role (ADM-1 / AUTH-7: hierarchy guards)
+router.put('/users/:id/role', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const parsed = updateRoleSchema.safeParse(req.body);
   if (!parsed.success) {
     return fail(res, 400, 'Invalid input', { details: parsed.error.flatten() });
@@ -396,6 +411,26 @@ router.put('/users/:id/role', requireRole('ADMIN'), asyncHandler(async (req, res
   });
   if (!targetUser) {
     return fail(res, 404, 'User not found');
+  }
+
+  // ADM-1: a SUPER_ADMIN target may only be modified by that same SUPER_ADMIN
+  if (targetUser.role === 'SUPER_ADMIN' && req.user.id !== targetId) {
+    return fail(res, 403, 'Forbidden: cannot modify a SUPER_ADMIN');
+  }
+  // ADM-1 residual: ADMIN targets require SUPER_ADMIN — an ADMIN must never
+  // ban/demote a peer ADMIN (self-service changes to one's own account are
+  // unaffected).
+  if (targetUser.role === 'ADMIN' && req.user.id !== targetId && req.user.role !== 'SUPER_ADMIN') {
+    return fail(res, 403, 'Forbidden: cannot modify an ADMIN');
+  }
+  // ADM-1/AUTH-7: refuse self-role-change for SUPER_ADMIN (prevents last-super-admin self-demotion)
+  if (req.user.role === 'SUPER_ADMIN' && req.user.id === targetId) {
+    return fail(res, 403, 'Forbidden: cannot change your own role');
+  }
+  // ADM-2: only SUPER_ADMIN can grant the ADMIN or SUPER_ADMIN role (an ADMIN
+  // must never be able to escalate themselves or others to SUPER_ADMIN).
+  if ((role === 'ADMIN' || role === 'SUPER_ADMIN') && req.user.role !== 'SUPER_ADMIN') {
+    return fail(res, 403, 'Forbidden: only SUPER_ADMIN can grant the ADMIN role');
   }
 
   const user = await prisma.user.update({
@@ -420,6 +455,17 @@ router.put('/users/:id/role', requireRole('ADMIN'), asyncHandler(async (req, res
         stageName: targetUser.username || targetUser.email.split('@')[0],
         fullName: targetUser.name || targetUser.username || '',
         isPublic: true,
+      },
+    });
+  } else if (role === 'EVENT_ORGANIZER' && !user.djProfile) {
+    await prisma.djProfile.create({
+      data: {
+        userId: targetId,
+        stageName: targetUser.name || targetUser.username || targetUser.email.split('@')[0],
+        fullName: targetUser.name || targetUser.username || '',
+        isPublic: false,
+        canReceivePayments: true,
+        canViewAnalytics: true,
       },
     });
   } else if (role !== 'DJ' && user.djProfile?.isPublic) {
@@ -453,13 +499,13 @@ router.put('/users/:id/role', requireRole('ADMIN'), asyncHandler(async (req, res
     req,
   });
 
-  invalidateUserAuthCache(targetId);
+  await invalidateUserAuthCache(targetId); // AUTH-1
 
   return ok(res, updatedUser);
 }));
 
-// PUT /api/admin/users/:id/status - Update user account status
-router.put('/users/:id/status', requireRole('ADMIN'), asyncHandler(async (req, res) => {
+// PUT /api/admin/users/:id/status - Update user account status (ADM-1: hierarchy guard)
+router.put('/users/:id/status', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const parsed = updateUserStatusSchema.safeParse(req.body);
   if (!parsed.success) {
     return fail(res, 400, 'Invalid input', { details: parsed.error.flatten() });
@@ -467,6 +513,25 @@ router.put('/users/:id/status', requireRole('ADMIN'), asyncHandler(async (req, r
 
   const { status } = parsed.data;
   const targetId = req.params.id;
+
+  const targetUser = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { id: true, role: true },
+  });
+  if (!targetUser) {
+    return fail(res, 404, 'User not found');
+  }
+
+  // ADM-1: a SUPER_ADMIN target may only be modified by that same SUPER_ADMIN
+  if (targetUser.role === 'SUPER_ADMIN' && req.user.id !== targetId) {
+    return fail(res, 403, 'Forbidden: cannot modify a SUPER_ADMIN');
+  }
+  // ADM-1 residual: ADMIN targets require SUPER_ADMIN — an ADMIN must never
+  // ban/demote a peer ADMIN (self-service changes to one's own account are
+  // unaffected).
+  if (targetUser.role === 'ADMIN' && req.user.id !== targetId && req.user.role !== 'SUPER_ADMIN') {
+    return fail(res, 403, 'Forbidden: cannot modify an ADMIN');
+  }
 
   const [user] = await prisma.$transaction([
     prisma.user.update({
@@ -490,7 +555,7 @@ router.put('/users/:id/status', requireRole('ADMIN'), asyncHandler(async (req, r
     req,
   });
 
-  invalidateUserAuthCache(targetId);
+  await invalidateUserAuthCache(targetId); // AUTH-1
 
   return ok(res, user);
 }));
@@ -638,7 +703,7 @@ router.put('/djs/:id/request-info', requireRole('ADMIN', 'VERIFICATION_ADMIN'), 
 }));
 
 // GET /api/admin/bookings - List all bookings
-router.get('/bookings', asyncHandler(async (req, res) => {
+router.get('/bookings', requireRole('ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN'), asyncHandler(async (req, res) => {
   const { status, page, limit } = req.query;
   const { page: pageNum, limit: limitNum, skip } = parsePagination({ page, limit });
 
@@ -668,7 +733,7 @@ router.get('/bookings', asyncHandler(async (req, res) => {
 }));
 
 // PUT /api/admin/bookings/:id/status - Override booking status
-router.put('/bookings/:id/status', asyncHandler(async (req, res) => {
+router.put('/bookings/:id/status', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const parsed = bookingStatusSchema.safeParse(req.body);
   if (!parsed.success) {
     return fail(res, 400, 'Invalid input');
@@ -726,27 +791,41 @@ router.put('/mixes/:id/feature', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandl
   return ok(res, mix);
 }));
 
-// PUT /api/admin/djs/:id/hall-of-fame - Toggle DJ Hall of Fame status
+// PUT /api/admin/djs/:id/hall-of-fame - Toggle or set DJ Hall of Fame status.
+// An explicit boolean `value` makes the operation idempotent (safe to retry);
+// omitting it preserves the legacy toggle behavior.
+const hallOfFameSchema = z.object({ value: z.boolean().optional() });
+
 router.put('/djs/:id/hall-of-fame', requireRole('ADMIN'), asyncHandler(async (req, res) => {
+  const parsed = hallOfFameSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return fail(res, 400, 'Invalid input');
+  }
+
   const dj = await prisma.djProfile.findUnique({ where: { id: req.params.id } });
   if (!dj) return fail(res, 404, 'DJ not found');
 
   const updated = await prisma.djProfile.update({
     where: { id: req.params.id },
-    data: { hallOfFame: !dj.hallOfFame },
+    data: { hallOfFame: parsed.data.value !== undefined ? parsed.data.value : !dj.hallOfFame },
   });
 
   return ok(res, { id: updated.id, hallOfFame: updated.hallOfFame, stageName: updated.stageName });
 }));
 
-// PUT /api/admin/mixes/:id/hall-of-fame - Toggle Mix Hall of Fame status
+// PUT /api/admin/mixes/:id/hall-of-fame - Toggle or set Mix Hall of Fame status
 router.put('/mixes/:id/hall-of-fame', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
+  const parsed = hallOfFameSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return fail(res, 400, 'Invalid input');
+  }
+
   const mix = await prisma.mix.findUnique({ where: { id: req.params.id } });
   if (!mix) return fail(res, 404, 'Mix not found');
 
   const updated = await prisma.mix.update({
     where: { id: req.params.id },
-    data: { hallOfFame: !mix.hallOfFame },
+    data: { hallOfFame: parsed.data.value !== undefined ? parsed.data.value : !mix.hallOfFame },
   });
 
   return ok(res, { id: updated.id, hallOfFame: updated.hallOfFame, title: updated.title });
@@ -802,7 +881,7 @@ router.put('/djs/:id/ranking', requireRole('ADMIN'), asyncHandler(async (req, re
 }));
 
 // POST /api/admin/rankings/recalculate - Trigger full ranking recalculation
-router.post('/rankings/recalculate', asyncHandler(async (req, res) => {
+router.post('/rankings/recalculate', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const ranked = await recalculateAllRankings();
   return ok(res, { message: 'Rankings recalculated successfully', totalDjs: ranked.length });
 }));
@@ -848,10 +927,11 @@ router.get('/analytics', asyncHandler(async (req, res) => {
         const dEnd = new Date(start.getFullYear(), start.getMonth(), d + 1);
         if (dStart > now) break;
 
-        const [users, djs, mixes, bookings, revenue, visits] = await Promise.all([
+        const [users, djs, mixes, streams, bookings, revenue, visits] = await Promise.all([
           prisma.user.count({ where: { createdAt: { gte: dStart, lt: dEnd } } }),
           prisma.djProfile.count({ where: { createdAt: { gte: dStart, lt: dEnd } } }),
           prisma.mix.count({ where: { createdAt: { gte: dStart, lt: dEnd } } }),
+          prisma.mixPlay.count({ where: { createdAt: { gte: dStart, lt: dEnd } } }),
           prisma.booking.count({ where: { createdAt: { gte: dStart, lt: dEnd } } }),
           getPeriodRevenue(dStart, dEnd),
           prisma.siteVisit.count({ where: { createdAt: { gte: dStart, lt: dEnd } } }),
@@ -863,6 +943,7 @@ router.get('/analytics', asyncHandler(async (req, res) => {
           users,
           djs,
           mixes,
+          streams,
           bookings,
           revenue,
           visits,
@@ -875,10 +956,11 @@ router.get('/analytics', asyncHandler(async (req, res) => {
         const mEnd = new Date(curStart.getFullYear(), curStart.getMonth() + 1, 1);
         const label = mStart.toLocaleString('en-US', { month: 'short', year: '2-digit' });
 
-        const [users, djs, mixes, bookings, revenue, visits] = await Promise.all([
+        const [users, djs, mixes, streams, bookings, revenue, visits] = await Promise.all([
           prisma.user.count({ where: { createdAt: { gte: mStart, lt: mEnd } } }),
           prisma.djProfile.count({ where: { createdAt: { gte: mStart, lt: mEnd } } }),
           prisma.mix.count({ where: { createdAt: { gte: mStart, lt: mEnd } } }),
+          prisma.mixPlay.count({ where: { createdAt: { gte: mStart, lt: mEnd } } }),
           prisma.booking.count({ where: { createdAt: { gte: mStart, lt: mEnd } } }),
           getPeriodRevenue(mStart, mEnd),
           prisma.siteVisit.count({ where: { createdAt: { gte: mStart, lt: mEnd } } }),
@@ -890,6 +972,7 @@ router.get('/analytics', asyncHandler(async (req, res) => {
           users,
           djs,
           mixes,
+          streams,
           bookings,
           revenue,
           visits,
@@ -899,10 +982,11 @@ router.get('/analytics', asyncHandler(async (req, res) => {
       }
     }
 
-    const [totalUsers, totalDjs, totalMixes, totalBookings, totalRevenue, totalVisits] = await Promise.all([
+    const [totalUsers, totalDjs, totalMixes, totalStreams, totalBookings, totalRevenue, totalVisits] = await Promise.all([
       prisma.user.count({ where: { createdAt: { gte: start, lt: end } } }),
       prisma.djProfile.count({ where: { createdAt: { gte: start, lt: end } } }),
       prisma.mix.count({ where: { createdAt: { gte: start, lt: end } } }),
+      prisma.mixPlay.count({ where: { createdAt: { gte: start, lt: end } } }),
       prisma.booking.count({ where: { createdAt: { gte: start, lt: end } } }),
       getPeriodRevenue(start, end),
       prisma.siteVisit.count({ where: { createdAt: { gte: start, lt: end } } }),
@@ -940,19 +1024,31 @@ router.get('/analytics', asyncHandler(async (req, res) => {
       else ageBrackets['18-24']++;
     });
 
+    const parseVisitPlatform = (rawUa?: string | null): 'app' | 'mobile' | 'web' => {
+      if (!rawUa) return 'web';
+      const ua = rawUa.toLowerCase();
+      if (ua.startsWith('[app]') || ua.includes('capacitor') || ua.includes('decksalone-native') || ua.includes('mobile-app')) {
+        return 'app';
+      }
+      if (ua.startsWith('[mobile]') || /mobile|iphone|ipod|android/i.test(ua)) {
+        return 'mobile';
+      }
+      return 'web';
+    };
+
     const recentVisits = await prisma.siteVisit.findMany({
       where: { createdAt: { gte: start, lt: end }, userAgent: { not: null } },
       select: { userAgent: true },
-      take: 500,
+      take: 1000,
     });
+    let appCount = 0;
     let mobileCount = 0;
-    let desktopCount = 0;
-    let tabletCount = 0;
+    let webCount = 0;
     recentVisits.forEach((v: any) => {
-      const ua = (v.userAgent || '').toLowerCase();
-      if (/ipad|tablet|(android(?!.*mobile))/i.test(ua)) tabletCount++;
-      else if (/mobile|iphone|ipod|android/i.test(ua)) mobileCount++;
-      else desktopCount++;
+      const p = parseVisitPlatform(v.userAgent);
+      if (p === 'app') appCount++;
+      else if (p === 'mobile') mobileCount++;
+      else webCount++;
     });
 
     const [topCountries, topCities] = await Promise.all([
@@ -972,6 +1068,214 @@ router.get('/analytics', asyncHandler(async (req, res) => {
       }),
     ]);
 
+    // ─── Engagement, Page Breakdown, Traffic Sources & Activity ───
+    const uniqueVisitorsGroup = await prisma.siteVisit.groupBy({
+      by: ['ipHash'],
+      where: { createdAt: { gte: start, lt: end }, ipHash: { not: null } },
+      _count: { id: true },
+    });
+    const uniqueVisitors = uniqueVisitorsGroup.length || Math.min(totalVisits, 1);
+    const pagesPerVisitor = uniqueVisitors > 0 ? Number((totalVisits / uniqueVisitors).toFixed(1)) : 1;
+    const streamConversionRate = uniqueVisitors > 0 ? Number(((totalStreams / uniqueVisitors) * 100).toFixed(1)) : 0;
+
+    const topPagesRaw = await prisma.siteVisit.groupBy({
+      by: ['path'],
+      where: { createdAt: { gte: start, lt: end }, path: { not: null } },
+      _count: { path: true },
+      orderBy: { _count: { path: 'desc' } },
+      take: 10,
+    });
+
+    const formatPageMeta = (rawPath: string) => {
+      const clean = (rawPath || '/').split('?')[0].replace(/\/+$/, '') || '/';
+      if (clean === '/') return { label: 'Home Page', category: 'Landing' };
+      if (clean === '/discover') return { label: 'Discover / Feed', category: 'Music' };
+      if (clean === '/mixes') return { label: 'Mix Hub', category: 'Music' };
+      if (clean.startsWith('/mixes/')) return { label: `Mix: ${clean.replace('/mixes/', '')}`, category: 'Music' };
+      if (clean === '/djs') return { label: 'DJ Directory', category: 'DJs' };
+      if (clean.startsWith('/djs/')) return { label: `DJ Profile: ${clean.replace('/djs/', '')}`, category: 'DJs' };
+      if (clean === '/rankings') return { label: 'Leaderboard & Rankings', category: 'Charts' };
+      if (clean === '/events') return { label: 'Events Hub', category: 'Events' };
+      if (clean.startsWith('/events/')) return { label: 'Event Details & Tickets', category: 'Events' };
+      if (clean === '/playlists') return { label: 'Official Playlists', category: 'Music' };
+      if (clean === '/hall-of-fame') return { label: 'Hall of Fame', category: 'Charts' };
+      if (clean === '/pricing') return { label: 'Pro Pricing & Upgrades', category: 'Pro' };
+      if (clean === '/login' || clean === '/register') return { label: 'Auth & Onboarding', category: 'Account' };
+      if (clean.startsWith('/dashboard')) return { label: 'DJ Portal', category: 'Portal' };
+      if (clean.startsWith('/user')) return { label: 'User Dashboard', category: 'Portal' };
+      return { label: clean, category: 'General' };
+    };
+
+    const topPages = topPagesRaw.map((p: any) => {
+      const meta = formatPageMeta(p.path);
+      const visits = p._count.path;
+      const percentage = totalVisits > 0 ? Math.round((visits / totalVisits) * 100) : 0;
+      return {
+        path: p.path,
+        label: meta.label,
+        category: meta.category,
+        visits,
+        percentage,
+      };
+    });
+
+    const recentReferrers = await prisma.siteVisit.findMany({
+      where: { createdAt: { gte: start, lt: end } },
+      select: { referrer: true },
+      take: 1000,
+    });
+
+    const sourceCounts: Record<string, number> = {
+      'Direct / App': 0,
+      'Instagram': 0,
+      'WhatsApp': 0,
+      'Facebook': 0,
+      'Google Search': 0,
+      'TikTok': 0,
+      'Twitter / X': 0,
+      'Other': 0,
+    };
+
+    recentReferrers.forEach((r: any) => {
+      const ref = (r.referrer || '').toLowerCase();
+      if (!ref || ref.includes('decksalone.com') || ref.includes('localhost')) {
+        sourceCounts['Direct / App']++;
+      } else if (ref.includes('instagram.com')) {
+        sourceCounts['Instagram']++;
+      } else if (ref.includes('whatsapp') || ref.includes('wa.me')) {
+        sourceCounts['WhatsApp']++;
+      } else if (ref.includes('facebook.com') || ref.includes('fb.me') || ref.includes('fb.com')) {
+        sourceCounts['Facebook']++;
+      } else if (ref.includes('google.')) {
+        sourceCounts['Google Search']++;
+      } else if (ref.includes('tiktok.com')) {
+        sourceCounts['TikTok']++;
+      } else if (ref.includes('twitter.com') || ref.includes('t.co') || ref.includes('x.com')) {
+        sourceCounts['Twitter / X']++;
+      } else {
+        sourceCounts['Other']++;
+      }
+    });
+
+    const totalRefSamples = recentReferrers.length || 1;
+    const sourceColors: Record<string, string> = {
+      'Direct / App': '#f4e059',
+      'Instagram': '#EC4899',
+      'WhatsApp': '#22C55E',
+      'Facebook': '#1877F2',
+      'Google Search': '#4285F4',
+      'TikTok': '#EE1D52',
+      'Twitter / X': '#1DA1F2',
+      'Other': '#8B5CF6',
+    };
+
+    const trafficSources = Object.entries(sourceCounts)
+      .filter(([_, count]) => count > 0)
+      .map(([source, count]) => ({
+        source,
+        visits: count,
+        percentage: Math.round((count / totalRefSamples) * 100),
+        color: sourceColors[source] || '#6B7280',
+      }))
+      .sort((a, b) => b.visits - a.visits);
+
+    const topMixPlays = await prisma.mixPlay.groupBy({
+      by: ['mixId'],
+      where: { createdAt: { gte: start, lt: end } },
+      _count: { mixId: true },
+      orderBy: { _count: { mixId: 'desc' } },
+      take: 6,
+    });
+
+    let topStreamedMixes: any[] = [];
+    if (topMixPlays.length > 0) {
+      const mixMap = new Map(topMixPlays.map((p: any) => [p.mixId, p._count.mixId]));
+      const mixDetails = await prisma.mix.findMany({
+        where: { id: { in: topMixPlays.map((p: any) => p.mixId) } },
+        select: {
+          id: true,
+          title: true,
+          coverImage: true,
+          genre: true,
+          plays: true,
+          dj: { select: { id: true, stageName: true, avatar: true } },
+        },
+      });
+
+      topStreamedMixes = mixDetails.map((m: any) => ({
+        id: m.id,
+        title: m.title,
+        coverImage: m.coverImage,
+        genre: m.genre,
+        djName: m.dj?.stageName || 'DJ',
+        djAvatar: m.dj?.avatar,
+        periodPlays: mixMap.get(m.id) || 0,
+        totalPlays: m.plays,
+      })).sort((a: any, b: any) => b.periodPlays - a.periodPlays);
+    }
+
+    const [recentVisitsForFeed, recentPlaysForFeed] = await Promise.all([
+      prisma.siteVisit.findMany({
+        where: { createdAt: { gte: start, lt: end } },
+        select: {
+          id: true,
+          path: true,
+          city: true,
+          country: true,
+          createdAt: true,
+          userId: true,
+          userAgent: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 16,
+      }),
+      prisma.mixPlay.findMany({
+        where: { createdAt: { gte: start, lt: end } },
+        select: {
+          id: true,
+          createdAt: true,
+          mix: {
+            select: {
+              id: true,
+              title: true,
+              coverImage: true,
+              dj: { select: { stageName: true } },
+            },
+          },
+          userId: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 16,
+      }),
+    ]);
+
+    const recentActivity = [
+      ...recentPlaysForFeed.map((p: any) => ({
+        id: `play-${p.id}`,
+        type: 'stream',
+        title: `Listened to "${p.mix?.title || 'Mix'}"`,
+        subtitle: p.mix?.dj?.stageName ? `by ${p.mix.dj.stageName}` : 'Audio Stream',
+        coverImage: p.mix?.coverImage,
+        platform: 'stream',
+        timestamp: p.createdAt,
+        isRegistered: !!p.userId,
+      })),
+      ...recentVisitsForFeed.map((v: any) => {
+        const meta = formatPageMeta(v.path || '/');
+        const loc = [v.city, v.country].filter(Boolean).join(', ') || 'Global';
+        const platform = parseVisitPlatform(v.userAgent);
+        return {
+          id: `visit-${v.id}`,
+          type: 'visit',
+          title: `Browsed ${meta.label}`,
+          subtitle: loc,
+          platform,
+          timestamp: v.createdAt,
+          isRegistered: !!v.userId,
+        };
+      }),
+    ].sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()).slice(0, 24);
+
     const availableMonths: { key: string; label: string; shortLabel: string }[] = [];
     for (let i = 0; i < 12; i++) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -986,6 +1290,7 @@ router.get('/analytics', asyncHandler(async (req, res) => {
         totalUsers,
         totalDjs,
         totalMixes,
+        totalStreams,
         totalBookings,
         totalRevenue,
         totalVisits,
@@ -994,14 +1299,31 @@ router.get('/analytics', asyncHandler(async (req, res) => {
         gender: genderMap,
         age: ageBrackets,
         devices: {
+          app: appCount,
           mobile: mobileCount,
-          desktop: desktopCount,
-          tablet: tabletCount,
+          web: webCount,
+          desktop: webCount,
+          tablet: 0,
         },
       },
       geography: {
         countries: topCountries.map((r: any) => ({ name: r.country, visits: r._count.country })),
         cities: topCities.map((r: any) => ({ name: r.city, visits: r._count.city })),
+      },
+      engagement: {
+        funnel: {
+          totalVisits,
+          uniqueVisitors,
+          pagesPerVisitor,
+          totalStreams,
+          streamConversionRate,
+          totalUsers,
+          totalBookings,
+        },
+        topPages,
+        trafficSources,
+        topStreamedMixes,
+        recentActivity,
       },
       availableMonths,
       filteredRange: range,
@@ -1039,8 +1361,8 @@ router.get('/geography', asyncHandler(async (req, res) => {
     });
 }));
 
-// GET /api/admin/payments - All payments with pagination
-router.get('/payments', asyncHandler(async (req, res) => {
+// GET /api/admin/payments - All payments with pagination (ADM-3: ADMIN/SUPER_ADMIN/FINANCE_ADMIN)
+router.get('/payments', requireRole('ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN'), asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination({ page: req.query.page, limit: req.query.limit });
 
   const [payments, total] = await Promise.all([
@@ -1066,7 +1388,10 @@ router.get('/payments', asyncHandler(async (req, res) => {
 // GET /api/admin/pro-subscription-requests - Manual Orange Money Pro requests
 router.get('/pro-subscription-requests', requireRole('ADMIN', 'FINANCE_ADMIN'), asyncHandler(async (req, res) => {
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-  const where = status && status !== 'all' ? { status } : {};
+  const where = {
+    NOT: { proofUrl: 'restorable_snapshot' },
+    ...(status && status !== 'all' ? { status } : {}),
+  };
 
   const requests = await prisma.proSubscriptionRequest.findMany({
     where,
@@ -1116,19 +1441,30 @@ router.post('/pro-subscription-requests/:id/approve', requireRole('ADMIN', 'FINA
     return fail(res, 404, 'Subscription request not found');
   }
 
-  const targetUserId = request.userId || request.dj?.userId;
-  if (targetUserId) {
-    await activateSubscriptionFeatures(targetUserId, request.plan);
-  }
-
-  const updated = await prisma.proSubscriptionRequest.update({
-    where: { id: request.id },
+  // PAY-1: atomic claim — only one concurrent/duplicate approval can win the
+  // transition out of 'pending'. activateSubscriptionFeatures stacks paid
+  // months, so a double-approve would grant multiples of the paid period.
+  const claim = await prisma.proSubscriptionRequest.updateMany({
+    where: { id: request.id, status: 'pending' },
     data: {
       status: 'approved',
       reviewedById: req.user.id,
       adminNote: parsed.data.note || null,
       reviewedAt: new Date(),
     },
+  });
+
+  if (claim.count === 0) {
+    return fail(res, 409, 'Request already processed');
+  }
+
+  const targetUserId = request.userId || request.dj?.userId;
+  if (targetUserId) {
+    await activateSubscriptionFeatures(targetUserId, request.plan);
+  }
+
+  const updated = await prisma.proSubscriptionRequest.findUnique({
+    where: { id: request.id },
     include: {
       dj: {
         select: {
@@ -1188,14 +1524,24 @@ router.post('/pro-subscription-requests/:id/reject', requireRole('ADMIN', 'FINAN
     return fail(res, 404, 'Subscription request not found');
   }
 
-  const updated = await prisma.proSubscriptionRequest.update({
-    where: { id: request.id },
+  // PAY-1: same atomic claim as approve — a processed request cannot be
+  // rejected again.
+  const claim = await prisma.proSubscriptionRequest.updateMany({
+    where: { id: request.id, status: 'pending' },
     data: {
       status: 'rejected',
       reviewedById: req.user.id,
       adminNote: parsed.data.note || null,
       reviewedAt: new Date(),
     },
+  });
+
+  if (claim.count === 0) {
+    return fail(res, 409, 'Request already processed');
+  }
+
+  const updated = await prisma.proSubscriptionRequest.findUnique({
+    where: { id: request.id },
     include: {
       dj: {
         select: {
@@ -1237,8 +1583,8 @@ router.post('/pro-subscription-requests/:id/reject', requireRole('ADMIN', 'FINAN
   return ok(res, updated);
 }));
 
-// GET /api/admin/messages - Recent message threads overview
-router.get('/messages', asyncHandler(async (req, res) => {
+// GET /api/admin/messages - Recent message threads overview (ADM-3: private DM snippets → ADMIN/SUPER_ADMIN only)
+router.get('/messages', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const messages = await prisma.message.findMany({
     orderBy: { createdAt: 'desc' },
     take: 50,
@@ -1272,7 +1618,7 @@ router.get('/messages', asyncHandler(async (req, res) => {
 }));
 
 // GET /api/admin/staff - Users with elevated roles
-router.get('/staff', asyncHandler(async (req, res) => {
+router.get('/staff', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const staff = await prisma.user.findMany({
     where: {
       role: { in: ['ADMIN', 'MODERATOR', 'FINANCE_ADMIN', 'VERIFICATION_ADMIN'] },
@@ -1353,7 +1699,7 @@ router.get('/djs', asyncHandler(async (req, res) => {
       take: limitNum,
       include: {
         user: { select: { id: true, email: true, status: true, createdAt: true } },
-        mixes: { select: { id: true } },
+        mixes: { select: { id: true, plays: true } },
         bookingsAsDj: { select: { id: true, status: true } },
         streamingPlatforms: true,
         followers: { select: { id: true } },
@@ -1374,7 +1720,7 @@ router.get('/djs', asyncHandler(async (req, res) => {
     hallOfFame: dj.hallOfFame,
     rankingPosition: dj.rankingPosition,
     rankingScore: dj.rankingScore,
-    totalStreams: dj.streamingPlatforms.reduce((sum: number, p: any) => sum + (p.streams || 0), 0),
+    totalStreams: computeDjTotalStreams(dj),
     totalFollowers: dj.followers.length,
     totalMixes: dj.mixes.length,
     totalBookings: dj.bookingsAsDj.length,
@@ -1392,7 +1738,8 @@ router.get('/djs', asyncHandler(async (req, res) => {
 }));
 
 // PUT /api/admin/djs/:id/suspend - Toggle DJ visibility (suspend)
-router.put('/djs/:id/suspend', requireRole('ADMIN', 'MODERATOR'), asyncHandler(async (req, res) => {
+// MOD-1: ADMIN only (client usage is admin-only; moderators must not write user.status / unban users)
+router.put('/djs/:id/suspend', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const targetId = req.params.id;
   const dj = await prisma.djProfile.findUnique({ where: { id: targetId } });
   if (!dj) return fail(res, 404, 'DJ not found');
@@ -1410,6 +1757,10 @@ router.put('/djs/:id/suspend', requireRole('ADMIN', 'MODERATOR'), asyncHandler(a
       data: { status: newUserStatus },
     }),
   ]);
+
+  // AUTH-1 residual: user.status changed — drop the cached auth session so the
+  // suspended/reinstated user cannot keep acting for up to 30s via the cache.
+  await invalidateUserAuthCache(dj.userId);
 
   await createAuditLog({
     actorId: req.user.id,
@@ -1444,7 +1795,7 @@ router.delete('/djs/:id', requireRole('ADMIN'), asyncHandler(async (req, res) =>
 }));
 
 // GET /api/admin/mixes - All mixes on platform (public & private)
-router.get('/mixes', async (req, res) => {
+router.get('/mixes', requireRole('ADMIN', 'SUPER_ADMIN'), async (req, res) => {
   try {
     const { featured, isPublic, hallOfFame, search, page, limit } = req.query;
     const { page: pageNum, limit: limitNum, skip } = parsePagination({ page, limit }, { defaultLimit: 50, maxLimit: 200 });
@@ -1480,7 +1831,7 @@ router.get('/mixes', async (req, res) => {
 
     return res.json({
       success: true,
-      data: mixes,
+      data: mixes.map(toPublicAudioUrl),
       meta: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
     });
   } catch (error: any) {
@@ -1532,7 +1883,7 @@ router.get('/events', asyncHandler(async (req, res) => {
 
   return res.json({
     success: true,
-    data: events,
+    data: events.map(({ onsitePassword: _op, ...rest }: any) => rest),
     meta: { total, page: pageNum, limit: limitNum, totalPages: Math.ceil(total / limitNum) },
   });
 }));
@@ -1544,6 +1895,7 @@ router.get('/rankings', asyncHandler(async (req, res) => {
     orderBy: { rankingPosition: 'asc' },
     take: 100,
     include: {
+      mixes: { select: { plays: true } },
       streamingPlatforms: { select: { streams: true } },
       followers: { select: { id: true } },
     },
@@ -1559,7 +1911,7 @@ router.get('/rankings', asyncHandler(async (req, res) => {
     digitalScore: dj.digitalScore,
     industryScore: dj.industryScore,
     communityScore: dj.communityScore,
-    totalStreams: dj.streamingPlatforms.reduce((sum: number, p: any) => sum + (p.streams || 0), 0),
+    totalStreams: computeDjTotalStreams(dj),
     totalFollowers: dj.followers.length,
     verified: dj.verified,
   }));
@@ -1582,7 +1934,7 @@ router.get('/rankings/history', asyncHandler(async (req, res) => {
 }));
 
 // GET /api/admin/notifications - Recent system notifications (derived from DB activity)
-router.get('/notifications', asyncHandler(async (req, res) => {
+router.get('/notifications', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const limit = Math.min(50, parseInt(req.query.limit) || 20);
   const userId = req.user?.id;
 
@@ -1632,7 +1984,7 @@ router.get('/notifications', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/admin/notifications/mark-read - Mark all admin notifications as read
-router.post('/notifications/mark-read', asyncHandler(async (req, res) => {
+router.post('/notifications/mark-read', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const userId = req.user?.id;
   if (!userId) return fail(res, 401, 'Unauthorized');
 
@@ -1656,7 +2008,7 @@ router.post('/notifications/mark-read', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/admin/notifications/clear - Clear all current admin notifications
-router.post('/notifications/clear', asyncHandler(async (req, res) => {
+router.post('/notifications/clear', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const userId = req.user?.id;
   if (!userId) return fail(res, 401, 'Unauthorized');
 
@@ -2043,6 +2395,7 @@ router.post('/notifications', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(
     });
 
     if (recipients.length === 0) {
+      // ADM-5: counts only — never expose matched users' phone numbers.
       return ok(res, {
           id: `notif-${Date.now()}`,
           type, target, title, message,
@@ -2051,7 +2404,8 @@ router.post('/notifications', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(
           emailsSent: 0,
           emailsFailed: 0,
           totalRecipients: 0,
-          whatsappTargets,
+          notificationCount: 0,
+          whatsappCount: whatsappTargets.length,
           info: 'No email users match the target criteria',
         });
     }
@@ -2084,7 +2438,6 @@ router.post('/notifications', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(
     </td></tr>
     <tr><td style="text-align:center;padding-top:24px;border-top:1px solid #222">
       <a href="${frontendUrl}" style="display:inline-block;background:#f4e059;color:#000;font-weight:700;padding:12px 32px;border-radius:8px;text-decoration:none;font-size:14px">Visit Deck Salone</a>
-      <p style="color:#444;font-size:11px;margin:16px 0 0">If you no longer wish to receive these emails, contact <a href="mailto:support@decksalone.com" style="color:#f4e059">support@decksalone.com</a></p>
     </td></tr>
   </table>
 </td></tr>
@@ -2097,7 +2450,7 @@ router.post('/notifications', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(
       const batch = recipients.slice(i, i + BATCH_SIZE);
       const results = await Promise.allSettled(
         batch.map((user) =>
-          sendEmail({ to: user.email, subject: title, text: message, html })
+          sendEmail({ to: user.email, userId: user.id, category: 'marketing', subject: title, text: message, html })
         )
       );
       results.forEach((result, idx) => {
@@ -2123,14 +2476,16 @@ router.post('/notifications', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(
       emailsSent,
       emailsFailed,
       totalRecipients: emailsSent + emailsFailed,
+      // ADM-5: counts only — the per-user phone/whatsappUrl list must never
+      // leave the API (it exposed every matched user's phone number).
+      notificationCount: emailsSent + emailsFailed,
       whatsappCount: whatsappTargets.length,
-      whatsappTargets,
       errors: emailErrors.slice(0, 5),
     });
 }));
 
 // GET /api/admin/security-logs - Security events from DB activity
-router.get('/security-logs', asyncHandler(async (req, res) => {
+router.get('/security-logs', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const limit = Math.min(50, parseInt(req.query.limit) || 20);
 
   const [recentUsers, roleChanges, failedBookings, suspendedDjs] = await Promise.all([
@@ -2151,7 +2506,7 @@ router.get('/security-logs', asyncHandler(async (req, res) => {
 }));
 
 // GET /api/admin/subscriptions - Subscription overview (derived from DJ tiers)
-router.get('/subscriptions', asyncHandler(async (req, res) => {
+router.get('/subscriptions', requireRole('ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN'), asyncHandler(async (req, res) => {
   const [config, djCount, proDjCount, legendDjCount, pendingRequests, approvedRevenue, activeBookings] = await Promise.all([
     getSubscriptionConfig(),
     prisma.djProfile.count(),
@@ -2366,8 +2721,8 @@ router.delete('/ads/:id', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(asyn
   return res.json({ success: true, message: 'Campaign deleted successfully' });
 }));
 
-// PUT /api/admin/campaigns/:id - Alias for updating campaign
-router.put('/campaigns/:id', asyncHandler(async (req, res) => {
+// PUT /api/admin/campaigns/:id - Alias for updating campaign (ADM-3: ADMIN/SUPER_ADMIN only)
+router.put('/campaigns/:id', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const parsed = updateAdSchema.safeParse(req.body);
   if (!parsed.success) {
     return fail(res, 400, 'Invalid input', { details: parsed.error.flatten() });
@@ -2474,7 +2829,6 @@ router.post('/broadcast-email', requireRole('ADMIN'), asyncHandler(async (req, r
     <div style="margin-top:32px;padding-top:16px;border-top:1px solid #eee;text-align:center;color:#666;font-size:12px">
       <p>Deck Salone — The Premier DJ Platform</p>
       <p><a href="${frontendUrl}" style="color:#f4e059">${frontendUrl}</a></p>
-      <p style="margin-top:8px">If you no longer wish to receive these emails, please contact <a href="mailto:support@decksalone.com" style="color:#f4e059">support@decksalone.com</a></p>
     </div>
   </div>`;
 
@@ -2490,6 +2844,8 @@ router.post('/broadcast-email', requireRole('ADMIN'), asyncHandler(async (req, r
       batch.map((user) =>
         sendEmail({
           to: user.email,
+          userId: user.id,
+          category: 'marketing',
           subject,
           text: message,
           html,
@@ -2810,9 +3166,9 @@ router.post('/test-email', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any,
     }
     const result = await sendEmail({
       to,
-      subject: '✅ Deck Salone — Hostinger SMTP Test Email',
+      subject: 'Deck Salone — Hostinger SMTP Test Email',
       text: `This is an instant test email from Deck Salone Admin Dashboard sent to ${to}. Your Hostinger SMTP configuration (support@decksalone.com) is active and delivering correctly!`,
-      html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:32px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0;">DECK SALONE</h1><p style="color:#22c55e;font-size:18px;font-weight:bold;margin:16px 0 8px;">✅ Hostinger SMTP is Working!</p><p style="color:#aaa;font-size:14px;">This test email was successfully dispatched via support@decksalone.com to <strong>${to}</strong> at ${new Date().toUTCString()}.</p></td></tr></table></td></tr></table></body></html>`
+      html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:32px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0;">DECK SALONE</h1><p style="color:#22c55e;font-size:18px;font-weight:bold;margin:16px 0 8px;">Hostinger SMTP is Working</p><p style="color:#aaa;font-size:14px;">This test email was successfully dispatched via support@decksalone.com to <strong>${to}</strong> at ${new Date().toUTCString()}.</p></td></tr></table></td></tr></table></body></html>`
     });
     if (!result.success) {
       return fail(res, 500, result.error || 'Failed to send test email');
@@ -2883,7 +3239,7 @@ router.post('/nudge-incomplete-profiles', requireRole('ADMIN', 'SUPER_ADMIN'), a
 // ───────────────────────────────────────────────────────────────────
 // POST /api/admin/trigger-birthday-emails - Trigger DJ birthday emails
 // ───────────────────────────────────────────────────────────────────
-router.post('/trigger-birthday-emails', async (req: any, res: any) => {
+router.post('/trigger-birthday-emails', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
   try {
     const today = new Date();
     const month = today.getMonth() + 1;
@@ -2907,9 +3263,9 @@ router.post('/trigger-birthday-emails', async (req: any, res: any) => {
       const name = u.djProfile?.stageName || u.username || 'Friend';
       await sendEmail({
         to: u.email,
-        subject: `🎉 Happy Birthday from Deck Salone, ${name}!`,
+        subject: `Happy Birthday from Deck Salone, ${name}!`,
         text: `Happy Birthday ${name}! Wishing you maximum success and great vibes from the entire Deck Salone team!`,
-        html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:36px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0 0 16px;">DECK SALONE</h1><div style="font-size:48px;">🎂🎉</div><h2 style="color:#fff;margin:16px 0 8px;">Happy Birthday, ${name}!</h2><p style="color:#aaa;font-size:14px;line-height:1.6;">Wishing you an incredible birthday filled with music, joy, and success!</p></td></tr></table></td></tr></table></body></html>`
+        html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:36px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0 0 16px;">DECK SALONE</h1><h2 style="color:#fff;margin:16px 0 8px;">Happy Birthday, ${name}!</h2><p style="color:#aaa;font-size:14px;line-height:1.6;">Wishing you an incredible birthday filled with music, joy, and success!</p></td></tr></table></td></tr></table></body></html>`
       }).catch(() => {});
       sent++;
     }
@@ -2987,7 +3343,8 @@ router.post('/events/:id/suspend', requireRole('ADMIN', 'SUPER_ADMIN'), async (r
       req,
     });
 
-    return ok(res, event, 'Event suspended');
+    const { onsitePassword: _suspendedOp, ...safeSuspendedEvent } = event;
+    return ok(res, safeSuspendedEvent, 'Event suspended');
   } catch (error: any) {
     console.error('[Admin Suspend Event] Error:', error.message);
     return fail(res, 500, 'Failed to suspend event');
@@ -3015,7 +3372,8 @@ router.post('/events/:id/restore', requireRole('ADMIN', 'SUPER_ADMIN'), async (r
       req,
     });
 
-    return ok(res, event, 'Event restored');
+    const { onsitePassword: _restoredOp, ...safeRestoredEvent } = event;
+    return ok(res, safeRestoredEvent, 'Event restored');
   } catch (error: any) {
     console.error('[Admin Restore Event] Error:', error.message);
     return fail(res, 500, 'Failed to restore event');
@@ -3025,7 +3383,7 @@ router.post('/events/:id/restore', requireRole('ADMIN', 'SUPER_ADMIN'), async (r
 // ───────────────────────────────────────────────────────────────────
 // POST /api/admin/upload-media - Generic admin media upload
 // ───────────────────────────────────────────────────────────────────
-router.post('/upload-media', uploadAdminMedia.single('media'), async (req: any, res: any) => {
+router.post('/upload-media', requireRole('ADMIN', 'SUPER_ADMIN'), uploadAdminMedia.single('media'), async (req: any, res: any) => {
   try {
     const file = req.file;
     if (!file) {
@@ -3084,6 +3442,8 @@ router.get('/promo', async (req: any, res: any) => {
         user: {
           select: { id: true, email: true, subscriptionTier: true, createdAt: true },
         },
+        mixes: { select: { plays: true } },
+        streamingPlatforms: true,
       },
     });
 
@@ -3095,8 +3455,8 @@ router.get('/promo', async (req: any, res: any) => {
       city: dj.city,
       verified: dj.verified,
       rankingPosition: dj.rankingPosition,
-      totalStreams: dj.totalStreams,
-      totalMixes: dj.totalMixes,
+      totalStreams: computeDjTotalStreams(dj),
+      totalMixes: dj.mixes?.length || dj.totalMixes,
       subscriptionTier: dj.user?.subscriptionTier || dj.subscriptionTier || 'free',
       eligible: (dj.user?.subscriptionTier || dj.subscriptionTier || 'free') === 'free',
     }));
@@ -3199,7 +3559,7 @@ router.post('/grant-plan', requireRole('ADMIN', 'FINANCE_ADMIN'), async (req: an
 // ───────────────────────────────────────────────────────────────────
 // GET /api/admin/birthdays - Upcoming DJ/user birthdays
 // ───────────────────────────────────────────────────────────────────
-router.get('/birthdays', async (req: any, res: any) => {
+router.get('/birthdays', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
   try {
     const today = new Date();
     const users = await prisma.user.findMany({
@@ -3247,7 +3607,7 @@ router.get('/birthdays', async (req: any, res: any) => {
 // ───────────────────────────────────────────────────────────────────
 // POST /api/admin/birthdays/send-wish - Send birthday email/notification
 // ───────────────────────────────────────────────────────────────────
-router.post('/birthdays/send-wish', async (req: any, res: any) => {
+router.post('/birthdays/send-wish', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
   try {
     const parsed = birthdayWishSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -3265,9 +3625,9 @@ router.post('/birthdays/send-wish', async (req: any, res: any) => {
     const name = user.djProfile?.stageName || user.username || 'Friend';
     const result = await sendEmail({
       to: user.email,
-      subject: `🎉 Happy Birthday from Deck Salone, ${name}!`,
+      subject: `Happy Birthday from Deck Salone, ${name}!`,
       text: `Happy Birthday ${name}! Wishing you maximum success and great vibes from the entire Deck Salone team!`,
-      html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:36px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0 0 16px;">DECK SALONE</h1><div style="font-size:48px;">🎂🎉</div><h2 style="color:#fff;margin:16px 0 8px;">Happy Birthday, ${name}!</h2><p style="color:#aaa;font-size:14px;line-height:1.6;">Wishing you an incredible birthday filled with music, joy, and success!</p></td></tr></table></td></tr></table></body></html>`,
+      html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:36px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0 0 16px;">DECK SALONE</h1><h2 style="color:#fff;margin:16px 0 8px;">Happy Birthday, ${name}!</h2><p style="color:#aaa;font-size:14px;line-height:1.6;">Wishing you an incredible birthday filled with music, joy, and success!</p></td></tr></table></td></tr></table></body></html>`,
     });
 
     await prisma.user.update({
@@ -3285,7 +3645,7 @@ router.post('/birthdays/send-wish', async (req: any, res: any) => {
 // ───────────────────────────────────────────────────────────────────
 // POST /api/admin/birthdays/trigger-cron - Manual trigger birthday emails
 // ───────────────────────────────────────────────────────────────────
-router.post('/birthdays/trigger-cron', async (req: any, res: any) => {
+router.post('/birthdays/trigger-cron', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
   try {
     const today = new Date();
     const month = today.getMonth() + 1;
@@ -3307,9 +3667,9 @@ router.post('/birthdays/trigger-cron', async (req: any, res: any) => {
       const name = u.djProfile?.stageName || u.username || 'Friend';
       await sendEmail({
         to: u.email,
-        subject: `🎉 Happy Birthday from Deck Salone, ${name}!`,
+        subject: `Happy Birthday from Deck Salone, ${name}!`,
         text: `Happy Birthday ${name}! Wishing you maximum success and great vibes from the entire Deck Salone team!`,
-        html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:36px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0 0 16px;">DECK SALONE</h1><div style="font-size:48px;">🎂🎉</div><h2 style="color:#fff;margin:16px 0 8px;">Happy Birthday, ${name}!</h2><p style="color:#aaa;font-size:14px;line-height:1.6;">Wishing you an incredible birthday filled with music, joy, and success!</p></td></tr></table></td></tr></table></body></html>`,
+        html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:36px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0 0 16px;">DECK SALONE</h1><h2 style="color:#fff;margin:16px 0 8px;">Happy Birthday, ${name}!</h2><p style="color:#aaa;font-size:14px;line-height:1.6;">Wishing you an incredible birthday filled with music, joy, and success!</p></td></tr></table></td></tr></table></body></html>`,
       }).catch(() => {});
       await prisma.user.update({ where: { id: u.id }, data: { lastBirthdayEmailSentAt: new Date() } }).catch(() => {});
       sent++;
@@ -3325,7 +3685,7 @@ router.post('/birthdays/trigger-cron', async (req: any, res: any) => {
 // ───────────────────────────────────────────────────────────────────
 // POST /api/admin/rankings/notify-top3 - Notify top 3 ranked DJs
 // ───────────────────────────────────────────────────────────────────
-router.post('/rankings/notify-top3', async (req: any, res: any) => {
+router.post('/rankings/notify-top3', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
   try {
     const top3 = await prisma.djProfile.findMany({
       where: { rankingPosition: { gt: 0 } },
@@ -3341,9 +3701,9 @@ router.post('/rankings/notify-top3', async (req: any, res: any) => {
       if (email) {
         const result = await sendEmail({
           to: email,
-          subject: `🏆 You're #${dj.rankingPosition} on Deck Salone Rankings!`,
+          subject: `You're #${dj.rankingPosition} on Deck Salone Rankings!`,
           text: `Congratulations ${name}! You are currently ranked #${dj.rankingPosition} on Deck Salone. Keep the momentum going!`,
-          html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:36px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0 0 16px;">DECK SALONE</h1><div style="font-size:48px;">🏆</div><h2 style="color:#fff;margin:16px 0 8px;">Congratulations, ${name}!</h2><p style="color:#aaa;font-size:14px;line-height:1.6;">You are currently ranked <strong style="color:#f4e059;">#${dj.rankingPosition}</strong> on Deck Salone. Keep the momentum going and continue sharing your mixes!</p></td></tr></table></td></tr></table></body></html>`,
+          html: `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0a0a0a;font-family:sans-serif;color:#fff;"><table width="100%" style="padding:40px 20px;"><tr><td align="center"><table width="560" style="background:#111;border-radius:16px;padding:36px;border:1px solid #333;text-align:center;"><tr><td><h1 style="color:#f4e059;margin:0 0 16px;">DECK SALONE</h1><h2 style="color:#fff;margin:16px 0 8px;">Congratulations, ${name}!</h2><p style="color:#aaa;font-size:14px;line-height:1.6;">You are currently ranked <strong style="color:#f4e059;">#${dj.rankingPosition}</strong> on Deck Salone. Keep the momentum going and continue sharing your mixes!</p></td></tr></table></td></tr></table></body></html>`,
         });
         results.push({ djId: dj.id, stageName: name, email, sent: result.success });
       }
@@ -3352,7 +3712,7 @@ router.post('/rankings/notify-top3', async (req: any, res: any) => {
         data: {
           userId: dj.userId,
           type: 'SYSTEM',
-          title: `🏆 Rank #${dj.rankingPosition}`,
+          title: `Rank #${dj.rankingPosition}`,
           body: `Congratulations ${name}! You are ranked #${dj.rankingPosition} on Deck Salone.`,
           actionUrl: '/rankings',
         },
@@ -3367,31 +3727,164 @@ router.post('/rankings/notify-top3', async (req: any, res: any) => {
 });
 
 // ───────────────────────────────────────────────────────────────────
-// GET /api/admin/system-errors - System error log reader
+// GET /api/admin/api-monitoring - Real-time API & System Health Dashboard (Phase 6)
 // ───────────────────────────────────────────────────────────────────
-router.get('/system-errors', async (req: any, res: any) => {
+router.get('/api-monitoring', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
   try {
+    const { getApiMonitoringSnapshot } = require('../utils/apiMonitor');
+    const { getCacheMetrics } = require('../utils/redis');
+    const { isEmailConfigured } = require('../utils/email');
+
+    const dbStart = Date.now();
+    let dbHealth: { status: string; latencyMs: number } = { status: 'down', latencyMs: 0 };
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      dbHealth = { status: 'connected', latencyMs: Date.now() - dbStart };
+    } catch {
+      dbHealth = { status: 'error', latencyMs: Date.now() - dbStart };
+    }
+
+    const cacheMetrics = getCacheMetrics ? getCacheMetrics() : { redisConnected: false };
+    const snapshot = getApiMonitoringSnapshot();
+
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [recentErrorCount, criticalCount, openCount] = await Promise.all([
+      prisma.systemErrorLog.count({ where: { createdAt: { gte: oneDayAgo } } }).catch(() => 0),
+      prisma.systemErrorLog.count({ where: { level: 'CRITICAL', resolutionStatus: { not: 'RESOLVED' } } }).catch(() => 0),
+      prisma.systemErrorLog.count({ where: { resolutionStatus: { not: 'RESOLVED' } } }).catch(() => 0),
+    ]);
+
+    const externalServices = [
+      {
+        name: 'PostgreSQL Database',
+        status: dbHealth.status === 'connected' ? 'operational' : 'failed',
+        latencyMs: dbHealth.latencyMs,
+      },
+      {
+        name: 'Redis Cache & Pub/Sub',
+        status: cacheMetrics.redisConnected ? 'operational' : 'degraded',
+        detail: cacheMetrics.redisConnected ? 'Connected' : 'In-memory LRU fallback',
+      },
+      {
+        name: 'Email Delivery (SMTP)',
+        status: isEmailConfigured && isEmailConfigured() ? 'operational' : 'degraded',
+        detail: isEmailConfigured && isEmailConfigured() ? 'Configured' : 'Not configured',
+      },
+      {
+        name: 'PayPal Checkout',
+        status: process.env.PAYPAL_CLIENT_ID ? 'operational' : 'degraded',
+        detail: process.env.PAYPAL_MODE || 'sandbox',
+      },
+      {
+        name: 'SMS / WhatsApp (Sent.dm)',
+        status: (process.env.SENTDM_API_KEY || process.env.SENT_DM_API_KEY) ? 'operational' : 'degraded',
+      },
+    ];
+
+    const backgroundJobs = [
+      { name: 'Weekly DJ Rankings Recalculation', schedule: '0 2 * * 0', status: 'active' },
+      { name: 'Hourly Discovery Score Refresh', schedule: '0 * * * *', status: 'active' },
+      { name: 'Daily Account Purge (30d Grace)', schedule: '0 3 * * *', status: 'active' },
+      { name: 'Daily Paid Subscription Expiry Sweep', schedule: '30 3 * * *', status: 'active' },
+      { name: 'Role Free-Trial Reminders (7d & 24h) & Expiry', schedule: '15 */6 * * *', status: 'active' },
+      { name: 'Daily Automated Bug Digest', schedule: 'Daily', status: 'active' },
+    ];
+
+    return ok(res, {
+      ...snapshot,
+      database: dbHealth,
+      redis: cacheMetrics,
+      diagnosticsSummary: {
+        last24hErrors: recentErrorCount,
+        openIssues: openCount,
+        criticalOpen: criticalCount,
+      },
+      externalServices,
+      backgroundJobs,
+    });
+  } catch (error: any) {
+    console.error('[Admin API Monitoring] Error:', error?.message);
+    return fail(res, 500, 'Failed to load API monitoring metrics');
+  }
+});
+
+// ───────────────────────────────────────────────────────────────────
+// GET /api/admin/system-errors - Enhanced System Diagnostics & Error Log Reader
+// ───────────────────────────────────────────────────────────────────
+router.get('/system-errors', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
+  try {
+    const { redactSensitiveStack } = require('../utils/apiMonitor');
     const { page, limit, skip } = parsePagination({ page: req.query.page, limit: req.query.limit }, { defaultLimit: 30, maxLimit: 100 });
     const level = req.query.level || 'ALL';
     const source = req.query.source || 'ALL';
+    const resolutionStatus = req.query.resolutionStatus || 'ALL';
 
     const where: any = {};
     if (level !== 'ALL') where.level = level;
     if (source !== 'ALL') where.source = source;
+    if (resolutionStatus !== 'ALL') where.resolutionStatus = resolutionStatus;
 
-    const [errors, total] = await Promise.all([
-      prisma.systemErrorLog.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip,
-        take: limit,
-      }),
-      prisma.systemErrorLog.count({ where }),
-    ]);
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const [errors, total, newCount, criticalCount, warnCount, openCount, resolvedCount, recentAll] =
+      await Promise.all([
+        prisma.systemErrorLog.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        }),
+        prisma.systemErrorLog.count({ where }),
+        prisma.systemErrorLog.count({ where: { createdAt: { gte: oneDayAgo } } }),
+        prisma.systemErrorLog.count({ where: { level: 'CRITICAL', resolutionStatus: { not: 'RESOLVED' } } }),
+        prisma.systemErrorLog.count({ where: { level: 'WARN', resolutionStatus: { not: 'RESOLVED' } } }),
+        prisma.systemErrorLog.count({ where: { resolutionStatus: { not: 'RESOLVED' } } }),
+        prisma.systemErrorLog.count({ where: { resolutionStatus: 'RESOLVED' } }),
+        prisma.systemErrorLog.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 250,
+          select: { id: true, path: true, method: true, message: true, level: true, createdAt: true },
+        }),
+      ]);
+
+    // Group frequency, firstSeen, lastSeen per (method + path + message)
+    const freqMap = new Map<string, { count: number; firstOccurrence: Date; lastOccurrence: Date }>();
+    for (const item of recentAll) {
+      const sig = `${item.method || ''}|${item.path || ''}|${(item.message || '').slice(0, 120)}`;
+      const existing = freqMap.get(sig);
+      const dt = new Date(item.createdAt);
+      if (!existing) {
+        freqMap.set(sig, { count: 1, firstOccurrence: dt, lastOccurrence: dt });
+      } else {
+        existing.count += 1;
+        if (dt < existing.firstOccurrence) existing.firstOccurrence = dt;
+        if (dt > existing.lastOccurrence) existing.lastOccurrence = dt;
+      }
+    }
+
+    const enriched = errors.map((e: any) => {
+      const sig = `${e.method || ''}|${e.path || ''}|${(e.message || '').slice(0, 120)}`;
+      const stats = freqMap.get(sig);
+      return {
+        ...e,
+        stackTrace: redactSensitiveStack(e.stackTrace),
+        frequency: stats?.count || 1,
+        firstOccurrence: stats?.firstOccurrence || e.createdAt,
+        lastOccurrence: stats?.lastOccurrence || e.createdAt,
+      };
+    });
 
     return res.json({
       success: true,
-      data: errors,
+      data: enriched,
+      summary: {
+        new24h: newCount,
+        critical: criticalCount,
+        warnings: warnCount,
+        open: openCount,
+        resolved: resolvedCount,
+        total,
+      },
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     });
   } catch (error: any) {
@@ -3401,9 +3894,235 @@ router.get('/system-errors', async (req: any, res: any) => {
 });
 
 // ───────────────────────────────────────────────────────────────────
+// PATCH /api/admin/system-errors/:id - Acknowledge, assign, or resolve an error
+// ───────────────────────────────────────────────────────────────────
+router.patch('/system-errors/:id', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
+  try {
+    const schema = z.object({
+      resolutionStatus: z.enum(['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED']).optional(),
+      assignedTo: z.string().max(120).nullable().optional(),
+      resolutionNotes: z.string().max(4000).nullable().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return fail(res, 400, 'Invalid resolution update payload');
+    }
+
+    const existing = await prisma.systemErrorLog.findUnique({ where: { id: req.params.id } });
+    if (!existing) return fail(res, 404, 'Error log entry not found');
+
+    const data: any = {};
+    if (parsed.data.resolutionStatus !== undefined) {
+      data.resolutionStatus = parsed.data.resolutionStatus;
+      if (parsed.data.resolutionStatus === 'RESOLVED') {
+        data.resolvedAt = new Date();
+        data.resolvedBy = req.user.email || req.user.id;
+      } else {
+        data.resolvedAt = null;
+        data.resolvedBy = null;
+      }
+    }
+    if (parsed.data.assignedTo !== undefined) data.assignedTo = parsed.data.assignedTo;
+    if (parsed.data.resolutionNotes !== undefined) data.resolutionNotes = parsed.data.resolutionNotes;
+
+    const updated = await prisma.systemErrorLog.update({
+      where: { id: req.params.id },
+      data,
+    });
+
+    return ok(res, updated, 'Diagnostic issue updated');
+  } catch (error: any) {
+    console.error('[Admin System Error Update] Error:', error?.message);
+    return fail(res, 500, 'Failed to update diagnostic issue');
+  }
+});
+
+// ───────────────────────────────────────────────────────────────────
+// PHASE 4: EXISTING USERS FREE TRIAL ACTIVATION CAMPAIGN (ADMIN)
+// ───────────────────────────────────────────────────────────────────
+router.get('/trial-campaign', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
+  try {
+    const { isTrialCampaignEnabled, calculateTrialStatus, resolveUserCategory } = require('../utils/trial');
+    const enabled = await isTrialCampaignEnabled();
+    const now = new Date();
+
+    const users = await prisma.user.findMany({
+      where: {
+        role: { notIn: ['ADMIN', 'SUPER_ADMIN', 'MODERATOR', 'FINANCE_ADMIN', 'VERIFICATION_ADMIN', 'SUPPORT_ADMIN'] },
+        status: 'ACTIVE',
+      },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        name: true,
+        role: true,
+        roles: true,
+        subscriptionTier: true,
+        subscriptionExpiresAt: true,
+        trialActivatedAt: true,
+        trialExpiresAt: true,
+        trialSource: true,
+        trialConsumed: true,
+        trialPromoNotifiedAt: true,
+        createdAt: true,
+        djProfile: {
+          select: {
+            id: true,
+            stageName: true,
+            isPro: true,
+            subscriptionTier: true,
+            subscriptionExpiresAt: true,
+            createdAt: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
+
+    const eligibleUsers: any[] = [];
+    const recipients: any[] = [];
+    const activatedTrials: any[] = [];
+    let unclaimedOffers = 0;
+
+    for (const u of users) {
+      const cat = resolveUserCategory(u, u.djProfile);
+      const st = calculateTrialStatus(u, u.djProfile, now);
+      const isEligible = !st.isSubscribed && !st.isTrialActive && !u.trialConsumed;
+
+      const row = {
+        id: u.id,
+        email: u.email,
+        username: u.username,
+        name: u.djProfile?.stageName || u.name || u.username,
+        category: cat,
+        offerDuration: cat === 'DJ' ? '14 days' : '1 month',
+        trialStatus: st.status,
+        trialActivatedAt: u.trialActivatedAt,
+        trialExpiresAt: u.trialExpiresAt || st.trialEnd,
+        trialSource: u.trialSource,
+        trialConsumed: Boolean(u.trialConsumed),
+        trialPromoNotifiedAt: u.trialPromoNotifiedAt,
+      };
+
+      if (isEligible) eligibleUsers.push(row);
+      if (u.trialPromoNotifiedAt) {
+        recipients.push(row);
+        if (!u.trialConsumed) unclaimedOffers++;
+      }
+      if (u.trialActivatedAt) activatedTrials.push(row);
+    }
+
+    return ok(res, {
+      enabled,
+      metrics: {
+        totalActiveAccounts: users.length,
+        eligibleCount: eligibleUsers.length,
+        notifiedCount: recipients.length,
+        activatedCount: activatedTrials.length,
+        campaignActivatedCount: activatedTrials.filter((a) => String(a.trialSource || '').startsWith('PROMO_CAMPAIGN')).length,
+        unclaimedCount: unclaimedOffers,
+        activeTrialsCount: activatedTrials.filter((a) => a.trialStatus === 'trial_active').length,
+      },
+      eligibleUsers: eligibleUsers.slice(0, 100),
+      recipients: recipients.slice(0, 100),
+      activatedTrials: activatedTrials.slice(0, 100),
+    });
+  } catch (error: any) {
+    console.error('[Admin Trial Campaign] Overview error:', error?.message);
+    return fail(res, 500, 'Failed to load free trial campaign status');
+  }
+});
+
+router.patch('/trial-campaign/status', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
+  try {
+    const enabled = Boolean(req.body?.enabled);
+    await prisma.systemConfig.upsert({
+      where: { key: 'trial_campaign_enabled' },
+      update: { value: enabled ? 'true' : 'false', updatedBy: req.user.email || req.user.id },
+      create: { key: 'trial_campaign_enabled', value: enabled ? 'true' : 'false', updatedBy: req.user.email || req.user.id },
+    });
+    return ok(res, { enabled }, enabled ? 'Free trial campaign enabled' : 'Free trial campaign paused');
+  } catch (error: any) {
+    console.error('[Admin Trial Campaign] Status toggle error:', error?.message);
+    return fail(res, 500, 'Failed to update campaign status');
+  }
+});
+
+router.post('/trial-campaign/send', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
+  try {
+    const { isTrialCampaignEnabled, calculateTrialStatus, resolveUserCategory } = require('../utils/trial');
+    const { createNotification } = require('../utils/notifications');
+
+    const enabled = await isTrialCampaignEnabled();
+    if (!enabled) {
+      return fail(res, 409, 'Campaign is currently paused. Enable it before sending notifications.');
+    }
+
+    const now = new Date();
+    const candidates = await prisma.user.findMany({
+      where: {
+        role: { notIn: ['ADMIN', 'SUPER_ADMIN', 'MODERATOR', 'FINANCE_ADMIN', 'VERIFICATION_ADMIN', 'SUPPORT_ADMIN'] },
+        status: 'ACTIVE',
+        trialConsumed: false,
+        trialPromoNotifiedAt: null,
+        subscriptionTier: { notIn: ['pro', 'legend', 'trial'] },
+      },
+      include: { djProfile: true },
+    });
+
+    let sent = 0;
+    let skipped = 0;
+
+    for (const user of candidates) {
+      const status = calculateTrialStatus(user, user.djProfile, now);
+      if (status.isSubscribed || status.isTrialActive) {
+        skipped++;
+        continue;
+      }
+
+      const category = resolveUserCategory(user, user.djProfile);
+      // Atomic mark prevents duplicate promotional notifications across concurrent admin clicks
+      const marked = await prisma.user.updateMany({
+        where: { id: user.id, trialPromoNotifiedAt: null, trialConsumed: false },
+        data: { trialPromoNotifiedAt: now },
+      });
+      if (marked.count === 0) {
+        skipped++;
+        continue;
+      }
+
+      await createNotification({
+        userId: user.id,
+        type: 'SUBSCRIPTION_STATUS',
+        category: 'ACCOUNT',
+        title: 'Your Free Access Is Here!',
+        body: 'Good news! Deck Salone is giving you FREE access to enjoy the premium features available to your account. Discover more music, upload mixes where applicable, connect with DJs, manage bookings and explore everything Deck Salone has to offer. Activate your free access today!',
+        actionUrl: '/activate-free-access',
+        idempotencyKey: `promo-free-access:${user.id}`,
+        metadata: {
+          ctaLabel: 'Activate My Free Access',
+          offerDuration: category === 'DJ' ? '14 days' : '1 month',
+          category,
+          preferenceCategory: 'platformUpdates',
+        },
+      }).catch(() => {});
+
+      sent++;
+    }
+
+    return ok(res, { sent, skipped, timestamp: now.toISOString() }, `Sent free access offer to ${sent} eligible user(s)`);
+  } catch (error: any) {
+    console.error('[Admin Trial Campaign] Send error:', error?.message);
+    return fail(res, 500, 'Failed to send free access campaign notifications');
+  }
+});
+
+// ───────────────────────────────────────────────────────────────────
 // POST /api/admin/system-errors/digest - Send system error summary digest
 // ───────────────────────────────────────────────────────────────────
-router.post('/system-errors/digest', async (req: any, res: any) => {
+router.post('/system-errors/digest', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
   try {
     const { checkAndSendDailyBugReport } = require('../utils/bugReport');
     const result = await checkAndSendDailyBugReport();
@@ -3448,7 +4167,7 @@ router.post('/send-custom-email', requireRole('ADMIN', 'SUPER_ADMIN'), async (re
 // ───────────────────────────────────────────────────────────────────
 // GET /api/admin/incomplete-profiles - DJs with incomplete profiles
 // ───────────────────────────────────────────────────────────────────
-router.get('/incomplete-profiles', async (req: any, res: any) => {
+router.get('/incomplete-profiles', requireRole('ADMIN', 'SUPER_ADMIN'), async (req: any, res: any) => {
   try {
     const djs = await prisma.djProfile.findMany({
       include: {
@@ -3592,7 +4311,7 @@ router.patch('/reports/:id', requireRole('ADMIN', 'SUPER_ADMIN', 'MODERATOR'), a
 }));
 
 // GET /api/admin/events/:id/scan-logs - Recent scan activity for an event
-router.get('/events/:id/scan-logs', asyncHandler(async (req, res) => {
+router.get('/events/:id/scan-logs', requireRole('ADMIN', 'SUPER_ADMIN', 'MODERATOR'), asyncHandler(async (req, res) => {
   const logs = await prisma.eventScanLog.findMany({
     where: { eventId: req.params.id },
     orderBy: { createdAt: 'desc' },
@@ -3733,6 +4452,45 @@ router.delete('/popups/:id', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(a
   });
 
   return ok(res, { id: existing.id });
+}));
+
+const platformConfigUpdateSchema = z.object({
+  eventOrganizerEnabled: z.boolean().optional(),
+  phoneOtpSignupEnabled: z.boolean().optional(),
+});
+
+// GET /api/admin/platform-config - Get platform role & feature flags + organizer count
+router.get('/platform-config', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (_req, res) => {
+  const [config, totalOrganizers] = await Promise.all([
+    getPlatformConfig(),
+    prisma.user?.count ? prisma.user.count({ where: { role: 'EVENT_ORGANIZER' } }) : Promise.resolve(0),
+  ]);
+  return ok(res, { ...config, totalOrganizers });
+}));
+
+// PUT /api/admin/platform-config - Toggle Event Organizer role & Phone OTP sign-up
+router.put('/platform-config', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
+  const parsed = platformConfigUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return fail(res, 400, 'Invalid input', { details: parsed.error.flatten() });
+  }
+
+  const updated = await updatePlatformConfig(parsed.data, req.user.id);
+  const totalOrganizers = prisma.user?.count
+    ? await prisma.user.count({ where: { role: 'EVENT_ORGANIZER' } })
+    : 0;
+
+  await createAuditLog({
+    actorId: req.user.id,
+    targetId: null,
+    action: 'PLATFORM_CONFIG_UPDATE',
+    entity: 'SYSTEM_CONFIG',
+    entityId: 'features',
+    metadata: parsed.data,
+    req,
+  });
+
+  return ok(res, { ...updated, totalOrganizers });
 }));
 
 module.exports = router;

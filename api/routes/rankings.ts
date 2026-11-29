@@ -88,8 +88,11 @@ function computeRealDjMetrics(dj) {
     bookingScore * WEIGHTS_V2.bookings +
     battleScore * WEIGHTS_V2.battles;
 
+  // Strip heavy relational arrays (and private booking budgets) from response & Redis cache payload
+  const { mixes: _m, bookingsAsDj: _b, reviews: _r, _count: _c, user: _u, ...safeDj } = djWithRealCounts;
+
   return {
-    ...djWithRealCounts,
+    ...safeDj,
     username: dj.user?.username,
     // Override any stored fake scores with real computed values
     rankingScore: Math.round(compositeScore * 10) / 10,
@@ -205,7 +208,7 @@ router.get('/overview', async (req, res) => {
       const djs = await prisma.djProfile.findMany({
         where: { isPublic: true },
         orderBy: { rankingScore: 'desc' },
-        take: 200,
+        take: 40,
         include: {
           user: { select: { username: true } },
           mixes: { select: { plays: true, likes: true, createdAt: true } },

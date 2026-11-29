@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Play, Heart, Clock, Music, ArrowLeft, Calendar, UserCheck, Flag, Download, Edit2, ListPlus } from 'lucide-react';
+import { Play, Heart, Clock, Music, ArrowLeft, Calendar, UserCheck, Flag, Download, Edit2, ListPlus, MapPin } from 'lucide-react';
 import { useMix, useLikeMix, useMixLike } from '@/hooks/useMixes';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuthStore } from '@/stores/authStore';
@@ -21,6 +21,7 @@ import { formatCompactNumber } from '@/lib/formatting';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getAvatarImageUrl } from '@/lib/utils';
 import { getMixShareUrl } from '@/lib/slug';
+import { buildPublicUrl, getPublicOrigin } from '@/lib/publicUrl';
 import { PageSkeleton } from '@/components/ui/page-skeletons';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 
@@ -45,9 +46,10 @@ export default function MixDetail() {
   const [downloadModalMode, setDownloadModalMode] = useState<'repost' | 'follow' | 'subscribe' | 'auth' | null>(null);
   const [showPlaylistModal, setShowPlaylistModal] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [detailTab, setDetailTab] = useState<'details' | 'comments' | 'related'>('comments');
 
-  const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-  const mixUrl = mix ? getMixShareUrl(mix, baseUrl) : `${baseUrl}/mix/${mixIdentifier || ''}`;
+  const baseUrl = getPublicOrigin();
+  const mixUrl = mix ? getMixShareUrl(mix) : buildPublicUrl(`/mix/${mixIdentifier || ''}`);
 
   const title = useMemo(
     () => (mix ? `${mix.title}` : 'Mix Details'),
@@ -101,7 +103,7 @@ export default function MixDetail() {
       toast.info(`Preparing download for "${mix.title}"...`);
       const res = await api.post(`/mixes/${mix.id}/download`);
       const downloadEndpoint = res.data.downloadUrl || `/api/mixes/${mix.id}/download-file`;
-      await downloadMixFile(downloadEndpoint, res.data.directAudioUrl, `${mix.title}.mp3`);
+      await downloadMixFile(downloadEndpoint, mix.audioUrl, `${mix.title}.mp3`);
       toast.success(`Download started! Enjoy the mix.`);
     } catch (err: any) {
       if (err.response?.status === 403) {
@@ -125,7 +127,7 @@ export default function MixDetail() {
       setDownloading(true);
       const res = await api.post(`/mixes/${mix.id}/download`);
       const downloadEndpoint = res.data.downloadUrl || `/api/mixes/${mix.id}/download-file`;
-      await downloadMixFile(downloadEndpoint, res.data.directAudioUrl, `${mix.title}.mp3`);
+      await downloadMixFile(downloadEndpoint, mix.audioUrl, `${mix.title}.mp3`);
       toast.success(`Download started! Enjoy the mix.`);
     } catch (err: any) {
       if (err.response?.status !== 403) {
@@ -142,7 +144,7 @@ export default function MixDetail() {
 
   if (error || !mix) {
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center text-text-primary px-4">
+      <div className="min-h-dvh bg-black flex items-center justify-center text-text-primary px-4">
         <div className="text-center">
           <p className="text-xl font-display uppercase font-bold text-gold">Mix not found</p>
           <Link to="/mixes" className="text-gold text-sm mt-4 inline-flex items-center gap-1 hover:underline">
@@ -163,12 +165,12 @@ export default function MixDetail() {
     '';
 
   return (
-    <div className="min-h-screen bg-black pb-28">
+    <div className="min-h-dvh bg-black pb-28">
       {/* Hero Header */}
       <section className="relative pt-20 sm:pt-24 pb-12 overflow-hidden">
         <div className="absolute inset-0 z-0">
           <img
-            src={mix.coverImage || '/mix-placeholder.jpg'}
+            src={getMediaUrl(mix.coverImage) || '/mix-placeholder.jpg'}
             alt={mix.title}
             className="w-full h-full object-cover opacity-15 blur-2xl scale-110"
           />
@@ -177,7 +179,7 @@ export default function MixDetail() {
 
         <div className="max-w-container mx-auto px-4 sm:px-6 relative z-10">
           <Link to="/mixes" className="inline-flex items-center gap-1 text-text-muted hover:text-gold text-xs uppercase font-bold mb-6 transition-colors">
-            <ArrowLeft size={14} /> Back to Mix Hub
+            <ArrowLeft size={14} /> Back to Sets
           </Link>
 
           <div className="flex flex-col md:flex-row gap-6 lg:gap-10 items-start">
@@ -188,7 +190,7 @@ export default function MixDetail() {
               className="relative w-full max-w-xs md:w-72 lg:w-80 shrink-0 aspect-square rounded-2xl overflow-hidden border border-white/10 shadow-2xl mx-auto md:mx-0 group"
             >
               <img
-                src={mix.coverImage || '/mix-placeholder.jpg'}
+                src={getMediaUrl(mix.coverImage) || '/mix-placeholder.jpg'}
                 alt={mix.title}
                 className="w-full h-full object-cover"
               />
@@ -210,7 +212,7 @@ export default function MixDetail() {
               className="flex-1 space-y-4 w-full"
             >
               <div>
-                <Badge className="bg-gold/15 text-gold border border-gold/40 text-[10px] uppercase font-bold tracking-wider mb-2">
+                <Badge className="bg-gold/15 text-gold border border-gold/40 text-[0.625rem] uppercase font-bold tracking-wider mb-2">
                   {mix.genre || mix.category || 'MIX'}
                 </Badge>
                 <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold uppercase tracking-tight text-text-primary leading-tight">
@@ -263,9 +265,9 @@ export default function MixDetail() {
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <Button
                   onClick={handlePlay}
-                  className="bg-gold-gradient text-black font-bold uppercase text-xs tracking-wider px-6 py-3 rounded-full hover:scale-105 transition-transform"
+                  className="bg-gold text-black font-bold uppercase text-xs tracking-wider px-6 py-3 rounded-full hover:brightness-105 transition-transform"
                 >
-                  <Play size={16} className="mr-1.5 fill-black" /> Play Mix Now
+                  <Play size={16} className="mr-1.5 fill-black" /> Play Set
                 </Button>
                 <Button
                   variant="outline"
@@ -395,7 +397,10 @@ export default function MixDetail() {
                           {djProfile.genres?.slice(0, 3).join(' • ') || 'Afrobeats • Salone Mix'}
                         </p>
                         {djProfile.city && (
-                          <p className="text-[10px] text-gold font-semibold mt-0.5">📍 {djProfile.city}, Sierra Leone</p>
+                          <p className="text-[0.625rem] text-gold font-semibold mt-0.5 flex items-center gap-1">
+                            <MapPin className="w-3 h-3 shrink-0" />
+                            <span>{djProfile.city}, Sierra Leone</span>
+                          </p>
                         )}
                       </div>
                     </div>
@@ -418,13 +423,64 @@ export default function MixDetail() {
             </motion.div>
           </div>
 
-          {/* ─── Comments Section ─── */}
-          <div id="comments">
-            <MixComments mixId={mix.id} djUserId={djProfile?.userId} />
-          </div>
+          {/* ─── Screen 8: Details | Comments | Related Tabs (No Lyrics) ─── */}
+          <div id="comments" className="mt-10">
+            <div className="flex items-center gap-6 border-b border-white/10 mb-6">
+              {([
+                { key: 'details', label: 'Details' },
+                { key: 'comments', label: 'Comments' },
+                { key: 'related', label: 'Related' },
+              ] as const).map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setDetailTab(t.key)}
+                  className={`pb-3 text-sm font-bold border-b-2 transition-colors ${
+                    detailTab === t.key
+                      ? 'border-gold text-gold'
+                      : 'border-transparent text-text-muted hover:text-white'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
 
-          {/* ─── Recommendations Section ─── */}
-          <MixRecommendations mixId={mix.id} djName={djProfile?.stageName} />
+            {detailTab === 'details' && (
+              <div className="rounded-2xl bg-[#111111] border border-white/10 p-6 space-y-4">
+                <h3 className="text-base font-bold text-white">About This Set</h3>
+                <p className="text-sm text-text-secondary leading-relaxed">
+                  {mix.description || `Stream "${mix.title}" by ${djProfile?.stageName || 'DJ'} on Deck Salone.`}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                  <div className="rounded-xl bg-[#1B1B1B] p-3">
+                    <span className="text-[0.6875rem] text-text-muted block">Genre</span>
+                    <span className="text-sm font-bold text-white">{mix.genre || 'Afrobeats'}</span>
+                  </div>
+                  <div className="rounded-xl bg-[#1B1B1B] p-3">
+                    <span className="text-[0.6875rem] text-text-muted block">Duration</span>
+                    <span className="text-sm font-bold text-white">{formatDuration(mix.duration || 0)}</span>
+                  </div>
+                  <div className="rounded-xl bg-[#1B1B1B] p-3">
+                    <span className="text-[0.6875rem] text-text-muted block">Plays</span>
+                    <span className="text-sm font-bold text-white">{formatCompactNumber(mix.plays || 0)}</span>
+                  </div>
+                  <div className="rounded-xl bg-[#1B1B1B] p-3">
+                    <span className="text-[0.6875rem] text-text-muted block">Likes</span>
+                    <span className="text-sm font-bold text-white">{formatCompactNumber(mix.likes || 0)}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {detailTab === 'comments' && (
+              <MixComments mixId={mix.id} djUserId={djProfile?.userId} />
+            )}
+
+            {detailTab === 'related' && (
+              <MixRecommendations mixId={mix.id} djName={djProfile?.stageName} />
+            )}
+          </div>
         </div>
       </section>
 

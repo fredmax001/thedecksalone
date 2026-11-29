@@ -1,13 +1,16 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Megaphone, Sparkles, Play, ArrowRight, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, X, ExternalLink } from 'lucide-react';
+import { Play, ArrowRight, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, X, ExternalLink } from 'lucide-react';
 import { getMediaUrl } from '@/lib/api';
 import { formatDate } from '@/lib/dateTime';
 import { usePlayerStore } from '@/stores/playerStore';
 import { OptimizedImage } from '@/components/ui/optimized-image';
 import { getMixUrl } from '@/lib/slug';
 import type { HomeDJ, HomeEvent, HomeMix, HomeAd } from './types';
+
+const cleanText = (str?: string) =>
+  str ? str.replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F1E6}-\u{1F1FF}]/gu, '').replace(/\s+/g, ' ').trim() : '';
 
 interface HeroBannerProps {
   djs: HomeDJ[];
@@ -225,22 +228,17 @@ export default function HeroBanner({ djs, events, mixes, paidAds }: HeroBannerPr
                 transition={{ duration: 0.5 }}
                 className="space-y-4"
               >
-                <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-xs font-black uppercase tracking-widest text-gold px-2.5 py-0.5 rounded-full bg-gold/10 border border-gold/30">
-                  {currentSlide.badgeIcon === 'megaphone' ? (
-                    <Megaphone className="w-3.5 h-3.5" />
-                  ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
-                  )}
+                <span className="inline-flex items-center text-[0.625rem] sm:text-xs font-black uppercase tracking-widest text-gold px-2.5 py-0.5 rounded-full bg-gold/10 border border-gold/30">
                   {currentSlide.badge}
                 </span>
 
                 <h1 className="font-display font-black text-3xl sm:text-5xl md:text-6xl text-white uppercase tracking-tight leading-[0.95]">
-                  {currentSlide.title}
+                  {cleanText(currentSlide.title)}
                 </h1>
 
                 {/* Compact Teaser Text */}
                 <p className="text-sm sm:text-base text-text-secondary max-w-lg line-clamp-2">
-                  {currentSlide.subtitle}
+                  {cleanText(currentSlide.subtitle)}
                 </p>
 
                 {/* Main Action Button */}
@@ -280,7 +278,7 @@ export default function HeroBanner({ djs, events, mixes, paidAds }: HeroBannerPr
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-0.5">
-                          <span className="text-[10px] font-mono uppercase tracking-wider text-gold">
+                          <span className="text-[0.625rem] font-mono uppercase tracking-wider text-gold">
                             Sponsored Campaign Overview
                           </span>
                           <h3 className="font-display font-bold text-base text-white uppercase">

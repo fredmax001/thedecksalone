@@ -1,3 +1,5 @@
+import { buildPublicUrl } from '@/lib/publicUrl';
+
 /**
  * Frontend slug and mix URL utilities
  */
@@ -52,10 +54,10 @@ export function getMixUrl(mix: MixUrlSource): string {
 }
 
 /**
- * Returns full absolute URL: https://decksalone.com/djusername/mix-slug
+ * Returns full absolute public URL: https://decksalone.com/djusername/mix-slug
+ * Never emits localhost or capacitor:// origins in production/native environments.
  */
 export function getMixShareUrl(mix: MixUrlSource, origin?: string): string {
-  const base = origin || (typeof window !== 'undefined' ? window.location.origin : 'https://decksalone.com');
   const path = getMixUrl(mix);
-  return `${base}${path}`;
+  return buildPublicUrl(path, origin);
 }

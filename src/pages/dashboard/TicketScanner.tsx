@@ -214,7 +214,7 @@ export default function TicketScanner() {
     scanState === 'invalid' ? 'border-red-500/30' : 'border-dark-gray';
 
   return (
-    <div className={`min-h-screen ${bgColor} flex flex-col transition-colors duration-300 select-none overscroll-none`}>
+    <div className={`min-h-dvh ${bgColor} flex flex-col transition-colors duration-300 select-none overscroll-none`}>
       {/* App Header */}
       <div className="flex items-center justify-between px-4 pt-safe pt-4 pb-3 border-b border-white/10 bg-black/90 backdrop-blur-md sticky top-0 z-30">
         <div className="flex items-center gap-3">
@@ -225,7 +225,7 @@ export default function TicketScanner() {
             <ArrowLeft className="w-5 h-5 text-white" />
           </button>
           <div>
-            <p className="text-[10px] text-gold uppercase font-bold tracking-widest">PRO+ LIVE SCANNER</p>
+            <p className="text-[0.625rem] text-gold uppercase font-bold tracking-widest">PRO+ LIVE SCANNER</p>
             {allEvents.length > 1 ? (
               <select
                 value={eventId}
@@ -364,7 +364,7 @@ export default function TicketScanner() {
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 25 }}
-            className={`fixed bottom-0 left-0 right-0 rounded-t-3xl p-6 pb-safe shadow-2xl border-t ${borderColor} ${bgColor} z-40`}
+            className={`fixed bottom-0 left-0 right-0 rounded-t-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[80dvh] overflow-y-auto overscroll-contain shadow-2xl border-t ${borderColor} ${bgColor} z-[55]`}
           >
             <div className="flex items-start gap-4">
               <div className={`w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0 ${
@@ -392,12 +392,12 @@ export default function TicketScanner() {
                   scanState === 'unauthorized' ? 'text-gray-300' :
                   'text-red-300'
                 }`}>
-                  {scanState === 'valid' ? '✅ Checked In' :
-                   scanState === 'already_used' ? '⚠️ Ticket Already Used' :
-                   scanState === 'wrong_event' ? '❌ Wrong Event' :
-                   scanState === 'not_approved' ? '⏳ Ticket Not Active' :
-                   scanState === 'unauthorized' ? '🔒 Scanner Not Authorized' :
-                   '❌ Invalid Ticket'}
+                  {scanState === 'valid' ? 'Checked In' :
+                   scanState === 'already_used' ? 'Ticket Already Used' :
+                   scanState === 'wrong_event' ? 'Wrong Event' :
+                   scanState === 'not_approved' ? 'Ticket Not Active' :
+                   scanState === 'unauthorized' ? 'Scanner Not Authorized' :
+                   'Invalid Ticket'}
                 </p>
                 <p className="text-white/80 text-xs mt-1 leading-relaxed">{result.message}</p>
 

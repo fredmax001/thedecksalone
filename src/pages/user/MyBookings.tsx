@@ -384,7 +384,7 @@ export default function MyBookings() {
                                   }}
                                 />
                               )}
-                              <p className="text-[10px] text-text-muted text-center uppercase tracking-wider">
+                              <p className="text-[0.625rem] text-text-muted text-center uppercase tracking-wider">
                                 Instant confirmation · charged in USD · or arrange manual payment with the DJ
                               </p>
                             </div>

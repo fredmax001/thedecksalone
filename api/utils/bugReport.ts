@@ -93,7 +93,8 @@ export async function checkAndSendDailyBugReport() {
     // Send email to support@decksalone.com
     await sendEmail({
       to: SUPPORT_EMAIL,
-      subject: `🚨 Deck Salone Daily Bug Alert: ${unreportErrors.length} Error(s) Captured`,
+      transactional: true,
+      subject: `Deck Salone Daily Bug Alert: ${unreportErrors.length} Error(s) Captured`,
       text: `Daily Bug Report: ${unreportErrors.length} system error(s) were captured in the last 24 hours. Log in to Admin Dashboard to inspect: ${frontendUrl}/admin`,
       html: `<!DOCTYPE html>
 <html>
@@ -103,7 +104,7 @@ export async function checkAndSendDailyBugReport() {
     <tr><td align="center">
       <table width="640" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;width:100%;background:#111;border-radius:16px;overflow:hidden;border:1px solid #333;">
         <tr><td style="background:linear-gradient(135deg,#2a0a0a,#0a0a0a);padding:30px;text-align:center;border-bottom:1px solid #ef444444;">
-          <h1 style="color:#ef4444;margin:0;font-size:22px;font-weight:800;letter-spacing:1px;">🚨 DECK SALONE SYSTEM BUG REPORT</h1>
+          <h1 style="color:#ef4444;margin:0;font-size:22px;font-weight:800;letter-spacing:1px;">DECK SALONE SYSTEM BUG REPORT</h1>
           <p style="color:#aaa;margin:6px 0 0;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Daily Automated Diagnostics</p>
         </td></tr>
         <tr><td style="padding:28px;">
@@ -156,7 +157,7 @@ export async function checkAndSendDailyBugReport() {
         data: adminUsers.map(admin => ({
           userId: admin.id,
           type: 'SYSTEM',
-          title: '🚨 Daily System Bug Report',
+          title: 'Daily System Bug Report',
           body: `${unreportErrors.length} error(s) were captured in the last 24 hours. Check System Errors in Admin Dashboard.`,
           actionUrl: '/admin',
         })),

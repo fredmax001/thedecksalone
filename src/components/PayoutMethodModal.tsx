@@ -78,7 +78,7 @@ export function PayoutMethodModal({
       });
 
       if (res.data.success) {
-        toast.success('Payout method saved successfully! 💰');
+        toast.success('Payout method saved successfully!');
         onSuccess();
         onClose();
       }
@@ -93,7 +93,7 @@ export function PayoutMethodModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
         <motion.div
           className="absolute inset-0 bg-black/80 backdrop-blur-sm"
           initial={{ opacity: 0 }}
@@ -103,7 +103,7 @@ export function PayoutMethodModal({
         />
 
         <motion.div
-          className="relative z-10 w-full max-w-lg bg-[#121212] border border-white/10 rounded-2xl p-6 sm:p-7 shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto"
+          className="relative z-10 w-full max-w-lg bg-[#121212] border border-white/10 rounded-2xl p-6 sm:p-7 shadow-2xl max-h-[90dvh] overflow-y-auto overscroll-contain"
           initial={{ scale: 0.95, opacity: 0, y: 20 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 20 }}
@@ -185,7 +185,7 @@ export function PayoutMethodModal({
                 onChange={(e) => setAccountName(e.target.value)}
                 className="bg-black-elevated border-dark-gray text-white text-sm"
               />
-              <p className="text-[11px] text-text-muted mt-1">
+              <p className="text-[0.6875rem] text-text-muted mt-1">
                 Must match the registered legal name on your account.
               </p>
             </div>

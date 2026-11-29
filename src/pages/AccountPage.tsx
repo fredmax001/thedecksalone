@@ -1,194 +1,199 @@
+import { useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   User,
-  Heart,
-  Radio,
+  Music,
+  ListMusic,
+  Ticket,
   Calendar,
+  CalendarCheck,
   Settings,
-  Bell,
-  Music2,
+  HelpCircle,
+  Info,
   LogOut,
-  Smartphone,
-  ChevronLeft,
-  Headphones,
+  ChevronRight,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
-import SEOHead from '@/components/SEOHead';
 import { useUserRole } from '@/hooks/useUserRole';
+import SEOHead from '@/components/SEOHead';
+import { getAvatarImageUrl } from '@/lib/utils';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { toast } from 'sonner';
 
-interface MenuItem {
+interface AccountMenuItem {
   label: string;
-  description: string;
   icon: React.ElementType;
   path: string;
-  djOnly?: boolean;
+  show: boolean;
 }
 
 export default function AccountPage() {
   const navigate = useNavigate();
-  const { user, isAuthenticated, logout } = useAuthStore();
+  const { user, isAuthenticated, isLoading, logout } = useAuthStore();
+  const { isDj, isOrganizer } = useUserRole();
 
-  const { isDj } = useUserRole();
-  const isNativeApp = typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
+  useEffect(() => {
+    if (!isLoading && (!isAuthenticated || !user)) {
+      navigate('/login?redirect=/account', { replace: true });
+    }
+  }, [isLoading, isAuthenticated, user, navigate]);
 
-  const baseItems: MenuItem[] = [
+  if (isLoading || !isAuthenticated || !user) {
+    return (
+      <div className="min-h-dvh bg-black px-4 py-6 max-w-2xl mx-auto space-y-4">
+        <div className="h-8 w-32 rounded skeleton-shimmer" />
+        <div className="h-20 rounded-2xl skeleton-shimmer" />
+        <div className="h-80 rounded-2xl skeleton-shimmer" />
+      </div>
+    );
+  }
+
+  const displayName =
+    user.djProfile?.stageName || user.name || user.username || user.email?.split('@')[0] || 'User';
+  const avatarUrl = getAvatarImageUrl(user.djProfile?.avatar || user.avatar);
+  const handleDisplay = user.username ? `@${user.username}` : user.email || '';
+  const profilePath = isDj ? '/dashboard/profile' : '/user/profile';
+  const settingsPath = isDj ? '/dashboard/settings' : '/user/settings';
+
+  const menuItems: AccountMenuItem[] = [
     {
       label: 'Profile',
-      description: 'Manage your public profile',
       icon: User,
-      path: isDj ? '/dashboard/profile' : '/user/profile',
+      path: profilePath,
+      show: true,
     },
     {
-      label: 'Likes',
-      description: 'Mixes and DJs you liked',
-      icon: Heart,
-      path: isDj ? '/dashboard/mixes' : '/user/activity',
+      label: isDj ? 'My Sets' : 'My Library',
+      icon: Music,
+      path: isDj ? '/dashboard/mixes' : '/library',
+      show: true,
     },
     {
-      label: 'Playlists',
-      description: 'Official & curated playlists',
-      icon: Radio,
-      path: isDj ? '/dashboard/sets' : '/playlists',
+      label: 'My Playlists',
+      icon: ListMusic,
+      path: '/library?tab=playlists',
+      show: true,
     },
     {
-      label: 'Bookings',
-      description: 'Event bookings & requests',
-      icon: Calendar,
-      path: isDj ? '/dashboard/bookings' : '/user/bookings',
-    },
-    {
-      label: 'Settings',
-      description: 'Account & app preferences',
-      icon: Settings,
-      path: isDj ? '/dashboard/settings' : '/user/settings',
-    },
-    {
-      label: 'Notifications',
-      description: 'Alerts & messages',
-      icon: Bell,
-      path: '/user/notifications',
-    },
-  ];
-
-  const djItems: MenuItem[] = [
-    {
-      label: 'My Mixes',
-      description: 'Uploads & analytics',
-      icon: Music2,
-      path: '/dashboard/mixes',
-      djOnly: true,
+      label: 'My Tickets',
+      icon: Ticket,
+      path: '/user/tickets',
+      show: true,
     },
     {
       label: 'My Events',
-      description: 'Manage your events',
-      icon: Headphones,
-      path: '/dashboard/events',
-      djOnly: true,
+      icon: Calendar,
+      path: isDj || isOrganizer ? '/dashboard/events' : '/events',
+      show: true,
     },
-  ];
+    {
+      label: 'Booking Requests',
+      icon: CalendarCheck,
+      path: isDj ? '/dashboard/bookings' : '/user/bookings',
+      show: true,
+    },
+    {
+      label: 'Settings',
+      icon: Settings,
+      path: settingsPath,
+      show: true,
+    },
+    {
+      label: 'Help & Support',
+      icon: HelpCircle,
+      path: '/help',
+      show: true,
+    },
+    {
+      label: 'About Deck Salone',
+      icon: Info,
+      path: '/about',
+      show: true,
+    },
+  ].filter((item) => item.show);
 
-  const items = [...baseItems, ...(isDj ? djItems : [])];
-
-  const handleLogout = () => {
-    logout();
-    navigate('/');
+  const handleLogout = async () => {
+    await logout(false);
+    toast.success('Signed out');
+    navigate('/', { replace: true });
   };
 
   return (
-    <div className="min-h-[100dvh] bg-black pb-24 md:pb-8">
-      <SEOHead title="Account" />
+    <div className="bg-black text-white pb-6">
+      <SEOHead title="Account" description="Manage your Deck Salone account, sets, playlists, tickets, and settings." />
 
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-gold/10 bg-black/95 backdrop-blur-2xl">
-        <div className="flex items-center h-14 sm:h-16 px-4 sm:px-6 gap-3">
-          <button
-            onClick={() => navigate(-1)}
-            className="p-2 rounded-full hover:bg-gold/10 text-gold transition-colors shrink-0"
-            aria-label="Go back"
+      <div className="max-w-2xl mx-auto px-4">
+        {/* Account Header Bar with Settings Gear Icon */}
+        <header className="flex items-center justify-between py-4 border-b border-white/[0.08]">
+          <h1 className="text-xl font-bold tracking-tight text-white">Account</h1>
+          <Link
+            to={settingsPath}
+            aria-label="Settings"
+            className="p-2 -mr-2 rounded-full text-neutral-400 hover:text-[#FFF559] transition-colors"
           >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <h1 className="font-display text-base sm:text-lg font-black uppercase tracking-tight text-text-primary">
-            Account
-          </h1>
+            <Settings className="w-5 h-5" />
+          </Link>
+        </header>
+
+        {/* User Profile Card */}
+        <div className="pt-4">
+          <Link
+            to={profilePath}
+            className="flex items-center justify-between gap-4 rounded-2xl bg-[#111111] border border-white/[0.06] p-4 hover:bg-[#161616] transition-colors"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <Avatar className="w-14 h-14 border border-[#FFF559]/40 shrink-0">
+                <AvatarImage src={avatarUrl} alt={displayName} />
+                <AvatarFallback className="bg-[#1A1A1A] text-[#FFF559] font-bold">
+                  {displayName.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0">
+                <p className="text-base font-bold text-white truncate">{displayName}</p>
+                <p className="text-sm text-[#8E8E93] truncate">{handleDisplay}</p>
+              </div>
+            </div>
+            <ChevronRight className="w-5 h-5 text-[#6E6E73] shrink-0" />
+          </Link>
         </div>
-      </header>
 
-      <main className="px-4 py-6 sm:px-6 max-w-lg mx-auto space-y-6">
-        {/* User Summary */}
-        {isAuthenticated && user && (
-          <div className="flex items-center gap-4 rounded-2xl bg-black-surface border border-gold/20 p-4">
-            <div className="w-14 h-14 rounded-full bg-gold/15 border border-gold/30 flex items-center justify-center shrink-0">
-              <User className="w-6 h-6 text-gold" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-text-primary truncate">
-                {user.djProfile?.stageName || user.name || user.username || user.email}
-              </p>
-              <p className="text-xs text-gold uppercase tracking-wider font-semibold mt-0.5">
-                {user.role}
-              </p>
-            </div>
-          </div>
-        )}
+        {/* Grouped Menu Card */}
+        <nav
+          aria-label="Account menu"
+          className="mt-4 rounded-2xl bg-[#111111] border border-white/[0.06] divide-y divide-white/[0.06] overflow-hidden"
+        >
+          {menuItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.label}
+                to={item.path}
+                className="flex items-center justify-between px-4 py-3.5 hover:bg-white/[0.03] transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-white/[0.05] flex items-center justify-center shrink-0">
+                    <Icon className="w-4 h-4 text-[#FFF559]" strokeWidth={1.85} />
+                  </div>
+                  <span className="text-[15px] font-medium text-white truncate">{item.label}</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#6E6E73] shrink-0" />
+              </Link>
+            );
+          })}
+        </nav>
 
-        {/* Menu Items */}
-        <section className="space-y-2">
-          {items.map((item) => (
-            <Link
-              key={item.label}
-              to={item.path}
-              className="flex items-center gap-4 rounded-xl bg-black-surface border border-white/5 hover:border-gold/40 p-4 transition-all active:scale-[0.98] group"
-            >
-              <div className="w-10 h-10 rounded-xl bg-gold/10 border border-gold/20 flex items-center justify-center text-gold shrink-0 group-hover:bg-gold/20 transition-colors">
-                <item.icon className="w-5 h-5" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  {item.label}
-                </p>
-                <p className="text-xs text-text-muted mt-0.5 truncate">{item.description}</p>
-              </div>
-              <ChevronLeft className="w-4 h-4 text-text-muted rotate-180 shrink-0" />
-            </Link>
-          ))}
-
-          {/* Install App */}
-          {!isNativeApp && (
-            <Link
-              to="/install"
-              className="flex items-center gap-4 rounded-xl bg-black-surface border border-white/5 hover:border-gold/40 p-4 transition-all active:scale-[0.98] group"
-            >
-              <div className="w-10 h-10 rounded-xl bg-gold/10 border border-gold/20 flex items-center justify-center text-gold shrink-0 group-hover:bg-gold/20 transition-colors">
-                <Smartphone className="w-5 h-5" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold text-text-primary group-hover:text-gold transition-colors">
-                  Install App
-                </p>
-                <p className="text-xs text-text-muted mt-0.5 truncate">Add to Home Screen</p>
-              </div>
-              <ChevronLeft className="w-4 h-4 text-text-muted rotate-180 shrink-0" />
-            </Link>
-          )}
-        </section>
-
-        {/* Logout */}
-        {isAuthenticated && (
+        {/* Log Out Card Button */}
+        <div className="mt-4">
           <button
+            type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-4 rounded-xl bg-red/5 border border-red/20 hover:border-red/40 hover:bg-red/10 p-4 transition-all active:scale-[0.98] group"
+            className="w-full rounded-2xl bg-[#111111] border border-white/[0.06] py-4 flex items-center justify-center gap-2.5 text-sm font-semibold text-white hover:bg-[#181818] active:scale-[0.99] transition cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-red/10 border border-red/20 flex items-center justify-center text-red shrink-0 group-hover:bg-red/20 transition-colors">
-              <LogOut className="w-5 h-5" />
-            </div>
-            <div className="flex-1 text-left">
-              <p className="text-sm font-bold text-red">Logout</p>
-              <p className="text-xs text-text-muted mt-0.5">Sign out of your account</p>
-            </div>
+            <LogOut className="w-4 h-4 text-white" />
+            Log Out
           </button>
-        )}
-      </main>
+        </div>
+      </div>
     </div>
   );
 }

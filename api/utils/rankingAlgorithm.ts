@@ -411,7 +411,10 @@ async function getRisingDjs(limit = 10) {
  */
 async function getBattleLeaders(limit = 10) {
   const djs = await prisma.djProfile.findMany({
-    where: { isPublic: true },
+    where: {
+      isPublic: true,
+      badges: { has: 'Battle Champion' },
+    },
     select: {
       id: true,
       stageName: true,

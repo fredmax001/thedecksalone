@@ -1,20 +1,24 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bell, BellRing, X, Sparkles } from 'lucide-react';
+import { Bell, BellRing, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { useAuthStore } from '@/stores/authStore';
 
 const CHOICE_KEY = 'deck-salone-notif-prompt-choice';
 const DISMISSED_KEY = 'deck-salone-notif-prompt-dismissed-at';
 const SNOOZE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export default function NotificationPermissionPrompt() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [isVisible, setIsVisible] = useState(false);
   const [requesting, setRequesting] = useState(false);
 
   useEffect(() => {
-    // Check if user already responded or if notifications are already configured
+    // Only prompt registered/logged-in users, never cold anonymous visitors
+    if (!isAuthenticated) return;
+
     const checkNotificationStatus = async () => {
       try {
         const choice = localStorage.getItem(CHOICE_KEY);
@@ -76,7 +80,7 @@ export default function NotificationPermissionPrompt() {
         const result = await LocalNotifications.requestPermissions();
         if (result.display === 'granted') {
           localStorage.setItem(CHOICE_KEY, 'granted');
-          toast.success('🔔 Notifications Enabled!', {
+          toast.success('Notifications Enabled!', {
             description: "You'll be alerted for mix releases, event tickets, and bookings.",
           });
           // Show test welcome notification
@@ -84,7 +88,7 @@ export default function NotificationPermissionPrompt() {
             notifications: [
               {
                 id: 1001,
-                title: 'Deck Salone 🎧',
+                title: 'Deck Salone',
                 body: "Push notifications are active! You won't miss any new mixes or DJ alerts.",
                 channelId: 'deck_salone_notifications',
                 smallIcon: 'ic_stat_decksalone',
@@ -101,7 +105,7 @@ export default function NotificationPermissionPrompt() {
         const permission = await Notification.requestPermission();
         if (permission === 'granted') {
           localStorage.setItem(CHOICE_KEY, 'granted');
-          toast.success('🔔 Notifications Enabled!', {
+          toast.success('Notifications Enabled!', {
             description: "You'll be alerted for mix releases, event tickets, and bookings.",
           });
 
@@ -109,14 +113,14 @@ export default function NotificationPermissionPrompt() {
           try {
             if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
               navigator.serviceWorker.ready.then((registration) => {
-                registration.showNotification('Deck Salone 🎧', {
+                registration.showNotification('Deck Salone', {
                   body: "Push notifications are active! You'll receive updates for new mixes, tickets & bookings.",
                   icon: '/logo-icon.png',
                   badge: '/logo-icon.png',
                 });
               });
             } else {
-              new Notification('Deck Salone 🎧', {
+              new Notification('Deck Salone', {
                 body: "Push notifications are active! You'll receive updates for new mixes, tickets & bookings.",
                 icon: '/logo-icon.png',
                 badge: '/logo-icon.png',
@@ -153,6 +157,8 @@ export default function NotificationPermissionPrompt() {
     setIsVisible(false);
   };
 
+  if (!isAuthenticated || !isVisible) return null;
+
   return (
     <AnimatePresence>
       {isVisible && (
@@ -163,7 +169,7 @@ export default function NotificationPermissionPrompt() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.25 }}
-          className="fixed bottom-24 md:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-96 z-50 pointer-events-auto"
+          className="fixed bottom-[calc(var(--bottom-nav-height,0px)+var(--mini-player-height,0px)+env(safe-area-inset-bottom,0px)+0.75rem)] md:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-96 z-[140] pointer-events-auto"
         >
           <div className="relative overflow-hidden rounded-2xl bg-[#121212]/95 backdrop-blur-xl border border-white/10 p-4 shadow-2xl ring-1 ring-white/5">
             {/* Top decorative gradient line */}
@@ -189,12 +195,9 @@ export default function NotificationPermissionPrompt() {
 
               {/* Text content */}
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 mb-1">
-                  <h4 className="text-sm font-bold text-white tracking-tight font-display">
-                    Stay in the Groove
-                  </h4>
-                  <Sparkles className="w-3.5 h-3.5 text-[#f4e059]" />
-                </div>
+                <h4 className="text-sm font-bold text-white tracking-tight font-display mb-1">
+                  Stay in the Groove
+                </h4>
                 <p className="text-xs text-text-secondary leading-relaxed">
                   Get instant alerts when top Salone DJs drop fresh mixes, ticket status updates, and booking requests.
                 </p>

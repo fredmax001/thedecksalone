@@ -61,7 +61,7 @@ export async function sendSentDmSms(options: SendSmsOptions): Promise<{ success:
 
   const templateId = options.templateId || DEFAULT_TEMPLATE_ID;
   const parameters = options.parameters || {};
-  const channel = options.channel || ['sent'];
+  const channel = options.channel && options.channel.length > 0 ? options.channel : ['whatsapp'];
   const idempotencyKey = options.idempotencyKey || `req_${Date.now()}_${uuidv4().substring(0, 8)}`;
 
   // If no API key configured, log in dev mode
@@ -74,29 +74,43 @@ export async function sendSentDmSms(options: SendSmsOptions): Promise<{ success:
     };
   }
 
-  try {
+  const dispatchWithChannel = async (targetChannels: string[], keySuffix = '') => {
     const payload = {
       to: formattedRecipients,
-      channel,
+      channel: targetChannels,
       template: {
         id: templateId,
         parameters,
       },
     };
 
-    const response = await axios.post(SENTDM_API_URL, payload, {
+    return axios.post(SENTDM_API_URL, payload, {
       headers: {
         'accept': 'application/json',
         'Content-Type': 'application/json',
         'x-api-key': SENTDM_API_KEY,
-        'Idempotency-Key': idempotencyKey,
+        'Idempotency-Key': keySuffix ? `${idempotencyKey}_${keySuffix}` : idempotencyKey,
       },
       timeout: 10000,
     });
+  };
 
-    console.log(`[Sent.dm] SMS successfully dispatched to ${formattedRecipients.join(', ')}:`, response.data);
+  try {
+    const response = await dispatchWithChannel(channel);
+    console.log(`[Sent.dm] Message successfully dispatched (${channel.join(',')}) to ${formattedRecipients.join(', ')}:`, response.data);
     return { success: true, data: response.data };
   } catch (error: any) {
+    // Fallback to ['sent'] (smart routing / SMS) if the primary channel fails
+    if (!channel.includes('sent')) {
+      try {
+        const fallbackResp = await dispatchWithChannel(['sent'], 'fallback');
+        console.log(`[Sent.dm] Fallback message dispatched to ${formattedRecipients.join(', ')}:`, fallbackResp.data);
+        return { success: true, data: fallbackResp.data };
+      } catch (fallbackErr: any) {
+        const fbDetails = fallbackErr.response?.data || fallbackErr.message;
+        console.error('[Sent.dm] Fallback also failed:', fbDetails);
+      }
+    }
     const errorDetails = error.response?.data || error.message;
     console.error('[Sent.dm] Failed to send SMS:', errorDetails);
     return {

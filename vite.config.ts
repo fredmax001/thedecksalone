@@ -24,7 +24,8 @@ export default defineConfig({
           'assets/index-*.js',
           'assets/index-*.css',
           'assets/vendor-*.js',
-          'assets/ui-*.js',
+          'assets/motion-*.js',
+          'assets/icons-*.js',
           'assets/workbox-window.*.js',
         ],
         globIgnores: ['**/*.map', '**/*.gz', '**/*.br'],
@@ -43,7 +44,7 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /^https?:\/\/[^/]+\/(?:mixes|djs|discover|rankings|events|playlists)(?:\?.*)?$/,
+            urlPattern: /^https?:\/\/[^/]+\/api\/(?:mixes|djs|discover|rankings|events|playlists)(?:\?.*)?$/,
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'api-reads',
@@ -103,12 +104,14 @@ export default defineConfig({
     })
   ],
   build: {
+    target: ['es2020', 'safari14', 'ios14'],
     sourcemap: false,
     rollupOptions: {
       output: {
         manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom', 'zustand', '@tanstack/react-query'],
-          ui: ['framer-motion', 'lucide-react'],
+          vendor: ['react', 'react-dom', 'react-router-dom', 'zustand', '@tanstack/react-query', 'clsx', 'tailwind-merge'],
+          motion: ['framer-motion'],
+          icons: ['lucide-react'],
           charts: ['recharts'],
           scan: ['@zxing/browser', '@zxing/library'],
         }
@@ -122,12 +125,14 @@ export default defineConfig({
     allowedHosts: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:5002',
+        target: process.env.VITE_PROXY_TARGET || 'https://decksalone.com',
         changeOrigin: true,
+        secure: true,
       },
       '/uploads': {
-        target: 'http://localhost:5002',
+        target: process.env.VITE_PROXY_TARGET || 'https://decksalone.com',
         changeOrigin: true,
+        secure: true,
       },
     },
   },

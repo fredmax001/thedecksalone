@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Play,
@@ -16,12 +16,16 @@ import {
   ListMusic,
   MessageSquare,
   Edit2,
+  CheckCircle2,
+  Zap,
+  Sparkles,
+  Headphones,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { usePlayerStore, type MixTrack } from '@/stores/playerStore';
 import { useLikeMix, useMixLike } from '@/hooks/useMixes';
 import { WaveformPlayer } from '@/components/WaveformPlayer';
-import { cn } from '@/lib/utils';
+import { cn, stripEmojis } from '@/lib/utils';
 import api, { getMediaUrl, downloadMixFile } from '@/lib/api';
 import { toast } from 'sonner';
 import MixDownloadModal from '@/components/MixDownloadModal';
@@ -76,8 +80,15 @@ export default function MixFeedRow({
   onOpenDjSupport,
 }: MixFeedRowProps) {
   const { user, isAuthenticated } = useAuthStore();
-  const { currentTrack, isPlaying, currentTime, play, pause, setCurrentTime, addToQueue } = usePlayerStore();
-  const { mutate: likeMix } = useLikeMix();
+  const navigate = useNavigate();
+  const isCurrent = usePlayerStore((s) => s.currentTrack?.id === mix.id);
+  const isPlaying = usePlayerStore((s) => (s.currentTrack?.id === mix.id ? s.isPlaying : false));
+  const currentTime = usePlayerStore((s) => (s.currentTrack?.id === mix.id ? s.currentTime : 0));
+  const play = usePlayerStore((s) => s.play);
+  const pause = usePlayerStore((s) => s.pause);
+  const setCurrentTime = usePlayerStore((s) => s.setCurrentTime);
+  const addToQueue = usePlayerStore((s) => s.addToQueue);
+  const { mutate: likeMix, isPending: isLikePending } = useLikeMix();
 
   const { data: likeState } = useMixLike(mix.id, mix.likes || 0);
   const liked = likeState?.liked ?? false;
@@ -90,17 +101,18 @@ export default function MixFeedRow({
   const [userReactions, setUserReactions] = useState<{ pos: number; emoji: string }[]>([]);
   const [downloadModalMode, setDownloadModalMode] = useState<'auth' | 'subscribe' | 'repost' | 'follow' | null>(null);
 
-  const cover = getMediaUrl(mix.coverImage || mix.cover || mix.dj?.avatar) || '/mix-placeholder.jpg';
-  const djName = mix.dj?.stageName || (typeof mix.dj === 'string' ? mix.dj : '') || mix.djName || (mix as any).djProfile?.stageName || (mix as any).dj?.user?.name || (mix as any).dj?.user?.username || 'DJ Fredmax';
+  const cover = getMediaUrl(mix.coverImage || mix.cover || mix.dj?.avatar, 200) || '/mix-placeholder.jpg';
+  const rawDjName = mix.dj?.stageName || (typeof mix.dj === 'string' ? mix.dj : '') || mix.djName || (mix as any).djProfile?.stageName || (mix as any).dj?.user?.name || (mix as any).dj?.user?.username || 'DJ Fredmax';
+  const djName = stripEmojis(rawDjName) || 'DJ Fredmax';
+  const cleanTitle = stripEmojis(mix.title) || 'Mix';
   const genre = mix.genre || mix.category || 'Afrobeats';
-  const isCurrent = currentTrack?.id === mix.id;
   const isOwner = Boolean(user?.id && mix.dj?.userId === user.id);
   const isProDj = mix.dj?.subscriptionTier === 'pro' || mix.dj?.subscriptionTier === 'legend' || mix.djTier === 'pro';
   const isDjUser = isAdminRole(user?.role) || user?.role === 'DJ' || Boolean(user?.djProfile);
 
   const convertedTrack: MixTrack = {
     id: mix.id,
-    title: mix.title,
+    title: cleanTitle,
     dj: djName,
     duration: mix.duration || 0,
     cover,
@@ -144,12 +156,18 @@ export default function MixFeedRow({
       e.preventDefault();
       e.stopPropagation();
       if (!isAuthenticated) {
-        toast.info('Sign in to like mixes');
+        toast.info('Sign up free to like and save mixes', {
+          action: {
+            label: 'Join Free',
+            onClick: () => navigate('/register'),
+          },
+        });
         return;
       }
+      if (isLikePending) return;
       likeMix(mix.id);
     },
-    [mix.id, isAuthenticated, likeMix]
+    [mix.id, isAuthenticated, isLikePending, likeMix, navigate]
   );
 
   const handleAddReaction = (emoji: string, e: React.MouseEvent) => {
@@ -169,7 +187,7 @@ export default function MixFeedRow({
       if (res.data.success) {
         setDownloadsCount((c: number) => c + 1);
         const downloadEndpoint = res.data.downloadUrl || `/api/mixes/${mix.id}/download-file`;
-        await downloadMixFile(downloadEndpoint, res.data.directAudioUrl, `${mix.title}.mp3`);
+        await downloadMixFile(downloadEndpoint, mix.audioUrl, `${mix.title}.mp3`);
         toast.success(`Download started! Enjoy the mix.`);
       }
     } catch (err: any) {
@@ -229,7 +247,7 @@ export default function MixFeedRow({
           <div className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden shrink-0 bg-black shadow">
             <img src={cover} alt={mix.title} className="w-full h-full object-cover" loading="lazy" />
             {rank && (
-              <span className="absolute top-0 left-0 text-[9px] font-black px-1 rounded-br bg-gold text-black">
+              <span className="absolute top-0 left-0 text-[0.5625rem] font-black px-1 rounded-br bg-gold text-black">
                 #{rank}
               </span>
             )}
@@ -243,15 +261,15 @@ export default function MixFeedRow({
             >
               {mix.title}
             </Link>
-            <p className="text-[11px] text-text-secondary truncate mt-0.5 flex items-center gap-1">
+            <p className="text-[0.6875rem] text-text-secondary truncate mt-0.5 flex items-center gap-1">
               <span>{djName}</span>
-              <span className="text-gold text-[10px]">✓</span>
+              <CheckCircle2 className="w-3 h-3 text-gold shrink-0 inline" />
             </p>
           </div>
         </div>
 
         <div className="hidden md:block shrink-0">
-          <span className="text-[10px] font-semibold text-text-secondary px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.06]">
+          <span className="text-[0.625rem] font-semibold text-text-secondary px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.06]">
             {genre}
           </span>
         </div>
@@ -308,7 +326,7 @@ export default function MixFeedRow({
           {rank !== undefined && (
             <div
               className={cn(
-                'absolute top-0 left-0 px-2 py-0.5 rounded-br-lg text-[10px] sm:text-xs font-black tracking-tighter shadow-md z-10 flex items-center gap-0.5',
+                'absolute top-0 left-0 px-2 py-0.5 rounded-br-lg text-[0.625rem] sm:text-xs font-black tracking-tighter shadow-md z-10 flex items-center gap-0.5',
                 rank === 1
                   ? 'bg-gold text-black'
                   : rank === 2
@@ -325,7 +343,7 @@ export default function MixFeedRow({
           {mix.isExclusive && (
             <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] flex flex-col items-center justify-center p-2 text-center">
               <Lock className="w-5 h-5 text-gold mb-0.5" />
-              <span className="text-[8px] font-black uppercase text-gold tracking-wider">
+              <span className="text-[0.5rem] font-black uppercase text-gold tracking-wider">
                 VIP
               </span>
             </div>
@@ -348,7 +366,7 @@ export default function MixFeedRow({
               {rank !== undefined && (
                 <div
                   className={cn(
-                    'absolute top-0 left-0 px-1.5 py-0.5 rounded-br-lg text-[9px] font-black tracking-tighter shadow-md z-10',
+                    'absolute top-0 left-0 px-1.5 py-0.5 rounded-br-lg text-[0.5625rem] font-black tracking-tighter shadow-md z-10',
                     rank === 1
                       ? 'bg-gold text-black'
                       : rank === 2
@@ -365,7 +383,7 @@ export default function MixFeedRow({
               {mix.isExclusive && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] flex flex-col items-center justify-center p-1 text-center">
                   <Lock className="w-4 h-4 text-gold mb-0.5" />
-                  <span className="text-[7px] font-black uppercase text-gold">
+                  <span className="text-[0.4375rem] font-black uppercase text-gold">
                     VIP
                   </span>
                 </div>
@@ -406,11 +424,11 @@ export default function MixFeedRow({
                       {djName}
                     </span>
                   )}
-                  <span className="inline-flex items-center text-gold" title="Verified DJ">
-                    ✓
+                  <span title="Verified DJ" className="inline-flex items-center">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-gold shrink-0 inline" />
                   </span>
                   {isProDj && (
-                    <span className="text-[8px] uppercase font-black px-1.5 py-0.2 rounded bg-gold/20 text-gold border border-gold/30 shadow-sm">
+                    <span className="text-[0.5rem] uppercase font-black px-1.5 py-0.2 rounded bg-gold/20 text-gold border border-gold/30 shadow-sm">
                       PRO
                     </span>
                   )}
@@ -422,7 +440,7 @@ export default function MixFeedRow({
                       {mix.title}
                     </h3>
                   </Link>
-                  <span className="text-[9px] sm:text-[10px] font-mono text-text-muted hidden sm:inline">
+                  <span className="text-[0.5625rem] sm:text-[0.625rem] font-mono text-text-muted hidden sm:inline">
                     320kbit/s
                   </span>
                 </div>
@@ -431,10 +449,10 @@ export default function MixFeedRow({
 
             {/* GENRE & DURATION */}
             <div className="text-right shrink-0">
-              <div className="text-[10px] sm:text-xs font-semibold text-text-primary uppercase tracking-tight">
+              <div className="text-[0.625rem] sm:text-xs font-semibold text-text-primary uppercase tracking-tight">
                 {genre}
               </div>
-              <div className="text-[9px] sm:text-xs font-mono text-text-muted mt-0.5">
+              <div className="text-[0.5625rem] sm:text-xs font-mono text-text-muted mt-0.5">
                 {formatDuration(mix.duration)}
               </div>
             </div>
@@ -468,7 +486,7 @@ export default function MixFeedRow({
                 </Link>
                 <button
                   onClick={() => (onOpenPromote ? onOpenPromote(convertedTrack) : null)}
-                  className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-gold hover:brightness-110 text-black font-bold text-[10px] sm:text-[11px] uppercase tracking-wider shadow-md shadow-gold/20 active:scale-95 transition-all shrink-0"
+                  className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-gold hover:brightness-110 text-black font-bold text-[0.625rem] sm:text-[0.6875rem] uppercase tracking-wider shadow-md shadow-gold/20 active:scale-95 transition-all shrink-0"
                   title="Reach more listeners"
                 >
                   <Rocket className="w-3.5 h-3.5" />
@@ -485,7 +503,7 @@ export default function MixFeedRow({
                   setShowComments((prev) => !prev);
                 }}
                 className={cn(
-                  'inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full font-bold text-[10px] sm:text-[11px] uppercase tracking-wider border shadow-sm active:scale-95 transition-all shrink-0',
+                  'inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full font-bold text-[0.625rem] sm:text-[0.6875rem] uppercase tracking-wider border shadow-sm active:scale-95 transition-all shrink-0',
                   showComments
                     ? 'bg-gold text-black border-gold'
                     : 'bg-white/[0.08] hover:bg-gold text-white hover:text-black border-white/10 hover:border-gold'
@@ -501,7 +519,7 @@ export default function MixFeedRow({
             {/* </> Embed */}
             <button
               onClick={() => (onOpenEmbed ? onOpenEmbed(convertedTrack) : null)}
-              className="btn-press inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white text-[10px] sm:text-[11px] font-medium transition-colors shrink-0"
+              className="btn-press inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white text-[0.625rem] sm:text-[0.6875rem] font-medium transition-colors shrink-0"
               title="Embed"
             >
               <Code2 className="w-3.5 h-3.5" />
@@ -512,7 +530,7 @@ export default function MixFeedRow({
               <div className="relative shrink-0">
                 <button
                   onClick={() => setShowAddMenu((prev) => !prev)}
-                  className="btn-press inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white text-[10px] sm:text-[11px] font-medium transition-colors"
+                  className="btn-press inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white text-[0.625rem] sm:text-[0.6875rem] font-medium transition-colors"
                   title="Add"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -557,7 +575,7 @@ export default function MixFeedRow({
               {/* ⬇ Download */}
               <button
                 onClick={handleDownload}
-                className="btn-press inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white text-[10px] sm:text-[11px] font-medium transition-colors shrink-0"
+                className="btn-press inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-white text-[0.625rem] sm:text-[0.6875rem] font-medium transition-colors shrink-0"
                 title="Download"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -566,7 +584,7 @@ export default function MixFeedRow({
             </div>
 
             {/* Right Side: Date, Views, Downloads, Reactions, Likes, Share */}
-            <div className="flex items-center gap-2.5 sm:gap-4 font-mono text-[11px] text-text-muted shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-4 font-mono text-[0.6875rem] text-text-muted shrink-0">
               {mix.createdAt && (
                 <span className="hidden md:inline text-text-muted/70">{formatDate(mix.createdAt)}</span>
               )}
@@ -583,27 +601,37 @@ export default function MixFeedRow({
                 <span>{downloadsCount}</span>
               </span>
 
-              {/* 🔥 React Button */}
+              {/* React Button */}
               <div className="relative">
                 <button
                   onClick={() => setShowReactionPicker((prev) => !prev)}
                   className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 transition-colors"
                 >
                   <Flame className="w-3.5 h-3.5 fill-amber-400" />
-                  <span className="font-sans font-bold text-[10px]">React</span>
+                  <span className="font-sans font-bold text-[0.625rem]">React</span>
                 </button>
 
                 {showReactionPicker && (
                   <div className="absolute right-0 bottom-full mb-1 flex items-center gap-1.5 p-1.5 rounded-full bg-[#1e1e1e] border border-white/20 shadow-2xl z-30">
-                    {['🔥', '💣', '🎧', '⚡', '❤️', '🙌'].map((emoji) => (
-                      <button
-                        key={emoji}
-                        onClick={(e) => handleAddReaction(emoji, e)}
-                        className="text-sm p-1 hover:scale-125 transition-transform"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
+                    {[
+                      { id: 'flame', icon: Flame, color: 'text-amber-400 fill-amber-400' },
+                      { id: 'zap', icon: Zap, color: 'text-yellow-400 fill-yellow-400' },
+                      { id: 'heart', icon: Heart, color: 'text-red-500 fill-red-500' },
+                      { id: 'headphones', icon: Headphones, color: 'text-blue-400' },
+                      { id: 'sparkles', icon: Sparkles, color: 'text-gold fill-gold' },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={(e) => handleAddReaction(item.id, e)}
+                          className={cn('p-1 hover:scale-125 transition-transform', item.color)}
+                          title={item.id}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

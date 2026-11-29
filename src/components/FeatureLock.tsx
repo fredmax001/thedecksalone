@@ -134,7 +134,7 @@ export const FullPageLock: React.FC<{
     if (!isLocked) return <>{children}</>;
 
     return (
-        <div className="relative min-h-[60vh] flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/[0.05] bg-black">
+        <div className="relative min-h-[60dvh] flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/[0.05] bg-black">
             {/* Abstract Background Pattern */}
             <div className="absolute inset-0 pointer-events-none opacity-20">
                 <div className={cn("absolute inset-0 bg-gradient-to-b", config.gradient)} />

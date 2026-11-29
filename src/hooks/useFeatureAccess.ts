@@ -41,6 +41,9 @@ export const useFeatureAccess = () => {
      */
     const checkFeature = useCallback(
         (requiredTier: 'pro' | 'legend', featureName: string): boolean => {
+            if (user?.role === 'EVENT_ORGANIZER' && requiredTier === 'pro') {
+                return true;
+            }
             const userLevel = tierLevels[tier];
             const requiredLevel = tierLevels[requiredTier];
 
@@ -53,7 +56,7 @@ export const useFeatureAccess = () => {
             return false; // User blocked
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [tier, openUpgradeModal]
+        [tier, user?.role, openUpgradeModal]
     );
 
     /**
@@ -61,12 +64,15 @@ export const useFeatureAccess = () => {
      */
     const hasTier = useCallback(
         (requiredTier: 'pro' | 'legend'): boolean => {
+            if (user?.role === 'EVENT_ORGANIZER' && requiredTier === 'pro') {
+                return true;
+            }
             const userLevel = tierLevels[tier];
             const requiredLevel = tierLevels[requiredTier];
             return userLevel >= requiredLevel;
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [tier]
+        [tier, user?.role]
     );
 
     return {
