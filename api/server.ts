@@ -81,22 +81,27 @@ app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 const ALLOWED_ORIGINS = FRONTEND_URL.split(',').map((u) => u.trim()).filter(Boolean);
-// Ensure official domains, subdomains, and mobile origins are always allowed
+// Ensure official HTTPS domains, subdomains, and Capacitor native origins are allowed
 [
   'https://decksalone.com',
   'https://www.decksalone.com',
   'https://app.decksalone.com',
-  'http://decksalone.com',
-  'http://www.decksalone.com',
-  'http://app.decksalone.com',
   'https://localhost',
   'capacitor://localhost',
+  'ionic://localhost',
 ].forEach((origin) => {
   if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
 });
 // Add common dev server origins for local development only
 if (process.env.NODE_ENV !== 'production') {
-  ['http://localhost:3000', 'http://localhost:3001', 'http://127.0.0.1:3000', 'http://127.0.0.1:3001'].forEach((origin) => {
+  [
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'http://localhost:5173',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:3001',
+    'http://127.0.0.1:5173',
+  ].forEach((origin) => {
     if (!ALLOWED_ORIGINS.includes(origin)) ALLOWED_ORIGINS.push(origin);
   });
 }
@@ -106,9 +111,10 @@ if (process.env.NODE_ENV !== 'production') {
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
   crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
-  contentSecurityPolicy: false, // API returns JSON; CSP is enforced by the frontend
+  contentSecurityPolicy: false, // API returns JSON; CSP is enforced by nginx/frontend
   hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
   frameguard: { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   xssFilter: true,
   noSniff: true,
 }));
@@ -124,19 +130,20 @@ app.use((req, res, next) => {
 });
 
 function isAllowedOrigin(origin: string | undefined) {
-  if (!origin || origin === 'null') return true; // Allow requests without Origin header or null (mobile apps, curl, etc.)
+  // Allow requests without an Origin header (native apps, server-to-server, healthchecks).
+  // Explicitly reject literal 'null' origins (sandboxed iframe CORS bypass with credentials).
+  if (!origin) return true;
+  if (origin === 'null') return false;
   if (ALLOWED_ORIGINS.includes(origin)) return true;
-  // Allow all decksalone.com subdomains and origins (including app.decksalone.com)
-  if (/^https?:\/\/([a-zA-Z0-9-]+\.)?decksalone\.com(:\d+)?$/.test(origin)) return true;
-  // Allow Capacitor & Ionic mobile app origins in production
+  // Allow HTTPS decksalone.com subdomains only in production
+  if (/^https:\/\/([a-zA-Z0-9-]+\.)?decksalone\.com$/.test(origin)) return true;
+  // Allow exact Capacitor native WebView origins in production
   if (
     origin === 'https://localhost' ||
-    origin === 'http://localhost' ||
-    origin.startsWith('capacitor://') ||
-    origin.startsWith('ionic://') ||
-    /^https?:\/\/localhost(:\d+)?$/.test(origin)
+    origin === 'capacitor://localhost' ||
+    origin === 'ionic://localhost'
   ) return true;
-  return process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+  return process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 }
 
 // Middleware - restrict browser origins in production.

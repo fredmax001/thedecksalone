@@ -132,15 +132,23 @@ router.post('/', authMiddleware, requireRole('ADMIN', 'MODERATOR'), (req: any, r
   }
 });
 
+const { authLimiter } = require('../utils/rateLimiter');
+
+const blogSubscribeSchema = z.object({
+  email: z.string().trim().email().max(254),
+});
+
 // POST /api/blog/subscribe — Subscribe email to newsletter
-router.post('/subscribe', (req: any, res: any) => {
-  const { email } = req.body || {};
-  if (!email || typeof email !== 'string' || !email.includes('@')) {
+router.post('/subscribe', authLimiter, (req: any, res: any) => {
+  const parsed = blogSubscribeSchema.safeParse(req.body || {});
+  if (!parsed.success) {
     return fail(res, 400, 'Please provide a valid email address');
   }
 
-  const normalized = email.toLowerCase().trim();
-  subscribers.add(normalized);
+  const normalized = parsed.data.email.toLowerCase();
+  if (subscribers.size < 10000) {
+    subscribers.add(normalized);
+  }
   logger.info('Newsletter subscription received', { email: normalized });
 
   return res.json({

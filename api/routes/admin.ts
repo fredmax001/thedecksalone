@@ -1984,7 +1984,7 @@ router.get('/notifications', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(a
 }));
 
 // POST /api/admin/notifications/mark-read - Mark all admin notifications as read
-router.post('/notifications/mark-read', asyncHandler(async (req, res) => {
+router.post('/notifications/mark-read', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const userId = req.user?.id;
   if (!userId) return fail(res, 401, 'Unauthorized');
 
@@ -2008,7 +2008,7 @@ router.post('/notifications/mark-read', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/admin/notifications/clear - Clear all current admin notifications
-router.post('/notifications/clear', asyncHandler(async (req, res) => {
+router.post('/notifications/clear', requireRole('ADMIN', 'SUPER_ADMIN'), asyncHandler(async (req, res) => {
   const userId = req.user?.id;
   if (!userId) return fail(res, 401, 'Unauthorized');
 

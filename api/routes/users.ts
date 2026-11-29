@@ -691,7 +691,7 @@ router.put('/password', authMiddleware, asyncHandler(async (req, res) => {
     return fail(res, 401, 'Current password is incorrect');
   }
 
-  const hashedPassword = await bcrypt.hash(newPassword, 10);
+  const hashedPassword = await bcrypt.hash(newPassword, 12);
   const updated = await prisma.user.update({
     where: { id: req.user.id },
     data: { password: hashedPassword, tokenVersion: { increment: 1 } },

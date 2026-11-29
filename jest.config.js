@@ -11,6 +11,7 @@ module.exports = {
       tsconfig: {
         target: 'ES2020',
         module: 'commonjs',
+        moduleDetection: 'force',
         lib: ['ES2020', 'DOM'],
         baseUrl: '.',
         paths: {
